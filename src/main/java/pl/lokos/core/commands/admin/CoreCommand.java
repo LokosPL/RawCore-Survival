@@ -200,6 +200,14 @@ public final class CoreCommand implements BasicCommand {
                 for(var gc:java.lang.management.ManagementFactory.getGarbageCollectorMXBeans())Messages.info(sender,"GC "+gc.getName()+": "+gc.getCollectionCount()+" cykli, "+gc.getCollectionTime()+" ms od startu.");
             }
             case "edycja" -> {
+                // Entry, phase, start, breaks and testers are managed only from the Lobby (/lobby survival).
+                // The console keeps the technical operations: status, plan, readiness, backup, immediate reset.
+                if(!(pl.lokos.core.security.ServerConsole.is(sender))||lobbyManaged(args)){
+                    Messages.info(sender,"Wejściem, fazą, startem i przerwami Survivalu zarządzasz w Lobby: /lobby survival");
+                    if(pl.lokos.core.security.ServerConsole.is(sender))
+                        Messages.info(sender,"W konsoli zostały: /core edycja status | plan | gotowosc | backup | restart | nowa (natychmiastowy reset) | beta podania|akceptuj|odrzuc|bledy");
+                    return;
+                }
                 if(editions==null||!editions.ready()){
                     Messages.error(sender,"Panel edycji przygotowuje się. Spróbuj później.");return;
                 }
@@ -772,6 +780,18 @@ public final class CoreCommand implements BasicCommand {
                 .format(java.time.Instant.ofEpochMilli(epoch));
     }
 
+    /** Subcommands that moved to /lobby survival; the console no longer runs them here. */
+    static boolean lobbyManaged(String[] args){
+        if(args.length<2)return false;
+        String sub=args[1].toLowerCase(Locale.ROOT);
+        if(List.of("tryb","termin","przerwa","tester").contains(sub))return true;
+        // Planning a new edition (date or cancel) is /lobby survival nowa-edycja; the immediate reset stays here.
+        if(sub.equals("nowa")&&args.length>=3&&!args[2].equalsIgnoreCase("potwierdz"))return true;
+        // Starting or planning the beta is /lobby survival beta; reviewing applications stays here.
+        return sub.equals("beta")&&(args.length==2||args[2].equalsIgnoreCase("start")||args[2].equalsIgnoreCase("termin")
+                ||pl.lokos.core.edition.EditionScheduleService.isDate(args[2]));
+    }
+
     private void setTester(CommandSender sender,java.util.UUID target,boolean grant){
         editions.tester(target,grant,sender.getName())
                 .whenComplete((success,error)->respond(()->{
@@ -783,11 +803,12 @@ public final class CoreCommand implements BasicCommand {
     }
 
     static final java.util.List<String> EDITION_HELP=java.util.List.of(
-            "/core edycja beta DD.MM.RRRR GG:MM — start bety (podania zatwierdzone, testerzy wpuszczeni)",
-            "/core edycja nowa DD.MM.RRRR GG:MM — o tej godzinie: kopia, reset bety, restart i otwarcie dla wszystkich (anuluj: /core edycja nowa anuluj)",
-            "/core edycja przerwa GG:MM | DD.MM.RRRR GG:MM | koniec — przerwa techniczna do podanej godziny (wchodzi tylko administracja)",
-            "/core edycja restart — wyczyszczenie danych SQL (zostają rangi administracji, portfel, bany, konta Discord) z potwierdzeniem",
-            "/core edycja status | tryb budowa|beta|live | beta podania|akceptuj|odrzuc|bledy | tester dodaj|usun UUID");
+            "Wejście, faza (budowa/beta/edycja), otwarcie, nowa edycja, przerwy i testerzy: w Lobby, /lobby survival",
+            "/core edycja status | plan | gotowosc — stan i gotowość resetu",
+            "/core edycja backup — kopia stałych danych",
+            "/core edycja restart — wyczyszczenie danych SQL z potwierdzeniem",
+            "/core edycja nowa — natychmiastowy reset nowej edycji z potwierdzeniem",
+            "/core edycja beta podania|akceptuj|odrzuc|bledy — zgłoszenia do bety");
     private boolean resetWorlds;
     /** The confirmation must match the prepared request, its kind (with or without worlds) and the edition revision. */
     private boolean confirmed(String[] args,String kind,boolean worlds){
@@ -865,7 +886,7 @@ public final class CoreCommand implements BasicCommand {
         if(args.length==4&&args[0].equalsIgnoreCase("motd")&&args[1].equalsIgnoreCase("linia"))return List.of("30s","1m","1h","1d");
         if(args.length==2&&args[0].equalsIgnoreCase("przenies"))return List.of("testowy","normalny","status").stream().filter(v->v.startsWith(args[1].toLowerCase(Locale.ROOT))).toList();
         if(args.length==2&&args[0].equalsIgnoreCase("edycja"))
-            return List.of("beta","nowa","przerwa","restart","status","tryb","tester","plan","backup","termin","gotowosc").stream()
+            return List.of("beta","nowa","restart","status","plan","backup","gotowosc").stream()
                     .filter(x->x.startsWith(args[1].toLowerCase(Locale.ROOT))).toList();
         if(args.length==3&&args[0].equalsIgnoreCase("edycja")&&args[1].equalsIgnoreCase("nowa"))
             return List.of(java.time.LocalDate.now(java.time.ZoneId.of("Europe/Warsaw")).plusDays(1)

@@ -247,6 +247,9 @@ public final class CorePlugin extends JavaPlugin {
     }
     private boolean maintenanceStaff(java.util.UUID id,boolean operator){
         if(operator)return true;
+        // Administration vouched for by the Lobby (owner, admin, OP there) a moment ago.
+        var admission=survivalAdmission;
+        if(admission!=null&&admission.vouchedStaff(id))return true;
         if(rankManager==null||!rankManager.ready())return false;
         var grant=rankManager.snapshot().grants().get(id);
         if(grant!=null&&grant.active(System.currentTimeMillis())
@@ -298,16 +301,29 @@ public final class CorePlugin extends JavaPlugin {
         }
         return count;
     }
+    private long autoOpened;
     /** Every 20 s: planned launch warnings and start, and the phase switch after an automatic reset. */
     private void editionAutomation(){
-        if(editionPlan==null)return;
         long now=System.currentTimeMillis();
+        // Planned opening (/lobby survival otwarcie): at that minute the server opens for everyone, no reset.
+        var opening=editionSchedule==null?null:editionSchedule.snapshot();
+        if(opening!=null&&opening.openingAt()>0&&now>=opening.openingAt()&&now-opening.openingAt()<5*60_000
+                &&autoOpened!=opening.openingAt()&&editionService!=null&&editionService.ready()
+                &&editionService.snapshot().phase()!=pl.lokos.core.edition.EditionService.Phase.LIVE
+                &&(editionPlan==null||editionPlan.state()==null)){
+            autoOpened=opening.openingAt();
+            editionService.changePhase(pl.lokos.core.edition.EditionService.Phase.LIVE,"harmonogram").whenComplete((snapshot,error)->{
+                if(error!=null)getLogger().severe("Edycja: nie otwarto Survivalu w zaplanowanym terminie: "+error.getMessage());
+                else getLogger().info("Edycja: zaplanowane otwarcie — Survival jest otwarty dla wszystkich.");
+            });
+        }
+        if(editionPlan==null)return;
         if(editionService!=null&&editionService.ready()&&editionPlan.applied(editionService.snapshot().edition())){
             var phase=editionPlan.pendingPhase();
             editionPlan.clear();
             if(phase!=null&&phase!=pl.lokos.core.edition.EditionService.Phase.BUILD)
                 editionService.changePhase(phase,"harmonogram").whenComplete((snapshot,error)->{
-                    if(error!=null)getLogger().severe("Edycja: reset wykonany, ale nie przełączono trybu na "+phase+": "+error.getMessage()+". Ustaw: /core edycja tryb");
+                    if(error!=null)getLogger().severe("Edycja: reset wykonany, ale nie przełączono trybu na "+phase+": "+error.getMessage()+". Ustaw w Lobby: /lobby survival otworz");
                     else getLogger().info("Edycja: reset wykonany, tryb "+snapshot.phase().publicLabel()+".");
                 });
             return;
@@ -325,7 +341,7 @@ public final class CorePlugin extends JavaPlugin {
             getLogger().warning("Edycja: zaplanowany start nowej edycji ("+pl.lokos.core.edition.EditionPlan.format(editionPlan.state().at())+") — uruchamiam reset.");
             if(!editionLauncher.getAsBoolean()){
                 editionPlan.failed("Core nie był gotowy do resetu (SQL/edycja)");
-                getLogger().severe("Edycja: zaplanowany reset nie wystartował (SQL lub edycja niegotowe). Zaplanuj ponownie: /core edycja nowa DD.MM.RRRR GG:MM");
+                getLogger().severe("Edycja: zaplanowany reset nie wystartował (SQL lub edycja niegotowe). Zaplanuj ponownie w Lobby: /lobby survival nowa-edycja DD.MM.RRRR GG:MM");
             }
         }
     }
@@ -526,6 +542,80 @@ public final class CorePlugin extends JavaPlugin {
         return Decision.UNAVAILABLE;
     }
 
+    /**
+     * Management sent from the Lobby (/lobby survival): plan or cancel a new edition, start or end a technical
+     * break, grant or take beta access. Runs on the server thread; the answer is shown to the admin in the Lobby.
+     */
+    private java.util.concurrent.CompletableFuture<SurvivalAdmission.Outcome> lobbyControl(SurvivalAdmission.Control request){
+        var result=new java.util.concurrent.CompletableFuture<SurvivalAdmission.Outcome>();
+        if(!isEnabled()){result.complete(new SurvivalAdmission.Outcome(false,"Survival się wyłącza."));return result;}
+        getServer().getScheduler().runTask(this,()->{
+            long now=System.currentTimeMillis();
+            try{
+                switch(request.action()){
+                    case PLAN_EDITION -> {
+                        if(editionPlan==null){result.complete(new SurvivalAdmission.Outcome(false,"Planowanie edycji nie jest gotowe."));return;}
+                        if(request.at()==0){
+                            editionPlan.clear();
+                            if(editionSchedule!=null)editionSchedule.set(0,request.actor());
+                            getLogger().info("Edycja: "+request.actor()+" anulował zaplanowaną nową edycję (Lobby).");
+                            result.complete(new SurvivalAdmission.Outcome(true,"Anulowano zaplanowaną nową edycję."));
+                            return;
+                        }
+                        if(request.at()<now+60_000){
+                            result.complete(new SurvivalAdmission.Outcome(false,"Termin musi być co najmniej minutę w przyszłości."));return;
+                        }
+                        editionPlan.plan(request.at(),request.actor());
+                        if(editionSchedule!=null)editionSchedule.set(request.at(),request.actor());
+                        editionWarned=Long.MAX_VALUE;
+                        getLogger().warning("Edycja: "+request.actor()+" zaplanował nową edycję na "
+                                +pl.lokos.core.edition.EditionPlan.format(request.at())+" (Lobby).");
+                        result.complete(new SurvivalAdmission.Outcome(true,"Nowa edycja zaplanowana na "
+                                +pl.lokos.core.edition.EditionPlan.format(request.at())
+                                +". O tej godzinie Survival zrobi kopię, wyczyści postęp, uruchomi się ponownie i otworzy dla wszystkich."));
+                    }
+                    case MAINTENANCE -> {
+                        if(maintenanceWindow==null){result.complete(new SurvivalAdmission.Outcome(false,"Przerwy techniczne nie są gotowe."));return;}
+                        if(request.at()==0){
+                            maintenanceWindow.clear();
+                            result.complete(new SurvivalAdmission.Outcome(true,"Przerwa techniczna zakończona. Survival przyjmuje graczy."));
+                            return;
+                        }
+                        if(request.at()<=now){result.complete(new SurvivalAdmission.Outcome(false,"Koniec przerwy musi być w przyszłości."));return;}
+                        maintenanceWindow.set(request.at(),request.actor());
+                        int kicked=kickForMaintenance();
+                        result.complete(new SurvivalAdmission.Outcome(true,"Przerwa techniczna do "+maintenanceWindow.untilText()
+                                +". Wchodzi tylko administracja; przeniesiono graczy do Lobby: "+kicked+"."));
+                    }
+                    case TESTER_ADD, TESTER_REMOVE -> {
+                        boolean grant=request.action()==SurvivalAdmission.Action.TESTER_ADD;
+                        if(editionService==null||!editionService.ready()){
+                            result.complete(new SurvivalAdmission.Outcome(false,"Edycja nie jest gotowa."));return;
+                        }
+                        java.util.concurrent.CompletableFuture<java.util.UUID> target;
+                        try{target=java.util.concurrent.CompletableFuture.completedFuture(java.util.UUID.fromString(request.player()));}
+                        catch(IllegalArgumentException nick){
+                            target=repository==null?java.util.concurrent.CompletableFuture.completedFuture(null):repository.uuidByName(request.player());
+                        }
+                        target.thenCompose(uuid->uuid==null
+                                        ?java.util.concurrent.CompletableFuture.completedFuture(new SurvivalAdmission.Outcome(false,
+                                                "Gracz "+request.player()+" nie był jeszcze na Survivalu. Niech wejdzie raz albo podaj UUID."))
+                                        :editionService.tester(uuid,grant,request.actor()).thenApply(saved->Boolean.TRUE.equals(saved)
+                                                ?new SurvivalAdmission.Outcome(true,(grant?"Przyznano":"Odebrano")+" dostęp do beta-testów: "+request.player()+".")
+                                                :new SurvivalAdmission.Outcome(false,"Nie zapisano dostępu testera.")))
+                                .whenComplete((outcome,error)->result.complete(error==null?outcome
+                                        :new SurvivalAdmission.Outcome(false,"Nie zapisano dostępu testera.")));
+                    }
+                }
+            }catch(java.io.IOException failure){
+                result.complete(new SurvivalAdmission.Outcome(false,"Nie zapisano: "+failure.getMessage()));
+            }catch(RuntimeException failure){
+                result.complete(new SurvivalAdmission.Outcome(false,"Survival odrzucił polecenie: "+failure.getMessage()));
+            }
+        });
+        return result;
+    }
+
     private volatile SurvivalAdmission.Status lobbyModeStatus=SurvivalAdmission.Status.OFFLINE;
 
     private void refreshLobbyModeStatus(){
@@ -670,7 +760,7 @@ public final class CorePlugin extends JavaPlugin {
         if(editionPlan!=null){
             var plan=editionPlan.state();
             if(plan!=null&&plan.stage()==pl.lokos.core.edition.EditionPlan.Stage.FAILED)
-                getLogger().severe("Edycja: automatyczny reset z "+pl.lokos.core.edition.EditionPlan.format(plan.at())+" nie został wykonany ("+plan.reason()+"). Dane są bez zmian; zaplanuj ponownie: /core edycja nowa DD.MM.RRRR GG:MM");
+                getLogger().severe("Edycja: automatyczny reset z "+pl.lokos.core.edition.EditionPlan.format(plan.at())+" nie został wykonany ("+plan.reason()+"). Dane są bez zmian; zaplanuj ponownie w Lobby: /lobby survival nowa-edycja DD.MM.RRRR GG:MM");
             getServer().getScheduler().runTaskTimer(this,this::editionAutomation,400L,400L);
         }
         try{
@@ -871,10 +961,13 @@ public final class CorePlugin extends JavaPlugin {
                         if(moderation!=null)moderation.paidUnbanCommitted(id);
                     },()->{
                         var phase=editionService.snapshot();
+                        var plannedEdition=editionPlan==null?null:editionPlan.state();
+                        long resetAt=plannedEdition!=null&&plannedEdition.stage()==pl.lokos.core.edition.EditionPlan.Stage.PLANNED?plannedEdition.at():0;
                         return new SurvivalAdmission.Timeline(editionSchedule.snapshot().openingAt(),
-                                maintenanceWindow==null?0:maintenanceWindow.until(),phase.phase().name(),phase.edition());
+                                maintenanceWindow==null?0:maintenanceWindow.until(),phase.phase().name(),phase.edition(),resetAt);
                     },request->editionSchedule.set(request.at(),request.actor()),
                             request->editionService.changePhase(pl.lokos.core.edition.EditionService.Phase.valueOf(request.phase()),request.actor()));
+                    survivalAdmission.control(this::lobbyControl);
                     getServer().getScheduler().runTaskTimer(this,this::refreshLobbyModeStatus,1L,40L);
                 }catch(IOException unavailable){
                     getLogger().log(java.util.logging.Level.SEVERE,"Nie uruchomiono lokalnego sprawdzania wejścia na Survival.",unavailable);
