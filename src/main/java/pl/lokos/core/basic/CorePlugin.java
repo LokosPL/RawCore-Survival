@@ -515,7 +515,8 @@ public final class CorePlugin extends JavaPlugin {
                     return Decision.MAINTENANCE;
                 if(!listed&&!whitelistService.allowed(name,id)||getServer().hasWhitelist()&&!operator&&!offline.isWhitelisted())
                     return Decision.WHITELIST;
-                return editionService.canJoin(id,operator,name)?Decision.ALLOWED:Decision.EDITION;
+                // "listed" comes from the Lobby: the player is on the list or is administration (owner, admin, OP).
+                return listed||editionService.canJoin(id,operator,name)?Decision.ALLOWED:Decision.EDITION;
             }).get(1,java.util.concurrent.TimeUnit.SECONDS);
         }catch(InterruptedException stopped){
             Thread.currentThread().interrupt();
@@ -887,7 +888,8 @@ public final class CorePlugin extends JavaPlugin {
                         player.kick(whitelistService.refusalScreen());
                         return;
                     }
-                    if(editionService!=null&&!editionService.canJoin(
+                    boolean lobbyListed=networkModeSessions!=null&&networkModeSessions.listed(player.getUniqueId());
+                    if(editionService!=null&&!lobbyListed&&!editionService.canJoin(
                             player.getUniqueId(),player.isOp(),player.getName())){
                         player.kick(pl.lokos.core.helpers.Colors.color(
                                 pl.lokos.core.helpers.DisconnectStyle.screen(
@@ -1752,6 +1754,7 @@ public final class CorePlugin extends JavaPlugin {
             if(whitelistService!=null){
                 whitelistService.setLobbyAdmission(()->true,id->false);
                 if(networkModeSessions!=null)whitelistService.setNetworkMembership(networkModeSessions::listed);
+                whitelistService.setStaffPass(id->maintenanceStaff(id,getServer().getOfflinePlayer(id).isOp()));
             }
             if(editionService!=null)editionService.setLobbyAdmission(()->true,id->false);
         }
