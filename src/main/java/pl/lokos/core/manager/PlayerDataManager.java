@@ -26,6 +26,19 @@ public final class PlayerDataManager {
         Playtime p=chatPlaytime.get(id);return p==null?0:Math.max(0,p.saved())+Math.max(0,(System.nanoTime()-p.startedNanos())/1_000_000L);
     }
 
+    /**
+     * Play time for the sidebar (server thread): everything already saved in MySQL for this edition plus this
+     * session without the AFK time — the same number the database will hold after the next save.
+     */
+    public long activePlaytimeMillis(UUID id){
+        Playtime p=chatPlaytime.get(id);
+        if(p==null)return 0;
+        UUID sessionId=onlineSessions.get(id);
+        Session session=sessionId==null?null:sessions.get(sessionId);
+        long current=session==null?0:session.elapsedMillis();
+        return Math.max(0,p.saved())+Math.max(0,current);
+    }
+
     /** Time that does not count as play time: AFK zone and 5 minutes without moving (IdleNotice). */
     private java.util.function.Predicate<UUID> paused = id -> false;
     public void setPaused(java.util.function.Predicate<UUID> paused) {

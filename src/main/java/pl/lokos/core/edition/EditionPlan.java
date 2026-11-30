@@ -17,6 +17,8 @@ import java.time.format.DateTimeFormatter;
  *       {@code phase} (LIVE for a launch, the previous phase for an SQL restart) and the file is removed;</li>
  *   <li>FAILED — the automatic reset stopped safely; nothing more happens until an admin plans again.</li>
  * </ul>
+ * The file stays the source of truth (it must survive the reset and the restart it causes); every change is also
+ * written to MySQL ({@code core_state_documents}, module "edition-plan") so the plan can be read and audited there.
  */
 public final class EditionPlan {
     public enum Stage { PLANNED, AFTER_RESTART, FAILED }
@@ -25,6 +27,10 @@ public final class EditionPlan {
     private static final DateTimeFormatter TEXT=DateTimeFormatter.ofPattern("dd.MM.uuuu 'o' HH:mm").withZone(ZoneId.of("Europe/Warsaw"));
     private final Path file;
     private volatile State state;
+    /** MySQL copy: the plan or null. */
+    public record Mirror(State plan){}
+    private volatile pl.lokos.core.events.StateFile<Mirror> sql;
+    private volatile java.util.function.Consumer<String> warn=text->{};
 
     public EditionPlan(Path file){
         this.file=file;
@@ -36,6 +42,31 @@ public final class EditionPlan {
         state=loaded==null||loaded.stage()==null?null:loaded;
     }
     public static String format(long at){return TEXT.format(Instant.ofEpochMilli(at));}
+    /** From now on every change is also saved in MySQL; the current plan is copied there at once. */
+    public void attachSql(pl.lokos.core.database.DatabaseExecutor database,java.util.function.Consumer<String> log){
+        warn=log==null?text->{}:log;
+        try{
+            var store=new pl.lokos.core.events.StateFile<>(file.getParent(),"edition-plan-sql.json",Mirror.class,
+                    ()->new Mirror(null),ignored->{},database);
+            sql=store;
+            store.ready().whenComplete((ignored,error)->{
+                if(error!=null)warn.accept("Plan edycji: MySQL niedostępny: "+error.getMessage());
+                else mirror();
+            });
+        }catch(IOException|RuntimeException failure){
+            warn.accept("Plan edycji: MySQL niedostępny ("+failure.getMessage()+"), zapis tylko w pliku.");
+        }
+    }
+    private void mirror(){
+        var store=sql;
+        if(store==null)return;
+        State current=state;
+        store.updateCommitted(old->new Mirror(current)).exceptionally(error->{
+            warn.accept("Plan edycji: nie zapisano w MySQL: "+error.getMessage());
+            return null;
+        });
+    }
+    public void close(){var store=sql;if(store!=null)store.close();}
     public State state(){return state;}
     /** Due: a planned launch whose minute has come. */
     public boolean due(long now){State s=state;return s!=null&&s.stage()==Stage.PLANNED&&now>=s.at();}
@@ -65,6 +96,7 @@ public final class EditionPlan {
     public void clear(){
         state=null;
         try{Files.deleteIfExists(file);}catch(IOException ignored){}
+        mirror();
     }
     private void write(State next)throws IOException{
         Files.createDirectories(file.getParent());
@@ -75,5 +107,6 @@ public final class EditionPlan {
             catch(AtomicMoveNotSupportedException unsupported){Files.move(temporary,file,StandardCopyOption.REPLACE_EXISTING);}
         }finally{Files.deleteIfExists(temporary);}
         state=next;
+        mirror();
     }
 }

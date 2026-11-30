@@ -165,10 +165,12 @@ public final class CorePlugin extends JavaPlugin {
         return combat!=null&&combat.tagged(id,System.currentTimeMillis())||staffChecks!=null&&staffChecks.restricted(id);
     }
 
+    private pl.lokos.core.network.wallet.RawCoinsTracker rawCoins;
+
     private void registerNetworkBalance(){
         if(networkWalletClient!=null){
-            registerCommand("saldo","Saldo portfela RawCraft",java.util.List.of("pieniadze","zlotowki","zl"),new pl.lokos.core.commands.player.NetworkBalanceCommand(
-                    this,sessionGate::authenticated,networkWalletClient::balance));
+            registerCommand("saldo","Saldo portfela i RawCoins",java.util.List.of("pieniadze","zlotowki","zl"),new pl.lokos.core.commands.player.NetworkBalanceCommand(
+                    this,sessionGate::authenticated,networkWalletClient::balance).withRawCoins(networkWalletClient::rawCoins));
         }
     }
 
@@ -869,6 +871,9 @@ public final class CorePlugin extends JavaPlugin {
         editionService.setWhitelist(name->whitelistService!=null
                 &&whitelistService.state().players().contains(name.toLowerCase(java.util.Locale.ROOT)));
         betaProgram=new pl.lokos.core.edition.BetaProgramRepository(database);
+        // The technical break and the new-edition plan are saved in MySQL too (the files stay for the start-up).
+        if(maintenanceWindow!=null)maintenanceWindow.attachSql(database,text->getLogger().warning(text));
+        if(editionPlan!=null)editionPlan.attachSql(database,text->getLogger().warning(text));
         editionSchedule=new pl.lokos.core.edition.EditionScheduleService(database);
         editionSchedule.load().exceptionally(error->{
             getLogger().warning("Nie pobrano harmonogramu edycji — komunikat premiery pominięty.");
@@ -1020,7 +1025,12 @@ public final class CorePlugin extends JavaPlugin {
                     // Required packs already loaded in the lobby; optional packs can start after login.
                     if(eventResourcePack!=null)eventResourcePack.afterAuthenticated(player);
                     if(events!=null)events.owner(pl.lokos.core.events.EventType.WIELKANOC).autoActivateEasterBasket(player);
+                    if(rawCoins!=null)rawCoins.admitted(player);
                 });
+                // RawCoins: +10 for the day's first entry, +5 per 15 minutes of play; kept in the Lobby's MySQL.
+                rawCoins=new pl.lokos.core.network.wallet.RawCoinsTracker(this,()->networkWalletClient,"Survival",sessionGate::authenticated);
+                rawCoins.start();
+                if(rankVisuals!=null)rankVisuals.setRawCoins(rawCoins::balance);
                 if(rankVisuals!=null)rankVisuals.setLoginBlocked(sessionGate::locked);
                 getServer().getPluginManager().registerEvents(sessionGate,this);
                 transfers=services.register(pl.lokos.core.network.TransferService.class,new pl.lokos.core.network.TransferService(this,database,sessionGate::authenticated,()->persistentModulesReady));
@@ -2582,10 +2592,15 @@ public final class CorePlugin extends JavaPlugin {
                 rankVisuals.setAfkSidebar(idleNotice::snapshot);
                 idleNotice.setSidebarAvailable(rankVisuals::afkSidebarAvailable);
             }
-            playerData.setPaused(idleId->{
+            java.util.function.Predicate<java.util.UUID> idle=idleId->{
                 var online=getServer().getPlayer(idleId);
                 return online!=null&&(idleNotice.idle(idleId)||crates!=null&&crates.inAfkRegion(online.getLocation()));
-            });
+            };
+            playerData.setPaused(idle);
+            // AFK time does not earn RawCoins either.
+            if(rawCoins!=null)rawCoins.setPaused(idle);
+            // The sidebar shows play time counted by Core (MySQL sessions + this session), not the vanilla statistic.
+            if(rankVisuals!=null)rankVisuals.setPlaytime(playerData::activePlaytimeMillis);
             getServer().getScheduler().runTaskTimer(this,monitoring.measured("gracze.czas",playerData::tick),20L,20L);
         }
         getLogger().info(""+pl.lokos.core.config.GeneralConfig.active().serverName()+": bootstrap komend/listenerów zakończony; trwa asynchroniczne odtwarzanie SQL i pregeneracja.");
@@ -2869,6 +2884,9 @@ public final class CorePlugin extends JavaPlugin {
         if (border != null) border.close();
         if (supportSpotlight != null) supportSpotlight.close();
         if (bossBars != null) bossBars.shutdown();
+        // Last MySQL copies of the break and the plan, before the database closes.
+        if(maintenanceWindow!=null)maintenanceWindow.close();
+        if(editionPlan!=null)editionPlan.close();
         if (services != null) services.close();
         getLogger().info("[STOP 4/4] Flush danych oraz zamykanie puli SQL");
         // SQL workers must finish BEFORE the Hikari pool is closed.
