@@ -396,7 +396,6 @@ public final class CorePlugin extends JavaPlugin {
     private CommandCatalog commandModules;
     private pl.lokos.core.build.BuildTools buildTools;
     private pl.lokos.core.edition.EditionService editionService;
-    private pl.lokos.core.edition.EditionMenu editionMenu;
     private pl.lokos.core.edition.BetaProgramRepository betaProgram;
     private pl.lokos.core.edition.EditionScheduleService editionSchedule;
     private ModeSessionGate sessionGate;
@@ -850,9 +849,7 @@ public final class CorePlugin extends JavaPlugin {
             getLogger().warning("Nie pobrano harmonogramu edycji — komunikat premiery pominięty.");
             return null;
         });
-        editionMenu=new pl.lokos.core.edition.EditionMenu(this,editionService,betaProgram);
         getServer().getPluginManager().registerEvents(editionService,this);
-        getServer().getPluginManager().registerEvents(editionMenu,this);
         try{persistence=new pl.lokos.core.persistence.PersistenceCoordinator(getDataFolder().toPath(),database);}
         catch(IOException error){getLogger().severe("Nie można otworzyć kopii: "+error.getMessage());admissionGate.failStartup();return false;}
         // Only consult Bukkit's online-player collection on the primary thread.
@@ -986,10 +983,9 @@ public final class CorePlugin extends JavaPlugin {
                             player.getUniqueId(),player.isOp(),player.getName())){
                         player.kick(pl.lokos.core.helpers.Colors.color(
                                 pl.lokos.core.helpers.DisconnectStyle.screen(
-                                        "DOSTĘP DO EDYCJI",
-                                        "Serwer jest teraz dostępny dla testerów "+
-                                        "oraz osób z listy dostępu. "+
-                                        "Sprawdź ogłoszenia na Discordzie.",
+                                        "TRWAJĄ PRACE NAD EDYCJĄ",
+                                        "Teraz grają tylko zaproszeni testerzy. "+
+                                        "Start ogłosimy na Discordzie!",
                                         false)));
                         return;
                     }
@@ -2141,7 +2137,7 @@ public final class CorePlugin extends JavaPlugin {
         new CommandRegistry(this).withCosmetics(cosmetics).withRotation(rotation).withQuests(quests)
                 .withDiagnostics(runtimeGovernor,performanceDiagnosticSimulation,consoleLogControl)
                 .withVersions(versionManager).withSidebar(rankVisuals).withCareer(playerCareer)
-                .withEdition(editionService,editionMenu,betaProgram,editionSchedule)
+                .withEdition(editionService)
                 .withModules(commandModules)
                 .register(configurations.commands(), database,
                 repository, playerData, rankManager, rankMenus, monitoring, reloadService,

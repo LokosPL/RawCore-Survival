@@ -34,9 +34,6 @@ public final class CoreCommand implements BasicCommand {
     private pl.lokos.core.persistence.PersistenceCoordinator.ResetRequest resetRequest;
     private boolean resetPreparing;
     private final pl.lokos.core.edition.EditionService editions;
-    private final pl.lokos.core.edition.EditionMenu editionMenu;
-    private final pl.lokos.core.edition.BetaProgramRepository betaProgram;
-    private final pl.lokos.core.edition.EditionScheduleService editionSchedule;
     private final DatabaseManager database;
     private final PlayerRepository repository;
     private final pl.lokos.core.database.PlayerCareerStats career;
@@ -56,9 +53,6 @@ public final class CoreCommand implements BasicCommand {
                         RuntimeGovernor governor, PerformanceDiagnosticSimulation simulation,
                         ConsoleLogControl consoleLog,VersionManager versionManager,
                        pl.lokos.core.edition.EditionService editions,
-                       pl.lokos.core.edition.EditionMenu editionMenu,
-                       pl.lokos.core.edition.BetaProgramRepository betaProgram,
-                       pl.lokos.core.edition.EditionScheduleService editionSchedule,
                        pl.lokos.core.database.PlayerCareerStats career) {
         this.plugin = plugin;
         this.database = database;
@@ -74,9 +68,6 @@ public final class CoreCommand implements BasicCommand {
         this.consoleLog=consoleLog;
         this.versionManager=versionManager;
         this.editions=editions;
-        this.editionMenu=editionMenu;
-        this.betaProgram=betaProgram;
-        this.editionSchedule=editionSchedule;
         if(plugin instanceof pl.lokos.core.basic.CorePlugin core)core.setEditionLauncher(this::automaticNewEdition);
     }
 
@@ -198,370 +189,6 @@ public final class CoreCommand implements BasicCommand {
                 Messages.info(sender,"To pamięć całego serwera Java. RAM procesu w panelu obejmuje także pamięć natywną; nie jest pomiarem samego Core.");
                 for(var world:Bukkit.getWorlds())Messages.info(sender,"Świat "+world.getName()+": gracze "+world.getPlayers().size()+", załadowane chunki "+world.getLoadedChunks().length+", tickujące "+world.getSimulationDistance()+", widok "+world.getViewDistance()+".");
                 for(var gc:java.lang.management.ManagementFactory.getGarbageCollectorMXBeans())Messages.info(sender,"GC "+gc.getName()+": "+gc.getCollectionCount()+" cykli, "+gc.getCollectionTime()+" ms od startu.");
-            }
-            case "edycja" -> {
-                // Entry, phase, start, breaks and testers are managed only from the Lobby (/lobby survival).
-                // The console keeps the technical operations: status, plan, readiness, backup, immediate reset.
-                if(!(pl.lokos.core.security.ServerConsole.is(sender))||lobbyManaged(args)){
-                    Messages.info(sender,"Wejściem, fazą, startem i przerwami Survivalu zarządzasz w Lobby: /lobby survival");
-                    if(pl.lokos.core.security.ServerConsole.is(sender))
-                        Messages.info(sender,"W konsoli zostały: /core edycja status | plan | gotowosc | backup | restart | nowa (natychmiastowy reset) | beta podania|akceptuj|odrzuc|bledy");
-                    return;
-                }
-                if(editions==null||!editions.ready()){
-                    Messages.error(sender,"Panel edycji przygotowuje się. Spróbuj później.");return;
-                }
-                if(sender instanceof org.bukkit.entity.Player player
-                        &&!player.isOp()&&!editions.owner(player)){
-                    Messages.unknown(sender);return;
-                }
-                if(args.length==1){
-                    if(sender instanceof org.bukkit.entity.Player player){
-                        if(editionMenu==null)Messages.error(sender,
-                                "Panel edycji nie jest teraz dostępny.");
-                        else editionMenu.open(player);
-                    }else{
-                        for(String line:editions.resetPlan())Messages.info(sender,line);
-                        Messages.info(sender,"Tryb: "+editions.snapshot().phase().publicLabel()+
-                                ", edycja "+editions.snapshot().edition());
-                        for(String line:EDITION_HELP)Messages.info(sender,line);
-                    }
-                    return;
-                }
-                switch(args[1].toLowerCase(Locale.ROOT)){
-                    case "termin" -> {
-                        if(editionSchedule==null){Messages.error(sender,"Harmonogram niedostępny.");return;}
-                        if(args.length==2){Messages.info(sender,
-                                "Premiera: "+editionSchedule.display());return;}
-                        if(!(pl.lokos.core.security.ServerConsole.is(sender))){
-                            Messages.error(sender,"Datę można zmienić tylko w panelu serwera.");return;
-                        }
-                        if(args.length==3&&args[2].equalsIgnoreCase("usun")){
-                            editionSchedule.set(0,sender.getName()).whenComplete((value,error)->
-                                    respond(()->{if(error!=null)Messages.error(sender,
-                                            "Nie zapisano terminu.");else Messages.success(sender,
-                                            "Termin premiery został wycofany.");}));
-                            return;
-                        }
-                        if(args.length!=4){Messages.usage(sender,
-                                "/core edycja termin YYYY-MM-DD HH:mm | usun");return;}
-                        try{
-                            long when=pl.lokos.core.edition.EditionScheduleService
-                                    .parseFlexible(args[2],args[3]);
-                            editionSchedule.set(when,sender.getName()).whenComplete((value,error)->
-                                    respond(()->{if(error!=null)Messages.error(sender,
-                                            "Nie zapisano terminu.");else Messages.success(sender,
-                                            "Premiera zaplanowana na "+editionSchedule.display()+
-                                                    ". Termin nie uruchamia automatycznie resetu.");}));
-                        }catch(RuntimeException wrong){
-                            Messages.error(sender,"Nieprawidłowy termin lub zmiana czasu. "+
-                                    "Podaj YYYY-MM-DD HH:mm.");
-                        }
-                    }
-                    case "gotowosc" -> {
-                        Messages.title(sender,"GOTOWOŚĆ RAWCRAFT");
-                        Messages.info(sender,"Zapisywanie postępów: "+(database!=null&&editions.ready()?"działa":"chwilowo niedostępne"));
-                        Messages.info(sender,"Rangi: "+(ranks!=null&&ranks.ready()?"gotowe":"niegotowe"));
-                        Messages.info(sender,"Tryb: "+editions.snapshot().phase().publicLabel());
-                        Messages.info(sender,"Premiera: "+(editionSchedule==null?
-                                "nieznana":editionSchedule.display()));
-                        Messages.info(sender,"Bezpieczny reset wymaga jeszcze backupu offline "+
-                                "i potwierdzenia zachowanych zakupów oraz map.");
-                    }
-                    case "beta" -> {
-                        if(betaProgram==null){Messages.error(sender,"Panel bety niedostępny.");return;}
-                        int edition=editions.snapshot().edition();
-                        // Short form: /core edycja beta 01.12.2026 17:00 — plans the beta start.
-                        if(args.length==4&&pl.lokos.core.edition.EditionScheduleService.isDate(args[2])){
-                            long at;
-                            try{at=pl.lokos.core.edition.EditionScheduleService.parseFlexible(args[2],args[3]);}
-                            catch(RuntimeException wrong){Messages.error(sender,"Podaj przyszły termin: DD.MM.RRRR GG:MM, np. 01.12.2026 17:00.");return;}
-                            if(editions.snapshot().phase()!=pl.lokos.core.edition.EditionService.Phase.BUILD){
-                                Messages.error(sender,"Start bety można planować w trybie budowy (/core edycja tryb budowa).");return;}
-                            betaProgram.plan(edition,at,sender.getName()).whenComplete((ignored,error)->respond(()->{
-                                if(error!=null)Messages.error(sender,"Nie udało się zapisać terminu bety.");
-                                else Messages.success(sender,"Beta wystartuje "+pl.lokos.core.edition.EditionPlan.format(at)
-                                        +": podania zostaną zatwierdzone, a testerzy wpuszczeni. Potem: /core edycja nowa DD.MM.RRRR GG:MM.");
-                            }));
-                            return;
-                        }
-                        if(args.length==2||args[2].equalsIgnoreCase("start")){
-                            editions.startBeta(betaProgram,sender.getName())
-                                    .whenComplete((approved,error)->respond(()->{
-                                        if(error!=null){Messages.error(sender,
-                                                "Nie udało się uruchomić bety. Sprawdź bazę SQL i tryb edycji.");
-                                            return;}
-                                        Messages.success(sender,"BETA uruchomiona: zaakceptowano "+
-                                                approved.accepted()+" nowych podań; "+
-                                                approved.linked()+" powiązanych kont Minecraft ma dostęp.");
-                                        Messages.info(sender,"Osoby bez połączonego konta otrzymają dostęp "+
-                                                "po połączeniu Minecraft z Discordem.");
-                                    }));
-                            return;
-                        }
-                        if(args[2].equalsIgnoreCase("termin")){
-                            if(args.length==3){
-                                betaProgram.schedule(edition).whenComplete((schedule,error)->
-                                        respond(()->{
-                                            if(error!=null){Messages.error(sender,"Brak harmonogramu bety.");return;}
-                                            Messages.info(sender,schedule.plannedAt()==0?
-                                                    "Beta nie ma zaplanowanego startu.":
-                                                    "Start beta: "+java.time.Instant.ofEpochMilli(schedule.plannedAt())
-                                                    .atZone(java.time.ZoneId.of("Europe/Warsaw"))
-                                                    .format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.uuuu HH:mm"))+".");
-                                        }));
-                                return;
-                            }
-                            long at;
-                            if(args.length==4&&args[3].equalsIgnoreCase("usun"))at=0;
-                            else if(args.length==5){
-                                try{
-                                    at=pl.lokos.core.edition.EditionScheduleService.parseFlexible(
-                                            args[3],args[4]);
-                                }catch(RuntimeException wrong){
-                                    Messages.error(sender,"Podaj poprawną przyszłą datę i godzinę.");
-                                    return;
-                                }
-                            }else{
-                                Messages.usage(sender,"/core edycja beta termin YYYY-MM-DD HH:mm | usun");
-                                return;
-                            }
-                            if(editions.snapshot().phase()!=
-                                    pl.lokos.core.edition.EditionService.Phase.BUILD&&at!=0){
-                                Messages.error(sender,"Start beta można planować tylko w trybie budowy.");
-                                return;
-                            }
-                            betaProgram.plan(edition,at,sender.getName())
-                                    .whenComplete((ignored,error)->respond(()->{
-                                        if(error!=null)Messages.error(sender,
-                                                "Nie udało się zapisać terminu bety.");
-                                        else Messages.success(sender,at==0?
-                                                "Termin startu bety anulowano.":
-                                                "Zapisano start bety. W tym terminie podania będą "+
-                                                "zatwierdzane, a uprawnieni gracze wpuszczeni.");
-                                    }));
-                            return;
-                        }
-                        if(args[2].equalsIgnoreCase("podania")){
-                            betaProgram.pending(edition).whenComplete((pending,error)->
-                                    respond(()->{
-                                        if(error!=null){Messages.error(sender,"Lista zgłoszeń niedostępna.");return;}
-                                        Messages.title(sender,"ZGŁOSZENIA BETA • "+pending.size());
-                                        if(pending.isEmpty())Messages.info(sender,"Brak oczekujących podań.");
-                                        for(var app:pending)Messages.info(sender,
-                                                app.discordId()+" • "+
-                                                (app.minecraftUuid()==null?"bez konta Minecraft":app.minecraftUuid())+
-                                                " • "+app.motivation());
-                                    }));
-                            return;
-                        }
-                        String action=args[2].toLowerCase(Locale.ROOT);
-                        if(action.equals("bledy")){
-                            betaProgram.openBugs(edition).whenComplete((bugs,error)->
-                                    respond(()->{
-                                        if(error!=null){Messages.error(sender,"Lista błędów niedostępna.");return;}
-                                        Messages.title(sender,"ZGŁOSZONE BŁĘDY BETA • "+bugs.size());
-                                        for(var bug:bugs)Messages.info(sender,bug.id()+" • "+
-                                                bug.status()+" • "+bug.category()+" • "+
-                                                bug.description());
-                                    }));
-                            return;
-                        }
-                        if((action.equals("akceptuj")||action.equals("odrzuc"))&&args.length==4){
-                            String discord=args[3];
-                            if(!discord.matches("[0-9]{15,22}")){
-                                Messages.error(sender,"Podaj identyfikator konta Discord.");return;
-                            }
-                            betaProgram.byDiscord(edition,discord).whenComplete((existing,error)->{
-                                if(error!=null||existing.isEmpty()){
-                                    respond(()->Messages.error(sender,"Nie znaleziono podania."));return;
-                                }
-                                var app=existing.get();
-                                boolean accepted=action.equals("akceptuj");
-                                betaProgram.review(edition,discord,accepted,sender.getName())
-                                        .whenComplete((ok,fail)->{
-                                            if(fail!=null||!Boolean.TRUE.equals(ok)){
-                                                respond(()->Messages.error(sender,
-                                                        "Podanie już rozpatrzone lub problem bazy."));return;
-                                            }
-                                            if(!accepted||app.minecraftUuid()==null){
-                                                respond(()->Messages.success(sender,accepted?
-                                                        "Zatwierdzono Discord. Dostęp do bety pojawi się po "+
-                                                        "powiązaniu Minecraft.":"Odrzucono zgłoszenie."));
-                                                return;
-                                            }
-                                            java.util.UUID uuid=java.util.UUID.fromString(app.minecraftUuid());
-                                            editions.tester(uuid,true,sender.getName()).whenComplete((granted,problem)->
-                                                    respond(()->{
-                                                        if(problem!=null)Messages.error(sender,
-                                                                "Zgłoszenie zatwierdzone, lecz dostęp beta "+
-                                                                "wymaga ponownej synchronizacji.");
-                                                        else Messages.success(sender,
-                                                                "Tester zatwierdzony i wpuszczony do bety.");
-                                                    }));
-                                        });
-                            });
-                            return;
-                        }
-                        if(action.equals("blad")&&args.length==5){
-                            String status=switch(args[4].toLowerCase(Locale.ROOT)){
-                                case "potwierdzony" -> "CONFIRMED";
-                                case "naprawiony" -> "FIXED";
-                                case "zamkniety" -> "CLOSED";
-                                default -> null;
-                            };
-                            if(status==null){Messages.error(sender,"Wybierz status błędu.");return;}
-                            try{
-                                java.util.UUID report=java.util.UUID.fromString(args[3]);
-                                betaProgram.bugStatus(edition,report,status,sender.getName())
-                                        .whenComplete((updated,error)->
-                                                respond(()->{
-                                                    if(error!=null||!Boolean.TRUE.equals(updated))
-                                                        Messages.error(sender,"Nie udało się oznaczyć błędu.");
-                                                    else Messages.success(sender,"Zapisano nowy status błędu.");
-                                                }));
-                            }catch(IllegalArgumentException ignored){
-                                Messages.error(sender,"Niepoprawny identyfikator błędu.");
-                            }
-                            return;
-                        }
-                        Messages.usage(sender,"/core edycja beta [start|termin YYYY-MM-DD HH:mm|"+
-                                "termin usun|podania|akceptuj ID|odrzuc ID|bledy|"+
-                                "blad UUID potwierdzony|naprawiony|zamkniety]");
-                    }
-                    case "status" -> Messages.info(sender,"Tryb: "+
-                            editions.snapshot().phase().publicLabel()+
-                            ", numer edycji: "+editions.snapshot().edition());
-                    case "backup" -> {
-                        if(!(pl.lokos.core.security.ServerConsole.is(sender))){Messages.error(sender,"Backup edycji uruchom w konsoli.");return;}
-                        if(!(plugin instanceof pl.lokos.core.basic.CorePlugin core)||core.persistence()==null){Messages.error(sender,"Kopie niegotowe.");return;}
-                        pl.lokos.core.persistence.PersistenceCoordinator.mirror(plugin.getDataFolder().toPath(),database).thenCompose(v->core.persistence().backup()).whenComplete((file,error)->respond(()->{
-                            if(error!=null)Messages.error(sender,"Nie potwierdzono kopii poza SQL. Sprawdź log.");else Messages.success(sender,"Zweryfikowana kopia stałych danych: Core/persistent/"+file);
-                        }));
-                    }
-                    case "plan" -> {for(String line:editions.resetPlan())Messages.info(sender,line);}
-                    case "nowa" -> {
-                        if(resetPreparing){Messages.error(sender,"Przygotowanie resetu i kopii już trwa.");return;}
-                        if(!(plugin instanceof pl.lokos.core.basic.CorePlugin core)||core.persistence()==null)return;
-                        // Planned launch: "/core edycja nowa 05.12.2026 18:00" (or "anuluj").
-                        if(args.length==3&&args[2].equalsIgnoreCase("anuluj")){
-                            core.editionPlan().clear();
-                            if(editionSchedule!=null)editionSchedule.set(0,sender.getName());
-                            Messages.success(sender,"Anulowano zaplanowaną nową edycję.");return;
-                        }
-                        if(args.length==4&&!args[2].equalsIgnoreCase("potwierdz")){
-                            long at;
-                            try{at=pl.lokos.core.edition.EditionScheduleService.parseFlexible(args[2],args[3]);}
-                            catch(RuntimeException wrong){Messages.error(sender,"Podaj przyszły termin: DD.MM.RRRR GG:MM, np. 05.12.2026 18:00.");return;}
-                            try{core.editionPlan().plan(at,sender.getName());}
-                            catch(java.io.IOException failure){Messages.error(sender,"Nie zapisano planu: "+failure.getMessage());return;}
-                            if(editionSchedule!=null)editionSchedule.set(at,sender.getName());
-                            Messages.success(sender,"Nowa edycja zaplanowana na "+pl.lokos.core.edition.EditionPlan.format(at)+".");
-                            Messages.info(sender,"O tej godzinie Core sam zrobi kopię, wyczyści postęp (jak /core edycja nowa), Nether i End, uruchomi serwer ponownie i otworzy go dla wszystkich. Ostrzeżenia na czacie: 10, 5 i 1 minuta wcześniej. Anulowanie: /core edycja nowa anuluj");
-                            return;
-                        }
-                        if(!(pl.lokos.core.security.ServerConsole.is(sender))){Messages.error(sender,"Natychmiastowy reset wykonaj w konsoli; z gry zaplanuj go: /core edycja nowa DD.MM.RRRR GG:MM.");return;}
-                        if(args.length==2){
-                            Messages.info(sender,"Nowa edycja wyczyści postęp, MONEY, ekwipunki, działki, rynek, zadania i nagrody. Portfel, world i spawn zostają.");
-                            resetRequest=core.persistence().prepare(editions.snapshot().edition(),editions.snapshot().revision(),sender.getName());
-                            resetWorlds=true;
-                            Messages.info(sender,"Potwierdź w ciągu 5 minut: /core edycja nowa potwierdz "+resetRequest.id());
-                            Messages.info(sender,"Wpisz powyższą komendę w tej konsoli. Gracze zostaną wyrzuceni, MOTD zmieni się, a kopia i zimny restart przygotują edycję. Nie usuwaj ręcznie MySQL ani świata world.");return;
-                        }
-                        if(!confirmed(args,"nowa",true)){Messages.error(sender,"Błędne potwierdzenie. Przygotuj nowy reset przez /core edycja nowa.");return;}
-                        runReset(sender,core,resetRequest,true,null);
-                    }
-                    case "restart" -> {
-                        if(resetPreparing){Messages.error(sender,"Przygotowanie resetu i kopii już trwa.");return;}
-                        if(!(plugin instanceof pl.lokos.core.basic.CorePlugin core)||core.persistence()==null)return;
-                        if(args.length==2){
-                            Messages.title(sender,"RESTART DANYCH SQL");
-                            Messages.info(sender,"Zostaje: rangi administracji (pomocnik, pomocnik+, admin, właściciel), portfel i zakupy, bany, konta zweryfikowane na Discordzie.");
-                            Messages.info(sender,"Od zera: pieniądze w grze, rangi graczy, postęp, działki, rynek, zadania, nagrody, mapa, wydarzenia. Światy na dysku zostają bez zmian.");
-                            Messages.info(sender,"Przed wyczyszczeniem Core zapisze pełną kopię SQL; po restarcie serwer wróci w obecnym trybie ("+editions.snapshot().phase().publicLabel()+").");
-                            resetRequest=core.persistence().prepare(editions.snapshot().edition(),editions.snapshot().revision(),sender.getName());
-                            resetWorlds=false;
-                            Messages.info(sender,"Potwierdź w ciągu 5 minut: /core edycja restart potwierdz "+resetRequest.id());
-                            return;
-                        }
-                        if(!confirmed(args,"restart",false)){Messages.error(sender,"Błędne potwierdzenie. Przygotuj restart ponownie: /core edycja restart.");return;}
-                        runReset(sender,core,resetRequest,false,editions.snapshot().phase());
-                    }
-                    case "przerwa" -> {
-                        if(!(plugin instanceof pl.lokos.core.basic.CorePlugin core))return;
-                        var window=core.maintenance();
-                        if(args.length==2){
-                            Messages.info(sender,window.active(System.currentTimeMillis())?"Przerwa techniczna do "+window.untilText()+".":"Brak przerwy technicznej.");
-                            Messages.usage(sender,"/core edycja przerwa DD.MM.RRRR GG:MM | GG:MM | koniec");return;
-                        }
-                        if(args[2].equalsIgnoreCase("koniec")){
-                            try{window.clear();}catch(java.io.IOException failure){Messages.error(sender,"Nie zapisano: "+failure.getMessage());return;}
-                            Messages.success(sender,"Przerwa techniczna zakończona; serwer jest otwarty.");return;
-                        }
-                        long until;
-                        try{until=args.length>=4?pl.lokos.core.edition.EditionScheduleService.parseFlexible(args[2],args[3])
-                                :pl.lokos.core.edition.MaintenanceWindow.today(args[2]);}
-                        catch(RuntimeException wrong){Messages.error(sender,"Podaj godzinę końca: GG:MM albo DD.MM.RRRR GG:MM (w przyszłości).");return;}
-                        try{window.set(until,sender.getName());}
-                        catch(java.io.IOException failure){Messages.error(sender,"Nie zapisano przerwy: "+failure.getMessage());return;}
-                        int kicked=core.kickForMaintenance();
-                        Messages.success(sender,"Przerwa techniczna do "+window.untilText()+". Wchodzi tylko administracja; rozłączono graczy: "+kicked+". Koniec przed czasem: /core edycja przerwa koniec");
-                    }
-                    case "tryb" -> {
-                        if(args.length!=3){Messages.usage(sender,"/core edycja tryb budowa|beta|live");return;}
-                        pl.lokos.core.edition.EditionService.Phase target=switch(args[2].toLowerCase(Locale.ROOT)){
-                            case "budowa" -> pl.lokos.core.edition.EditionService.Phase.BUILD;
-                            case "beta" -> pl.lokos.core.edition.EditionService.Phase.BETA;
-                            case "live" -> pl.lokos.core.edition.EditionService.Phase.LIVE;
-                            default -> null;
-                        };
-                        if(target==null){Messages.error(sender,"Wybierz: budowa, beta lub live.");return;}
-                        if(target==pl.lokos.core.edition.EditionService.Phase.LIVE
-                                &&!(pl.lokos.core.security.ServerConsole.is(sender))){
-                            Messages.error(sender,"Premierę można uruchomić tylko z panelu serwera.");return;
-                        }
-                        if(target==pl.lokos.core.edition.EditionService.Phase.BETA){
-                            if(betaProgram==null){Messages.error(sender,"Beta SQL niedostępne.");return;}
-                            editions.startBeta(betaProgram,sender.getName()).whenComplete((approved,error)->
-                                    respond(()->{
-                                        if(error!=null)Messages.error(sender,
-                                                "Nie zmieniono trybu: start BETA lub SQL nieudany.");
-                                        else Messages.success(sender,"Beta aktywna; zaakceptowano "+
-                                                approved.accepted()+" podań.");
-                                    }));
-                            return;
-                        }
-                        editions.changePhase(target,sender.getName()).whenComplete((mode,error)->
-                                respond(()->{
-                                    if(error!=null)Messages.error(sender,
-                                            "Nie udało się zapisać zmiany. Poprzedni tryb pozostaje bez zmian.");
-                                    else Messages.success(sender,"Nowy tryb: "+mode.phase().publicLabel()+
-                                            ". Światy i dane nie zostały zresetowane.");
-                                }));
-                    }
-                    case "tester" -> {
-                        if(args.length!=4||!args[2].equalsIgnoreCase("dodaj")
-                                &&!args[2].equalsIgnoreCase("usun")){
-                            Messages.usage(sender,"/core edycja tester dodaj|usun <nick|UUID>");return;
-                        }
-                        boolean grant=args[2].equalsIgnoreCase("dodaj");
-                        java.util.UUID direct=null;
-                        try{direct=java.util.UUID.fromString(args[3]);}
-                        catch(IllegalArgumentException ignored){}
-                        if(direct!=null){
-                            setTester(sender,direct,grant);
-                        }else if(repository!=null&&args[3].matches("[A-Za-z0-9_]{3,16}")){
-                            repository.uuidByName(args[3]).whenComplete((uuid,error)->respond(()->{
-                                if(error!=null){Messages.error(sender,
-                                        "Nie udało się odnaleźć konta gracza.");return;}
-                                if(uuid==null){Messages.error(sender,
-                                        "Tego gracza nie ma wśród zarejestrowanych kont.");return;}
-                                setTester(sender,uuid,grant);
-                            }));
-                        }else Messages.error(sender,"Podaj nick zarejestrowanego gracza albo UUID.");
-                    }
-                    default -> Messages.usage(sender,"/core edycja [status|nowa|tryb|tester]");
-                }
             }
             case "status" -> {
                 String state = database == null ? "Wyłączona" : database.status().displayName();
@@ -780,49 +407,12 @@ public final class CoreCommand implements BasicCommand {
                 .format(java.time.Instant.ofEpochMilli(epoch));
     }
 
-    /** Subcommands that moved to /lobby survival; the console no longer runs them here. */
-    static boolean lobbyManaged(String[] args){
-        if(args.length<2)return false;
-        String sub=args[1].toLowerCase(Locale.ROOT);
-        if(List.of("tryb","termin","przerwa","tester").contains(sub))return true;
-        // Planning a new edition (date or cancel) is /lobby survival nowa-edycja; the immediate reset stays here.
-        if(sub.equals("nowa")&&args.length>=3&&!args[2].equalsIgnoreCase("potwierdz"))return true;
-        // Starting or planning the beta is /lobby survival beta; reviewing applications stays here.
-        return sub.equals("beta")&&(args.length==2||args[2].equalsIgnoreCase("start")||args[2].equalsIgnoreCase("termin")
-                ||pl.lokos.core.edition.EditionScheduleService.isDate(args[2]));
-    }
-
-    private void setTester(CommandSender sender,java.util.UUID target,boolean grant){
-        editions.tester(target,grant,sender.getName())
-                .whenComplete((success,error)->respond(()->{
-                    if(error!=null||!Boolean.TRUE.equals(success))
-                        Messages.error(sender,"Nie udało się zapisać dostępu testera.");
-                    else Messages.success(sender,grant?
-                            "Przyznano dostęp do beta-testów.":"Odebrano dostęp do beta-testów.");
-                }));
-    }
-
-    static final java.util.List<String> EDITION_HELP=java.util.List.of(
-            "Wejście, faza (budowa/beta/edycja), otwarcie, nowa edycja, przerwy i testerzy: w Lobby, /lobby survival",
-            "/core edycja status | plan | gotowosc — stan i gotowość resetu",
-            "/core edycja backup — kopia stałych danych",
-            "/core edycja restart — wyczyszczenie danych SQL z potwierdzeniem",
-            "/core edycja nowa — natychmiastowy reset nowej edycji z potwierdzeniem",
-            "/core edycja beta podania|akceptuj|odrzuc|bledy — zgłoszenia do bety");
-    private boolean resetWorlds;
-    /** The confirmation must match the prepared request, its kind (with or without worlds) and the edition revision. */
-    private boolean confirmed(String[] args,String kind,boolean worlds){
-        return args.length==4&&args[2].equalsIgnoreCase("potwierdz")&&resetRequest!=null&&resetWorlds==worlds
-                &&System.currentTimeMillis()<=resetRequest.expiresAt()&&resetRequest.id().equals(args[3])
-                &&resetRequest.edition()==editions.snapshot().edition()&&resetRequest.revision()==editions.snapshot().revision();
-    }
     /** Scheduled launch: called by the edition plan at the planned minute, as the console. */
     public boolean automaticNewEdition(){
         if(resetPreparing||editions==null||!editions.ready()
                 ||!(plugin instanceof pl.lokos.core.basic.CorePlugin core)||core.persistence()==null)return false;
         var console=Bukkit.getConsoleSender();
         resetRequest=core.persistence().prepare(editions.snapshot().edition(),editions.snapshot().revision(),"harmonogram");
-        resetWorlds=true;
         runReset(console,core,resetRequest,true,pl.lokos.core.edition.EditionService.Phase.LIVE);
         return true;
     }
@@ -877,7 +467,7 @@ public final class CoreCommand implements BasicCommand {
         if (args.length == 0) return List.of();
         if (args.length == 1) {
             String prefix = args[0].toLowerCase(Locale.ROOT);
-            return List.of("pomoc", "build", "test", "bledy", "motd", "przenies", "lobby", "edycja", "pamiec", "ochrona", "zlecenia", "status", "ping", "stats", "zdrowie", "diagnostyka", "przeladuj", "konsola").stream()
+            return List.of("pomoc", "build", "test", "bledy", "motd", "przenies", "lobby", "pamiec", "ochrona", "zlecenia", "status", "ping", "stats", "zdrowie", "diagnostyka", "przeladuj", "konsola").stream()
                     .filter(option -> option.startsWith(prefix)).toList();
         }
         if(args.length==2&&args[0].equalsIgnoreCase("motd"))return List.of("zmien","linia","status","anuluj").stream().filter(v->v.startsWith(args[1].toLowerCase(Locale.ROOT))).toList();
@@ -885,31 +475,6 @@ public final class CoreCommand implements BasicCommand {
         if(args.length==3&&args[0].equalsIgnoreCase("motd")&&args[1].equalsIgnoreCase("zmien"))return List.of("30s","1m","1h","1d");
         if(args.length==4&&args[0].equalsIgnoreCase("motd")&&args[1].equalsIgnoreCase("linia"))return List.of("30s","1m","1h","1d");
         if(args.length==2&&args[0].equalsIgnoreCase("przenies"))return List.of("testowy","normalny","status").stream().filter(v->v.startsWith(args[1].toLowerCase(Locale.ROOT))).toList();
-        if(args.length==2&&args[0].equalsIgnoreCase("edycja"))
-            return List.of("beta","nowa","restart","status","plan","backup","gotowosc").stream()
-                    .filter(x->x.startsWith(args[1].toLowerCase(Locale.ROOT))).toList();
-        if(args.length==3&&args[0].equalsIgnoreCase("edycja")&&args[1].equalsIgnoreCase("nowa"))
-            return List.of(java.time.LocalDate.now(java.time.ZoneId.of("Europe/Warsaw")).plusDays(1)
-                    .format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.uuuu")),"anuluj").stream()
-                    .filter(x->x.startsWith(args[2].toLowerCase(Locale.ROOT))).toList();
-        if(args.length==3&&args[0].equalsIgnoreCase("edycja")&&args[1].equalsIgnoreCase("przerwa"))
-            return List.of(java.time.LocalTime.now(java.time.ZoneId.of("Europe/Warsaw")).plusHours(1).withMinute(0)
-                    .format(java.time.format.DateTimeFormatter.ofPattern("HH:mm")),"koniec").stream()
-                    .filter(x->x.startsWith(args[2].toLowerCase(Locale.ROOT))).toList();
-        if(args.length==4&&args[0].equalsIgnoreCase("edycja")&&List.of("nowa","beta","przerwa").contains(args[1].toLowerCase(Locale.ROOT))
-                &&pl.lokos.core.edition.EditionScheduleService.isDate(args[2]))
-            return List.of("18:00","17:00","20:00");
-        if(args.length==3&&args[0].equalsIgnoreCase("edycja")&&args[1].equalsIgnoreCase("beta"))
-            return java.util.stream.Stream.concat(java.util.stream.Stream.of(java.time.LocalDate.now(java.time.ZoneId.of("Europe/Warsaw")).plusDays(1)
-                    .format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.uuuu"))),
-                    java.util.stream.Stream.of("start","termin","podania","akceptuj","odrzuc","bledy","blad"))
-                    .filter(x->x.startsWith(args[2].toLowerCase(Locale.ROOT))).toList();
-        if(args.length==3&&args[0].equalsIgnoreCase("edycja")&&args[1].equalsIgnoreCase("tryb"))
-            return List.of("budowa","beta","live").stream()
-                    .filter(x->x.startsWith(args[2].toLowerCase(Locale.ROOT))).toList();
-        if(args.length==3&&args[0].equalsIgnoreCase("edycja")&&args[1].equalsIgnoreCase("tester"))
-            return List.of("dodaj","usun").stream()
-                    .filter(x->x.startsWith(args[2].toLowerCase(Locale.ROOT))).toList();
         if(args.length==2&&args[0].equalsIgnoreCase("konsola")
                 &&pl.lokos.core.security.ServerConsole.is(source.getSender())) {
             return List.of("status","wyczysc","tryb").stream()
@@ -933,10 +498,6 @@ public final class CoreCommand implements BasicCommand {
             return List.of("start","stop","status","raport").stream()
                     .filter(x->x.startsWith(args[2].toLowerCase(Locale.ROOT))).toList();
         }
-        if(args.length==4&&args[0].equalsIgnoreCase("edycja")&&args[1].equalsIgnoreCase("tester"))
-            return pl.lokos.core.helpers.Suggest.players(source.getSender());
-        if(args.length==3&&args[0].equalsIgnoreCase("edycja")&&args[1].equalsIgnoreCase("termin"))return List.of("usun");
-        if(args.length==4&&args[0].equalsIgnoreCase("edycja")&&args[1].equalsIgnoreCase("beta")&&args[2].equalsIgnoreCase("termin"))return List.of("usun");
         if (args.length == 2 && args[0].equalsIgnoreCase("stats")) {
             String prefix = args[1].toLowerCase(Locale.ROOT);
             return plugin.getServer().getOnlinePlayers().stream()

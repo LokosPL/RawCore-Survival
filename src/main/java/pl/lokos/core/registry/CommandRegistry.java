@@ -43,15 +43,9 @@ public final class CommandRegistry {
         this.career=career;return this;
     }
     private pl.lokos.core.edition.EditionService editions;
-    private pl.lokos.core.edition.EditionMenu editionMenu;
-    private pl.lokos.core.edition.BetaProgramRepository betaProgram;
-    private pl.lokos.core.edition.EditionScheduleService editionSchedule;
-    public CommandRegistry withEdition(pl.lokos.core.edition.EditionService service,
-                                        pl.lokos.core.edition.EditionMenu menu,
-                                        pl.lokos.core.edition.BetaProgramRepository betaProgram,
-                                        pl.lokos.core.edition.EditionScheduleService editionSchedule){
-        this.editions=service;this.editionMenu=menu;
-        this.betaProgram=betaProgram;this.editionSchedule=editionSchedule;
+    /** Edition state for /core (automatic launch); entry, phases and plans are managed from the Lobby. */
+    public CommandRegistry withEdition(pl.lokos.core.edition.EditionService service){
+        this.editions=service;
         return this;
     }
 
@@ -243,7 +237,7 @@ public final class CommandRegistry {
             registerCommand("core",config.core().description(),config.core().aliases(),
                     new CoreCommand(plugin,database,repository,playerData,config.core().permission(),
                             monitoring,hotReload,ranks,governor,simulation,consoleLog,versionManager,
-                            editions,editionMenu,betaProgram,editionSchedule,career));
+                            editions,career));
         }
     }
     private void registerCommand(String id,String description,
