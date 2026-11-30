@@ -1153,6 +1153,11 @@ public final class CorePlugin extends JavaPlugin {
             return false;
         }
         if(sessionGate!=null)staffManager.setLoginBlocked(sessionGate::locked);
+        // /helpop reaches the administration of every mode (through Velocity) and says it came from Survival.
+        if(sessionGate!=null){
+            var helpopStaff=staffManager;
+            staffManager.setNetworkHelpop(pl.lokos.core.network.HelpOpRelay.install(this,"Survival",helpopStaff::helpopStaff));
+        }
         inventoryAudit=new InventoryAudit(this,rankManager);
         getServer().getPluginManager().registerEvents(inventoryAudit,this);
         getServer().getPluginManager().registerEvents(staffManager,this);

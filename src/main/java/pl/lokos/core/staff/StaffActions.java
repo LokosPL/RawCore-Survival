@@ -197,7 +197,9 @@ pl.lokos.core.helpers.CrossWorldTeleport.prepare(target,destination);
             throw new IllegalArgumentException(commandText("helpop","Zgłoszenie musi mieć 1-{max} znaków.","max",String.valueOf(service.settings().helpopMaxLength())));
         List<? extends Player> receivers=Bukkit.getOnlinePlayers().stream()
                 .filter(service::helpopStaff).toList();
-        if(receivers.isEmpty()){
+        var network=service.networkHelpop();
+        // With the network relay the administration of every mode receives the report, so nobody here is fine.
+        if(receivers.isEmpty()&&network==null){
             Messages.error(sender,commandText("helpop","Brak administracji online mogącej odebrać zgłoszenie."));return;
         }
         if(!service.helpopAllowed(player.getUniqueId(),System.currentTimeMillis())
@@ -205,6 +207,11 @@ pl.lokos.core.helpers.CrossWorldTeleport.prepare(target,destination);
             long wait=service.helpopWait(player.getUniqueId(),System.currentTimeMillis());
             if(wait>0){pl.lokos.core.helpers.WaitTime.tell(player,"wyślesz kolejne zgłoszenie do administracji",wait);return;}
             Messages.unchanged(sender,commandText("helpop","Poczekaj przed następnym zgłoszeniem do administracji."));return;
+        }
+        if(network!=null){
+            network.send(player,text);
+            Messages.success(sender,commandText("helpop","Wysłano zgłoszenie do administracji (Survival). Odpowiedź dostaniesz na czacie."));
+            return;
         }
         net.kyori.adventure.text.Component rendered=
                 safeHelpop(service.settings().helpopFormat(),player.getName(),text);
