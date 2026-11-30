@@ -1,0 +1,8 @@
+name: ${core.plugin.name}
+version: '1.22.15'
+main: ${core.plugin.main}
+api-version: '26.3'
+description: Core plugin for Paper 26.3
+author: LokosPL
+website: https://github.com/LokosPL/RawCore
+softdepend: [ViaVersion, ViaBackwards, WorldGuard, Votifier, NuVotifier]

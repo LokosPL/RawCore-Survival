@@ -1,0 +1,106 @@
+package pl.lokos.core.raid;
+
+import org.bukkit.Material;
+import org.bukkit.entity.Player;
+import org.bukkit.inventory.ItemStack;
+import pl.lokos.core.helpers.GuiTheme;
+import pl.lokos.core.plots.PlotsManager;
+import pl.lokos.core.plots.PlotsState;
+
+/**
+ * The raid upgrades live on the plot's upgrades screen (/dzialka → Ulepszenia) next to the other upgrades of the base:
+ * the Strażnik (guard) of the core lock and the raid window. /napad only explains the rules and shows the ranking.
+ */
+public final class RaidUpgradesPanel implements PlotsManager.RaidUpgrades {
+    private final RaidService raids;
+
+    public RaidUpgradesPanel(RaidService raids) {
+        this.raids = raids;
+    }
+
+    @Override
+    public ItemStack guardIcon(Player viewer, PlotsState.Plot plot) {
+        long now = System.currentTimeMillis();
+        RaidState.Plot raid = raids.state().plot(plot.id()).settled(now);
+        int guard = raid.guard();
+        boolean owner = plot.owner(viewer.getUniqueId());
+        String next = guard >= RaidRules.MAX_GUARD ? "&#89E5B0Maksymalny poziom Strażnika."
+                : "&7Następny poziom: &f" + RaidRules.sealsFor(guard + 1) + " Pieczęci Strażnika"
+                + (owner ? " &7(masz " + raids.count(viewer, "raid_guard_seal") + ")" : "");
+        return GuiTheme.action(Material.SHIELD, "&#89E5BESTRAŻNIK ZAMKA: poziom " + guard + "/" + RaidRules.MAX_GUARD,
+                "&7Łup z udanego napadu: &f" + percent(guard) + " &7surowców z magazynu",
+                "&7Zamek złodzieja: &f" + RaidRules.sequenceLength(guard) + " kolorów&7, &f" + RaidRules.timeLimitSeconds(guard) + " s",
+                next,
+                rest(raid, now),
+                owner ? "&#70D6E8» Kliknij, aby wzmocnić zamek." : "&8Wzmacnia go właściciel działki.");
+    }
+
+    @Override
+    public ItemStack windowIcon(Player viewer, PlotsState.Plot plot) {
+        long now = System.currentTimeMillis();
+        RaidState.Plot raid = raids.state().plot(plot.id()).settled(now);
+        int start = RaidRules.effectiveStart(raid, now);
+        boolean owner = plot.owner(viewer.getUniqueId());
+        String pending = raid.pendingStart() != 0
+                ? "&7Zmiana na &f" + RaidRules.windowText(raid.pendingStart()) + " &7za " + RaidRules.hours(Math.max(0, raid.pendingAt() - now))
+                : "&7Zmiana okna wchodzi w życie po 24 h.";
+        int next = RaidRules.nextPreset(raid.pendingStart() != 0 ? raid.pendingStart() : start);
+        if (!raid.windowUnlocked()) {
+            return GuiTheme.action(Material.CLOCK, "&#FFE47AOKNO NAPADÓW: " + RaidRules.windowText(start) + " &8(zablokowane)",
+                    "&7Tylko w tych godzinach (czas serwera)",
+                    "&7ktoś może spróbować okraść magazyn.",
+                    "&7Zmianę okna trzeba najpierw odblokować.",
+                    "&7Odblokowanie: &f" + PlotsManager.costText(RaidRules.WINDOW_UNLOCK_COST),
+                    "&7Potem każde przesunięcie o &f" + RaidRules.WINDOW_STEP + " h&7: &f"
+                            + PlotsManager.costText(RaidRules.WINDOW_MOVE_COST),
+                    stockLine(plot, RaidRules.WINDOW_UNLOCK_COST),
+                    owner ? "&#70D6E8» Kliknij, aby odblokować (z magazynu działki)." : "&8Odblokowuje je właściciel działki.");
+        }
+        return GuiTheme.action(Material.CLOCK, "&#FFE47AOKNO NAPADÓW: " + RaidRules.windowText(start),
+                "&7Tylko w tych godzinach (czas serwera)",
+                "&7ktoś może spróbować okraść magazyn.",
+                pending,
+                "&7Następne okno: &f" + RaidRules.windowText(next) + " &7(+" + RaidRules.WINDOW_STEP + " h)",
+                "&7Koszt przesunięcia: &f" + PlotsManager.costText(RaidRules.WINDOW_MOVE_COST),
+                stockLine(plot, RaidRules.WINDOW_MOVE_COST),
+                owner ? "&#70D6E8» Kliknij, aby przesunąć (z magazynu działki)." : "&8Zmienia je właściciel działki.");
+    }
+
+    /** "Magazyn: wystarczy" or what is missing, so the owner knows before clicking. */
+    static String stockLine(PlotsState.Plot plot, java.util.Map<String, Integer> cost) {
+        java.util.Map<String, Integer> missing = new java.util.LinkedHashMap<>();
+        for (var entry : cost.entrySet()) {
+            int have = PlotsManager.stock(plot, entry.getKey());
+            if (have < entry.getValue()) missing.put(entry.getKey(), entry.getValue() - have);
+        }
+        return missing.isEmpty() ? "&#89E5B0✔ Magazyn działki ma wystarczająco surowców."
+                : "&#FF727FBrakuje w magazynie: &f" + PlotsManager.costText(missing);
+    }
+
+    @Override
+    public String hologramLine(PlotsState.Plot plot, long now) {
+        return RaidRules.hologramLine(plot.protectedUntil(), raids.state().plot(plot.id()), now);
+    }
+
+    @Override
+    public void upgradeGuard(Player player, PlotsState.Plot plot) {
+        raids.upgrade(player, plot);
+    }
+
+    @Override
+    public void changeWindow(Player player, PlotsState.Plot plot) {
+        raids.changeWindow(player, plot);
+    }
+
+    /** Cooldown after a successful raid, as a lore line. */
+    static String rest(RaidState.Plot raid, long now) {
+        long left = raid.lastRaid() == 0 ? 0 : RaidRules.PLOT_COOLDOWN - (now - raid.lastRaid());
+        return left > 0 && now >= raid.lastRaid()
+                ? "&#FF727FPo napadzie odpoczywasz jeszcze &f" + RaidRules.hours(left) + "&#FF727F - nikt Cię nie okradnie."
+                : "&7Po udanym napadzie działka odpoczywa &f" + (RaidRules.PLOT_COOLDOWN / RaidRules.HOUR) + " h&7.";
+    }
+
+    static String percent(int guard) {
+        return (int) Math.round(RaidRules.rate(guard) * 100) + "%";
+    }
+}

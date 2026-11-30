@@ -1,0 +1,2790 @@
+package pl.lokos.core.basic;
+
+import pl.lokos.core.gui.whitelist.WhitelistMenu;
+
+import org.bukkit.Bukkit;
+import org.bukkit.entity.Player;
+import org.bukkit.NamespacedKey;
+import org.bukkit.plugin.java.JavaPlugin;
+import org.bukkit.scheduler.BukkitTask;
+import pl.lokos.core.config.CoreConfig;
+import pl.lokos.core.security.CoreFeatureDefaults;
+import pl.lokos.core.config.JsonConfigManager;
+import pl.lokos.core.whitelist.*;
+import pl.lokos.core.commands.admin.WhitelistCommand;
+import pl.lokos.core.listeners.players.WhitelistListener;
+import pl.lokos.core.skins.SkinService;
+import pl.lokos.core.security.AntiBotGuard;
+import pl.lokos.core.security.ConnectionAdmissionGate;
+import org.bukkit.permissions.Permission;
+import org.bukkit.permissions.PermissionDefault;
+import pl.lokos.core.database.DatabaseManager;
+import pl.lokos.core.database.PlayerRepository;
+import pl.lokos.core.database.WorldTelemetry;
+import pl.lokos.core.gui.regions.RegionMenuFactory;
+import pl.lokos.core.gui.ranks.RankMenuFactory;
+import pl.lokos.core.gui.ranks.RankMenuListener;
+import pl.lokos.core.manager.RegionBorderPreview;
+import pl.lokos.core.listeners.commands.CoreCommandVisibilityListener;
+import pl.lokos.core.listeners.regions.RegionProtectionListener;
+import pl.lokos.core.listeners.players.RegionPlayerListener;
+import pl.lokos.core.gui.regions.RegionMenuListener;
+import pl.lokos.core.manager.RegionManager;
+import pl.lokos.core.manager.RegionTeleportManager;
+import pl.lokos.core.manager.PlayerStatusBar;
+import pl.lokos.core.region.RegionSelection;
+import pl.lokos.core.registry.RegionCommandRegistry;
+import pl.lokos.core.gui.InventoryRegistry;
+import pl.lokos.core.listeners.players.PlayerConnectionListener;
+import pl.lokos.core.manager.PlayerDataManager;
+import pl.lokos.core.manager.RankManager;
+import pl.lokos.core.network.wallet.SurvivalAdmission;
+import pl.lokos.core.network.wallet.SurvivalAdmission.Decision;
+import pl.lokos.core.manager.RankVisualManager;
+import pl.lokos.core.listeners.players.RankListener;
+import pl.lokos.core.registry.CommandRegistry;
+import pl.lokos.core.registry.ConfigRegistry;
+import pl.lokos.core.registry.ServiceRegistry;
+import pl.lokos.core.registry.PluginServiceFactory;
+import pl.lokos.core.diagnostics.MonitoringService;
+import pl.lokos.core.diagnostics.ConsoleLogControl;
+import pl.lokos.core.diagnostics.DiskSafetyMonitor;
+import pl.lokos.core.config.HotReloadService;
+import pl.lokos.core.chat.ChatManager;
+import pl.lokos.core.chat.ChatListener;
+import pl.lokos.core.msg.PrivateMessageManager;
+import pl.lokos.core.msg.PrivateMessageListener;
+import pl.lokos.core.listeners.commands.UnknownCommandListener;
+import pl.lokos.core.staff.StaffManager;
+import pl.lokos.core.staff.InventoryAudit;
+import pl.lokos.core.items.SpecialItemService;
+import pl.lokos.core.registry.CommandCatalog;
+import pl.lokos.core.economy.EconomyManager;
+import pl.lokos.core.commands.player.MoneyCommand;
+import pl.lokos.core.anticheat.AntiCheatManager;
+import pl.lokos.core.combat.CombatManager;
+import pl.lokos.core.gui.items.SpecialItemMenu;
+import pl.lokos.core.manager.BossBarHub;
+import pl.lokos.core.events.EventManager;
+import pl.lokos.core.events.EventRotation;
+import pl.lokos.core.crates.CrateManager;
+import pl.lokos.core.crafting.CraftingManager;
+import pl.lokos.core.border.BorderManager;
+import pl.lokos.core.plots.PlotsManager;
+import pl.lokos.core.commands.player.PlotCommand;
+import pl.lokos.core.plots.PlotChatListener;
+import pl.lokos.core.commands.player.RankingsCommand;
+import pl.lokos.core.network.ModeSessionGate;
+import pl.lokos.core.commands.admin.NpcCommand;
+import pl.lokos.core.commands.player.MarketCommand;
+import pl.lokos.core.commands.player.SellCommand;
+import pl.lokos.core.market.MarketService;
+import pl.lokos.core.market.MarketRepository;
+import pl.lokos.core.gui.market.MarketMenu;
+import pl.lokos.core.npc.NpcRepository;
+import pl.lokos.core.npc.NpcService;
+import pl.lokos.core.npc.NpcShop;
+import pl.lokos.core.gui.npc.NpcEquipmentMenu;
+import pl.lokos.core.gui.catalog.ItemCatalog;
+import pl.lokos.core.commands.player.HelpCommand;
+import pl.lokos.core.commands.player.ItemCatalogCommand;
+import pl.lokos.core.notifications.NotificationService;
+import pl.lokos.core.notifications.NotificationRepository;
+import pl.lokos.core.notifications.NotificationPreferences;
+import pl.lokos.core.commands.player.NotificationCommand;
+import pl.lokos.core.commands.player.CrateBattleCommand;
+import pl.lokos.core.commands.player.AbyssCommand;
+import pl.lokos.core.commands.player.ProfileCommand;
+import pl.lokos.core.commands.player.PremiumCommand;
+import pl.lokos.core.commands.player.MediaCommand;
+import pl.lokos.core.commands.player.ClaimKeysCommand;
+import pl.lokos.core.abyss.*;
+import pl.lokos.core.motd.ServerListMotd;
+import pl.lokos.core.versions.VersionManager;
+import pl.lokos.core.motd.MotdPresentation;
+import pl.lokos.core.performance.RuntimeGovernor;
+import pl.lokos.core.performance.PerformanceDiagnosticSimulation;
+
+import java.io.IOException;
+import java.nio.file.*;
+import java.util.concurrent.CompletableFuture;
+
+public final class CorePlugin extends JavaPlugin {
+    private pl.lokos.core.journey.SurvivalProgressService journey;
+    private pl.lokos.core.daily.DailyRewardService dailyRewards;
+    private pl.lokos.core.raid.RaidService raids;
+    private pl.lokos.core.race.GhastRaceService ghastRaces;
+    private pl.lokos.core.zone.ZoneService spawnZone;
+    private pl.lokos.core.quests.QuestService quests;
+    private pl.lokos.core.quests.QuestActivities questActivities;
+    private pl.lokos.core.quests.QuestVisuals questVisuals;
+    public pl.lokos.core.quests.QuestService quests(){return quests;}
+    private pl.lokos.core.journey.WorkshopService workshop;
+    private pl.lokos.core.journey.CraftingOrdersService craftingOrders;
+    private pl.lokos.core.journey.WorldCampaignService worldCampaign;
+    private pl.lokos.core.journey.comet.CometService cometFinale;
+    private pl.lokos.core.journey.LivingWorldGuide livingWorldGuide;
+    private pl.lokos.core.journey.ExpeditionService expeditions;
+    private pl.lokos.core.journey.SettlementService settlements;
+    private pl.lokos.core.journey.events.SettlementEventService settlementEvents;
+    private pl.lokos.core.items.EventWorkshopListener eventWorkshopItems;
+    private pl.lokos.core.persistence.PersistenceCoordinator persistence;
+    private final pl.lokos.core.persistence.PermanentBackupCadence permanentBackupCadence = new pl.lokos.core.persistence.PermanentBackupCadence();
+    public pl.lokos.core.persistence.PersistenceCoordinator persistence(){return persistence;}
+    private pl.lokos.core.network.wallet.NetworkWalletClient networkWalletClient;
+    private SurvivalAdmission.Server survivalAdmission;
+    private pl.lokos.core.network.wallet.ModeSessions networkModeSessions;
+    private pl.lokos.core.network.wallet.WalletTopupAnnouncements walletAnnouncements;
+
+    public boolean sendNetworkWebsiteCode(org.bukkit.entity.Player player){
+        if(sessionGate==null)return false;
+        java.util.UUID id=player.getUniqueId();
+        if(!sessionGate.authenticated(id)){
+            return true;
+        }else if(networkModeSessions==null){
+            pl.lokos.core.helpers.Messages.error(player,"Logowanie WWW jest chwilowo niedostępne.");
+        }else{
+            networkModeSessions.websiteCode(player).whenComplete((code,error)->{
+                if(!isEnabled())return;
+                getServer().getScheduler().runTask(this,()->{
+                    if(getServer().getPlayer(id)!=player||!sessionGate.authenticated(id))return;
+                    if(error!=null){
+                        pl.lokos.core.helpers.Messages.error(player,"Nie wydano kodu. Poczekaj 30 sekund i spróbuj ponownie.");
+                    }else if(code==null){
+                        pl.lokos.core.helpers.Messages.error(player,"Nie udało się potwierdzić Twojej sesji sieci.");
+                    }else{
+                        pl.lokos.core.web.WebLoginCard.lines(code.url(),code.code()).forEach(player::sendMessage);
+                    }
+                });
+            });
+        }
+        return true;
+    }
+
+    private boolean lobbyTravelBlocked(java.util.UUID id){
+        return combat!=null&&combat.tagged(id,System.currentTimeMillis())||staffChecks!=null&&staffChecks.restricted(id);
+    }
+
+    private void registerNetworkBalance(){
+        if(networkWalletClient!=null){
+            registerCommand("saldo","Saldo portfela RawCraft",java.util.List.of("pieniadze","zlotowki","zl"),new pl.lokos.core.commands.player.NetworkBalanceCommand(
+                    this,sessionGate::authenticated,networkWalletClient::balance));
+        }
+    }
+
+    private void publishLobbyStaffLabels(){
+        var network=networkWalletClient;
+        if(network==null||!network.mode().equals("survival")||rankManager==null||!rankManager.ready())return;
+        var snapshot=rankManager.snapshot();
+        var labels=new java.util.LinkedHashMap<java.util.UUID,String>();
+        snapshot.grants().keySet().stream().sorted().forEach(id->{
+            String role=pl.lokos.core.manager.RankVisualManager.lobbyRole(snapshot.forPlayer(id));
+            if(role!=null&&labels.size()<256)labels.put(id,role);
+        });
+        network.publishStaffLabels(labels);
+    }
+
+    private void publishDiscordGameEvent(String title, String description, int color) {
+        var network = networkWalletClient;
+        if (network == null) return;
+        try {
+            network.publishDiscordEvent(new pl.lokos.core.network.wallet.NetworkDiscordEvent(title, description, color))
+                    .whenComplete((queued, failure) -> {
+                        if (failure != null || !Boolean.TRUE.equals(queued)) {
+                            getLogger().warning("Lobby nie przyjęło ogłoszenia wydarzenia Discord.");
+                        }
+                    });
+        } catch (IllegalArgumentException invalid) {
+            getLogger().warning("Nie wysłano niepoprawnego ogłoszenia wydarzenia Discord.");
+        }
+    }
+    public io.papermc.paper.command.brigadier.BasicCommand protectionCommand(){return machineProtection==null?null:machineProtection.command();}
+    private DatabaseManager database;
+    private ConnectionAdmissionGate admissionGate;
+    private volatile boolean persistentModulesReady;
+    private final pl.lokos.core.security.StartupReadiness startupReadiness=new pl.lokos.core.security.StartupReadiness();
+    private boolean admissionAnnounced;
+    private volatile boolean motdAcceptingPlayers;
+    private pl.lokos.core.motd.ServerIconService serverIcon;
+    private volatile String motdEventTitle="";
+    private PlayerDataManager playerData;
+    private pl.lokos.core.manager.IdleNotice idleNotice;
+    private pl.lokos.core.quests.QuestTrophyService questTrophies;
+    private PlayerRepository repository;
+    private RankManager rankManager;
+    private RankVisualManager rankVisuals;
+    private pl.lokos.core.anticheat.DupeGuard dupeGuard;
+    private RegionManager regionManager;
+    private RegionTeleportManager regionTeleports;
+    private pl.lokos.core.teleport.PlayerTeleportRequests teleportRequests;
+    private PlayerStatusBar statusBar;
+    private RegionBorderPreview borderPreview;
+    private InventoryRegistry inventories;
+    private BukkitTask autosaveTask;
+    private ConfigRegistry configurations;
+    private CoreConfig config;
+    private pl.lokos.core.config.GeneralConfig generalConfig;
+    private pl.lokos.core.lostfound.LostFoundService lostFound;
+    private pl.lokos.core.events.contracts.EventContractService eventContracts;
+    private ServiceRegistry services;
+    private MonitoringService monitoring;
+    private ConsoleLogControl consoleLogControl;
+    private DiskSafetyMonitor diskSafetyMonitor;
+    private pl.lokos.core.events.ResourcePackGuard resourcePackGuard;
+    private pl.lokos.core.edition.EditionPlan editionPlan;
+    private pl.lokos.core.edition.MaintenanceWindow maintenanceWindow;
+    /** Planned beta start (BUILD phase only), polled from SQL; 0 when none. */
+    private volatile long betaPlannedAt;
+    private volatile pl.lokos.core.moderation.ModerationService lobbyModeration;
+    private java.util.function.BooleanSupplier editionLauncher=()->false;
+    private long editionWarned=Long.MAX_VALUE;
+    public pl.lokos.core.edition.EditionPlan editionPlan(){return editionPlan;}
+    public pl.lokos.core.edition.MaintenanceWindow maintenance(){return maintenanceWindow;}
+    public void setEditionLauncher(java.util.function.BooleanSupplier launcher){editionLauncher=java.util.Objects.requireNonNull(launcher);}
+    /** Staff from pomocnik up (and operators) may enter during a technical break. */
+    public boolean maintenanceStaff(org.bukkit.entity.Player player){
+        return maintenanceStaff(player.getUniqueId(),player.isOp());
+    }
+    private boolean maintenanceStaff(java.util.UUID id,boolean operator){
+        if(operator)return true;
+        if(rankManager==null||!rankManager.ready())return false;
+        var grant=rankManager.snapshot().grants().get(id);
+        if(grant!=null&&grant.active(System.currentTimeMillis())
+                &&java.util.Set.of("pomocnik","pomocnikplus").contains(grant.rank().strip().toLowerCase(java.util.Locale.ROOT)))return true;
+        return pl.lokos.core.rankings.RankingEligibility.aboveHelper(rankManager.snapshot(),id,System.currentTimeMillis());
+    }
+    private net.kyori.adventure.text.Component maintenanceKick(){
+        long now=System.currentTimeMillis();
+        return new pl.lokos.core.edition.EditionAnnouncement(pl.lokos.core.edition.EditionAnnouncement.Kind.MAINTENANCE,0,
+                maintenanceWindow==null?0:maintenanceWindow.until(),now).kick();
+    }
+    /** Planned start of the edition being prepared: the new-edition plan, the premiere date, then the beta date. */
+    private long plannedEditionStart(long now,boolean build){
+        var plan=editionPlan==null?null:editionPlan.state();
+        if(plan!=null&&plan.stage()==pl.lokos.core.edition.EditionPlan.Stage.PLANNED&&plan.at()>now)return plan.at();
+        var schedule=editionSchedule==null?null:editionSchedule.snapshot();
+        if(schedule!=null&&schedule.openingAt()>now)return schedule.openingAt();
+        return build&&betaPlannedAt>now?betaPlannedAt:0;
+    }
+    /** What the server list, the disconnect screen and the lobby say while the server is not simply open. */
+    public pl.lokos.core.edition.EditionAnnouncement editionAnnouncement(){
+        long now=System.currentTimeMillis();
+        if(maintenanceWindow!=null&&maintenanceWindow.active(now))
+            return new pl.lokos.core.edition.EditionAnnouncement(pl.lokos.core.edition.EditionAnnouncement.Kind.MAINTENANCE,0,maintenanceWindow.until(),now);
+        var editions=editionService;
+        if(editions==null)return null;
+        if(editions.preparingNewEdition())
+            return new pl.lokos.core.edition.EditionAnnouncement(pl.lokos.core.edition.EditionAnnouncement.Kind.PREPARING,0,plannedEditionStart(now,true),now);
+        if(!editions.ready())return null;
+        var snapshot=editions.snapshot();
+        if(snapshot.phase()==pl.lokos.core.edition.EditionService.Phase.LIVE)return null;
+        boolean beta=snapshot.phase()==pl.lokos.core.edition.EditionService.Phase.BETA;
+        return new pl.lokos.core.edition.EditionAnnouncement(beta?pl.lokos.core.edition.EditionAnnouncement.Kind.BETA
+                :pl.lokos.core.edition.EditionAnnouncement.Kind.PREPARING,snapshot.edition(),plannedEditionStart(now,!beta),now);
+    }
+    /** Admin / owner: no pass or mastery badges are shown for them. */
+    private boolean topStaff(java.util.UUID id){
+        if(rankManager==null||!rankManager.ready())return false;
+        var rank=rankManager.snapshot().forPlayer(id);
+        return rank!=null&&java.util.Set.of("wlasciciel","właściciel","owner","admin").contains(rank.name().toLowerCase(java.util.Locale.ROOT));
+    }
+    /** Disconnects everyone except staff; returns how many players left. */
+    public int kickForMaintenance(){
+        int count=0;
+        for(var player:new java.util.ArrayList<>(Bukkit.getOnlinePlayers())){
+            if(maintenanceStaff(player))continue;
+            player.kick(maintenanceKick());
+            count++;
+        }
+        return count;
+    }
+    /** Every 20 s: planned launch warnings and start, and the phase switch after an automatic reset. */
+    private void editionAutomation(){
+        if(editionPlan==null)return;
+        long now=System.currentTimeMillis();
+        if(editionService!=null&&editionService.ready()&&editionPlan.applied(editionService.snapshot().edition())){
+            var phase=editionPlan.pendingPhase();
+            editionPlan.clear();
+            if(phase!=null&&phase!=pl.lokos.core.edition.EditionService.Phase.BUILD)
+                editionService.changePhase(phase,"harmonogram").whenComplete((snapshot,error)->{
+                    if(error!=null)getLogger().severe("Edycja: reset wykonany, ale nie przełączono trybu na "+phase+": "+error.getMessage()+". Ustaw: /core edycja tryb");
+                    else getLogger().info("Edycja: reset wykonany, tryb "+snapshot.phase().publicLabel()+".");
+                });
+            return;
+        }
+        long left=editionPlan.minutesLeft(now);
+        if(left>0){
+            for(long mark:new long[]{10,5,1})if(left<=mark&&editionWarned>mark){
+                editionWarned=mark;
+                Bukkit.broadcast(pl.lokos.core.helpers.Colors.color("&#FFB366[RawCraft] &#E8EEF6Za "+mark+" min startuje nowa edycja: serwer zrobi kopię, wyczyści postęp i uruchomi się ponownie."));
+                break;
+            }
+        }
+        if(editionPlan.due(now)){
+            editionWarned=Long.MAX_VALUE;
+            getLogger().warning("Edycja: zaplanowany start nowej edycji ("+pl.lokos.core.edition.EditionPlan.format(editionPlan.state().at())+") — uruchamiam reset.");
+            if(!editionLauncher.getAsBoolean()){
+                editionPlan.failed("Core nie był gotowy do resetu (SQL/edycja)");
+                getLogger().severe("Edycja: zaplanowany reset nie wystartował (SQL lub edycja niegotowe). Zaplanuj ponownie: /core edycja nowa DD.MM.RRRR GG:MM");
+            }
+        }
+    }
+    private RuntimeGovernor runtimeGovernor;
+    private VersionManager versionManager;
+    private pl.lokos.core.performance.MachineProtection machineProtection;
+    private PerformanceDiagnosticSimulation performanceDiagnosticSimulation;
+    private HotReloadService reloadService;
+    private RankListener rankListener;
+    private RankMenuFactory rankMenus;
+    private volatile WhitelistService whitelistService;
+    private CompletableFuture<Void> whitelistSqlReady=CompletableFuture.completedFuture(null);
+    private ChatManager chatManager;
+    private PrivateMessageManager privateMessages;
+    private StaffManager staffManager;
+    private pl.lokos.core.rankings.TopAreaService topAreas;
+    private InventoryAudit inventoryAudit;
+    private SpecialItemService specialItems;
+    private SpecialItemMenu specialItemMenu;
+    private AntiCheatManager antiCheat;
+    private pl.lokos.core.anticheat.FairPlayGuard fairPlay;
+    private pl.lokos.core.anticheat.packet.PacketFlyEngine packetFlyEngine;
+    private boolean packetBackendFailed;
+    private CombatManager combat;
+    private pl.lokos.core.moderation.StaffCheckService staffChecks;
+    private BossBarHub bossBars;
+    private pl.lokos.core.manager.EventCalendarHud calendarHud;
+    private pl.lokos.core.notifications.SupportSpotlight supportSpotlight;
+    private EventManager events;
+    private pl.lokos.core.chat.ChatMentionListener mentionListener;
+    private EventRotation rotation;
+    private EventManager seasonEvents;
+    private CrateManager crates;
+    private pl.lokos.core.crates.CrateBattles crateBattles;
+    private CraftingManager crafting;
+    private BorderManager border;
+    private PlotsManager plots;
+    private EconomyManager economy;
+    private pl.lokos.core.pass.BattlePassService battlePass;
+    /** Shared SQL key ledger for events, Premium and the /odbierz GUI. */
+    private pl.lokos.core.rewards.KeyInbox inbox;
+    private AbyssManager abyss;
+    private NetherAdmissionController netherAdmission;
+    private AbyssHologramService abyssHolograms;
+    private pl.lokos.core.backup.DeathRemainsService deathRemains;
+    /** Items dropped at a death lie in the head; any player can take them one by one. */
+    private pl.lokos.core.backup.DeathLootService deathLoot;
+    private AbyssReactorManager abyssReactors;
+    private AbyssGui abyssGui;
+    private AbyssGuideGui abyssGuideGui;
+    private pl.lokos.core.manager.SidebarPanel.Settings sidebarConfig;
+    private CommandCatalog commandModules;
+    private pl.lokos.core.build.BuildTools buildTools;
+    private pl.lokos.core.edition.EditionService editionService;
+    private pl.lokos.core.edition.EditionMenu editionMenu;
+    private pl.lokos.core.edition.BetaProgramRepository betaProgram;
+    private pl.lokos.core.edition.EditionScheduleService editionSchedule;
+    private ModeSessionGate sessionGate;
+    private pl.lokos.core.events.EventResourcePack eventResourcePack;
+    private WorldTelemetry worldTelemetry;
+    private pl.lokos.core.border.ExplorationService exploration;
+    private pl.lokos.core.border.WorldAtlasService worldAtlas;
+    private pl.lokos.core.border.BorderMapMenu borderMapMenu;
+    private pl.lokos.core.border.NpcMapBoard npcMapBoard;
+    private pl.lokos.core.gui.CoreGuiOpenAnimation guiOpenAnimation;
+    private pl.lokos.core.region.CushionSeats cushionSeats;
+    public pl.lokos.core.border.ExplorationService exploration(){return exploration;}
+    public PlotsManager plots(){return plots;}
+    public NpcService npcService(){return npcService;}
+    public AbyssManager abyssManager(){return abyss;}
+    public pl.lokos.core.events.EventResourcePack eventResourcePack(){return eventResourcePack;}
+    public DatabaseManager database(){return database;}
+    public pl.lokos.core.border.WorldAtlasService worldAtlas(){return worldAtlas;}
+    public void setBorderMapMenu(pl.lokos.core.border.BorderMapMenu menu){borderMapMenu=menu;}
+    private pl.lokos.core.database.PlayerCareerStats playerCareer;
+    private pl.lokos.core.skins.PlayerCosmetics cosmetics;
+    private CompletableFuture<Void> cosmeticsReady=CompletableFuture.completedFuture(null);
+    private NpcService npcService;
+    private pl.lokos.core.ghast.GhastService ghasts;
+    private pl.lokos.core.gui.plots.PlotReactorMenu plotReactorMenu;
+    private MarketService marketService;
+    private pl.lokos.core.market.MarketOrdersService marketOrders;
+    private pl.lokos.core.gui.market.MarketOrdersMenu marketOrdersMenu;
+    private pl.lokos.core.market.BuildingShopService buildingShop;
+    private pl.lokos.core.gui.market.BuildingShopMenu buildingShopMenu;
+    private pl.lokos.core.events.WeeklyCycleService weeklyCycle;
+    private pl.lokos.core.events.EventsHubMenu eventHubMenu;
+    private pl.lokos.core.gui.guide.HelpMenu helpMenu;
+    private pl.lokos.core.rtp.RtpTransferService rtpTransferService;
+    private pl.lokos.core.market.CoinflipService coinflipService;
+    private NpcShop npcShop;
+    private pl.lokos.core.homes.HomeService homes;
+    private NotificationService notifications;
+    private pl.lokos.core.auth.DiscordRewardNoticeService discordRewardNotices;
+    private volatile boolean craftingRecipesReady;
+    private SkinService skinService;
+    private pl.lokos.core.security.ClientPacketGuard packetGuard;
+    private WhitelistCommand pendingWhitelistCommand;
+    private WhitelistMenu pendingWhitelistMenu;
+
+    /** Install protected sites only after the dedicated world has been created.
+     * SQL region writes finish BEFORE admitting players, including upgrades
+     * from the previous all-Nether Pieklo region.
+     */
+    /** Known Abyss-only region identity mismatch, never a generic SQL outage. */
+    private static final class AbyssRegionConflictException extends IllegalStateException {
+        private AbyssRegionConflictException(String message){super(message);}
+    }
+    private CompletableFuture<Void> installAbyssRegions(){
+        if(abyss==null||!abyss.enabled())return CompletableFuture.completedFuture(null);
+        org.bukkit.Location altar=abyss.altarLocation();
+        if(altar==null)return CompletableFuture.failedFuture(
+                new IllegalStateException("Nie wyznaczono położenia ołtarza."));
+        var definitions=AbyssRegions.create(altar.getWorld().getUID(),
+                abyss.config().netherBorder(),abyss.config().netherSeed(),altar.getBlockY());
+        org.bukkit.World abyssWorld=altar.getWorld();
+        java.util.Set<String> recovered=new java.util.HashSet<>();
+        return regionManager.start().thenCompose(ready->{
+            // The Abyss Nether was generated again (its folder was lost): regions still pointing to the old world,
+            // which no longer exists, move to the new world with their flags (RegionManager.rebindWorld).
+            java.util.Set<java.util.UUID> lost=new java.util.LinkedHashSet<>();
+            for(var definition:definitions){
+                var existing=regionManager.index().byName(definition.name());
+                if(existing!=null&&!existing.world().equals(definition.world())&&Bukkit.getWorld(existing.world())==null){
+                    lost.add(existing.world());recovered.add(definition.name());
+                }
+            }
+            CompletableFuture<Void> moved=CompletableFuture.completedFuture(null);
+            for(java.util.UUID old:lost)moved=moved.thenCompose(v->regionManager.rebindWorld(old,abyssWorld,"Core: nowy świat Otchłani")
+                    .thenRun(()->getLogger().warning("Otchłań: regiony starego świata "+old+" przeniesiono do "+abyssWorld.getName()+".")));
+            // Their bounds follow the new world's layout too.
+            for(var definition:definitions){
+                moved=moved.thenCompose(v->{
+                    var existing=regionManager.index().byName(definition.name());
+                    if(existing==null||!recovered.contains(definition.name())&&!(existing.parent()!=null&&recovered.contains(existing.parent())))
+                        return CompletableFuture.completedFuture(null);
+                    if(existing.minX()==definition.minX()&&existing.maxX()==definition.maxX()&&existing.minZ()==definition.minZ()
+                            &&existing.maxZ()==definition.maxZ()&&java.util.Objects.equals(existing.parent(),definition.parent()))
+                        return CompletableFuture.completedFuture(null);
+                    return regionManager.reshape(definition);
+                });
+            }
+            return moved;
+        }).thenCompose(ready->{
+            // Full preflight BEFORE any region write. The previous fallback
+            // removed an unexpected parent region, cascading to its children.
+            // Preserve all existing definitions; never auto-rebind UUIDs here.
+            for(var definition:definitions){
+                var existing=regionManager.index().byName(definition.name());
+                if(existing==null)continue;
+                if(!existing.world().equals(definition.world())
+                        ||existing.minX()!=definition.minX()
+                        ||existing.maxX()!=definition.maxX()
+                        ||existing.minZ()!=definition.minZ()
+                        ||existing.maxZ()!=definition.maxZ()
+                        ||!java.util.Objects.equals(existing.parent(),definition.parent())){
+                    return CompletableFuture.failedFuture(new AbyssRegionConflictException(
+                            "Region "+definition.name()+" nie pasuje do świata "
+                            +definition.world()+" lub geometrii aktualnej Otchłani. "
+                            +"Zachowano jego UUID, granice, flagi i wszystkie regiony podrzędne. "
+                            +"Wymagany audyt i ręczna migracja po backupie."));
+                }
+            }
+            CompletableFuture<Void> created=CompletableFuture.completedFuture(null);
+            for(var definition:definitions){
+                created=created.thenCompose(done->{
+                    // Staff-customized flags and existing region definitions
+                    // remain untouched, including historical mining restrictions.
+                    if(regionManager.index().byName(definition.name())!=null)
+                        return CompletableFuture.completedFuture(null);
+                    return regionManager.create(definition);
+                });
+            }
+            return created;
+        });
+    }
+
+    private Decision survivalAdmissionFor(java.util.UUID id,String name,boolean listed){
+        if(!isEnabled())return Decision.UNAVAILABLE;
+        try{
+            return getServer().getScheduler().callSyncMethod(this,()->{
+                if(admissionGate==null||!admissionGate.admitting()||whitelistService==null
+                        ||editionService==null||!editionService.ready())return Decision.UNAVAILABLE;
+                var offline=getServer().getOfflinePlayer(id);
+                boolean operator=offline.isOp();
+                if(maintenanceWindow!=null&&maintenanceWindow.active(System.currentTimeMillis())&&!maintenanceStaff(id,operator))
+                    return Decision.MAINTENANCE;
+                if(!listed&&!whitelistService.allowed(name,id)||getServer().hasWhitelist()&&!operator&&!offline.isWhitelisted())
+                    return Decision.WHITELIST;
+                return editionService.canJoin(id,operator,name)?Decision.ALLOWED:Decision.EDITION;
+            }).get(1,java.util.concurrent.TimeUnit.SECONDS);
+        }catch(InterruptedException stopped){
+            Thread.currentThread().interrupt();
+        }catch(java.util.concurrent.ExecutionException|java.util.concurrent.TimeoutException|org.bukkit.plugin.IllegalPluginAccessException unavailable){
+            return Decision.UNAVAILABLE;
+        }
+        return Decision.UNAVAILABLE;
+    }
+
+    private volatile SurvivalAdmission.Status lobbyModeStatus=SurvivalAdmission.Status.OFFLINE;
+
+    private void refreshLobbyModeStatus(){
+        if(admissionGate==null||!admissionGate.admitting()||editionService==null
+                ||!editionService.ready()||whitelistService==null){
+            lobbyModeStatus=SurvivalAdmission.Status.OFFLINE;
+            return;
+        }
+        Decision state=maintenanceWindow!=null&&maintenanceWindow.active(System.currentTimeMillis())?Decision.MAINTENANCE
+                :whitelistService.state().enabled()||getServer().hasWhitelist()?Decision.WHITELIST
+                :editionService.snapshot().phase()!=pl.lokos.core.edition.EditionService.Phase.LIVE?Decision.EDITION
+                :Decision.ALLOWED;
+        lobbyModeStatus=new SurvivalAdmission.Status(state,getServer().getOnlinePlayers().size());
+    }
+
+    private void phase(int number,String message){
+        getLogger().info(String.format(java.util.Locale.ROOT,"[START %02d/07] %s",number,message));
+    }
+
+    private void configureStartupGuard(){
+        phase(1,"Włączanie zabezpieczenia wejścia i kontroli środowiska");
+        // Always register this first. A broken Core startup must NOT allow players to log in.
+        admissionGate = new ConnectionAdmissionGate(
+                () -> persistentModulesReady && craftingRecipesReady
+                        && rankManager!=null&&rankManager.ready()
+                        && (regionManager==null||regionManager.ready())
+                        && border!=null&&(!border.config().enabled()||border.ready()),
+                () -> sessionGate != null && sessionGate.ready(), getLogger());
+        getServer().getPluginManager().registerEvents(admissionGate, this);
+        pl.lokos.core.security.CoreStartupJarAudit.warn(
+                getDataFolder().toPath().getParent(),getLogger());
+        for(org.bukkit.World world:Bukkit.getWorlds())
+            world.setGameRule(org.bukkit.GameRules.LOCATOR_BAR,false);
+        getServer().getPluginManager().registerEvents(new org.bukkit.event.Listener(){
+            @org.bukkit.event.EventHandler
+            public void world(org.bukkit.event.world.WorldLoadEvent event){
+                event.getWorld().setGameRule(org.bukkit.GameRules.LOCATOR_BAR,false);
+            }
+        },this);
+        for(var player:Bukkit.getOnlinePlayers())
+            player.kickPlayer(ConnectionAdmissionGate.refusal());
+    }
+
+    private java.util.List<String> startupReport(){
+        var lines=new java.util.ArrayList<String>();
+        lines.add("Core "+getPluginMeta().getVersion()+" | "+startupReadiness.seconds()+" s | "+admissionGate.blockedReason());
+        var pending=startupReadiness.pending();lines.add("Oczekujące etapy: "+(pending.isEmpty()?"brak":String.join("; ",pending)));
+        lines.add("Dane="+persistentModulesReady+", receptury="+craftingRecipesReady
+                +", rangi="+(rankManager!=null&&rankManager.ready())+", regiony="+(regionManager!=null&&regionManager.ready())
+                +", granica="+(border!=null&&(!border.config().enabled()||border.ready())));
+        if(abyss!=null)lines.add("Nether: "+abyss.preparationStatus());
+        return java.util.List.copyOf(lines);
+    }
+
+    private void importLegacyDataFolder(Path target) throws IOException {
+        Path legacy=target.resolveSibling("RawCore");
+        if(!Files.isDirectory(legacy,LinkOption.NOFOLLOW_LINKS)
+                ||Files.isSymbolicLink(legacy))return;
+        Files.createDirectories(target);
+
+        copyLegacyIfMissing(legacy,target,"DataBase.json","DataBase.json");
+        copyLegacyIfMissing(legacy,target,"MySql.json","DataBase.json");
+        copyLegacyIfMissing(legacy,target,"Config.json","Config.json");
+    }
+
+    private static void copyLegacyIfMissing(Path sourceRoot,Path targetRoot,
+                                            String sourceName,String targetName)throws IOException{
+        Path target=targetRoot.resolve(targetName);
+        if(Files.exists(target,LinkOption.NOFOLLOW_LINKS))return;
+        Path source=sourceRoot.resolve(sourceName);
+        if(Files.notExists(source,LinkOption.NOFOLLOW_LINKS))return;
+        if(!Files.isRegularFile(source,LinkOption.NOFOLLOW_LINKS)||Files.isSymbolicLink(source))
+            throw new IOException("Niebezpieczny stary plik konfiguracji: "+source);
+        Path tmp=Files.createTempFile(targetRoot,".core-import-",".tmp");
+        try{
+            Files.copy(source,tmp,StandardCopyOption.REPLACE_EXISTING);
+            try{Files.move(tmp,target,StandardCopyOption.ATOMIC_MOVE);}
+            catch(AtomicMoveNotSupportedException unavailable){Files.move(tmp,target);}
+        }finally{Files.deleteIfExists(tmp);}
+    }
+
+    private boolean loadBootstrapConfiguration(){
+        phase(2,"Wczytywanie minimalnej konfiguracji Core");
+        try{
+            Path dataRoot=getDataFolder().toPath();
+            importLegacyDataFolder(dataRoot);
+            pl.lokos.core.config.BootstrapConfigFiles.promote(
+                    dataRoot,"MySql.json","DataBase.json");
+            pl.lokos.core.config.BootstrapConfigFiles.promote(
+                    dataRoot,"DiscordAuth.json","Discord.json");
+            JsonConfigManager rootConfig=new JsonConfigManager(dataRoot);
+            generalConfig=rootConfig.load("Config.json",pl.lokos.core.config.GeneralConfig.class,
+                    pl.lokos.core.config.GeneralConfig::new,
+                    pl.lokos.core.config.GeneralConfig::validate,
+                     json -> pl.lokos.core.config.LegacyYamlConfigMigration.apply(dataRoot,json));
+            pl.lokos.core.config.GeneralConfig.install(generalConfig);
+
+            // Paleta, MOTD, sidebar i teksty komend są od tej wersji stałymi kodu.
+            configurations=new ConfigRegistry(dataRoot);
+            configurations.loadAll();
+            commandModules=configurations.commands();
+            // Run before the asynchronous SQL/Flyway bootstrap: a missing
+            // command must fail cleanly without tearing down live DB workers.
+            commandModules.requireKnown("tpa", "akceptuje", "zlecenie", "discord", "itemshop", "pieniadze", "powiadomienia", "walka", "premium", "odbierz", "karnet", "karnetadmin", "afk", "dzialka", "buduj", "pomocnik", "przyznaje", "backup", "rtp", "otchlan", "topki", "market", "wystaw", "coinflip", "skarbonka", "mapa", "kod", "przedmioty", "pomoc", "profil", "npc", "whitelist", "napad", "wyscig", "strefa");
+            sidebarConfig=new pl.lokos.core.manager.SidebarPanel.Settings();
+            config=configurations.core();
+            return true;
+        }catch(IOException|RuntimeException error){
+            getLogger().severe("Nie można załadować konfiguracji Core: "+error.getMessage());
+            admissionGate.failStartup();
+            return false;
+        }
+    }
+
+    private pl.lokos.core.network.TransferService transfers;
+    public pl.lokos.core.network.TransferService transfers(){return transfers;}
+    private pl.lokos.core.holograms.HologramService holograms;
+    private pl.lokos.core.vouchers.VoucherRepository voucherRepository;
+    private pl.lokos.core.vouchers.VoucherService voucherService;
+    private pl.lokos.core.pass.RewardsInboxMenu rewardsInboxMenu;
+    private pl.lokos.core.cosmetics.CosmeticService cosmeticService;
+    private final pl.lokos.core.motd.TemporaryMotd temporaryMotd=new pl.lokos.core.motd.TemporaryMotd();
+    public pl.lokos.core.motd.TemporaryMotd temporaryMotd(){return temporaryMotd;}
+    private void startRuntimePresentation(){
+        serverIcon=new pl.lokos.core.motd.ServerIconService(this);
+        serverIcon.start();
+        consoleLogControl=new ConsoleLogControl(this);
+        runtimeGovernor=new RuntimeGovernor(this);
+        runtimeGovernor.setConsoleLog(consoleLogControl);
+        runtimeGovernor.start();
+        versionManager=new VersionManager(this);
+        getServer().getPluginManager().registerEvents(
+                new pl.lokos.core.security.VisualKickListener(),this);
+        diskSafetyMonitor=new DiskSafetyMonitor(this);
+        diskSafetyMonitor.start();
+        try{
+            editionPlan=new pl.lokos.core.edition.EditionPlan(pl.lokos.core.config.CoreFileLayout.internal(getDataFolder().toPath(),"edition-plan.json"));
+            maintenanceWindow=new pl.lokos.core.edition.MaintenanceWindow(pl.lokos.core.config.CoreFileLayout.internal(getDataFolder().toPath(),"maintenance-window.json"));
+        }catch(java.io.IOException failure){
+            getLogger().severe("Plan edycji i przerwy technicznej niedostępne: "+failure.getMessage());
+        }
+        if(editionPlan!=null){
+            var plan=editionPlan.state();
+            if(plan!=null&&plan.stage()==pl.lokos.core.edition.EditionPlan.Stage.FAILED)
+                getLogger().severe("Edycja: automatyczny reset z "+pl.lokos.core.edition.EditionPlan.format(plan.at())+" nie został wykonany ("+plan.reason()+"). Dane są bez zmian; zaplanuj ponownie: /core edycja nowa DD.MM.RRRR GG:MM");
+            getServer().getScheduler().runTaskTimer(this,this::editionAutomation,400L,400L);
+        }
+        try{
+            var worldAudit=new pl.lokos.core.diagnostics.WorldIdentityAudit(this);
+            getServer().getPluginManager().registerEvents(worldAudit,this);
+            worldAudit.start();
+        }catch(java.io.IOException|RuntimeException failure){
+            getLogger().warning("Audyt światów niedostępny: "+failure.getMessage());
+        }
+        var antiXray=pl.lokos.core.diagnostics.AntiXrayCheck.read(java.nio.file.Path.of("").toAbsolutePath());
+        if(antiXray.enabled()&&antiXray.engineMode()>=2)getLogger().info(pl.lokos.core.diagnostics.AntiXrayCheck.advice(antiXray));
+        else getLogger().warning(pl.lokos.core.diagnostics.AntiXrayCheck.advice(antiXray));
+        performanceDiagnosticSimulation=new PerformanceDiagnosticSimulation(
+                this,runtimeGovernor,consoleLogControl);
+        ServerListMotd motdListener=new ServerListMotd(this,()->motdAcceptingPlayers,
+                ()->whitelistService!=null&&whitelistService.state().enabled()
+                        ||maintenanceWindow!=null&&maintenanceWindow.active(System.currentTimeMillis()),
+                runtimeGovernor::snapshot,versionManager::motdVersionLabel);
+        motdListener.setTemporaryMotd(temporaryMotd);
+        motdListener.setServerIcon(serverIcon::icon);
+        motdListener.setEditionPreparing(()->editionService!=null&&editionService.preparingNewEdition());
+        pl.lokos.core.edition.EditionAnnouncement.setSource(this::editionAnnouncement);
+        motdListener.setEventTitle(()->{
+            var phase=editionService==null||!editionService.ready()?null:
+                    editionService.snapshot().phase();
+            return phase!=null&&phase!=pl.lokos.core.edition.EditionService.Phase.LIVE?
+                    phase.publicLabel():motdEventTitle;
+        });
+        motdListener.setVerifiedTranslation(versionManager::translatorReady);
+        motdListener.setSeasonType(()->seasonEvents==null?null:seasonEvents.active());
+        getServer().getPluginManager().registerEvents(motdListener,this);
+        getServer().getScheduler().runTaskTimer(this,()->{
+            if(events==null){motdEventTitle="";return;}
+            var active=events.state().active(System.currentTimeMillis());
+            var seasonal=seasonEvents==null?null:seasonEvents.active();
+            motdEventTitle=seasonal!=null?seasonal.title()+(active==null?"":" • "+active.title()):active==null?"":active.title();
+        },20L,40L);
+        getServer().getScheduler().runTaskTimer(this,()->{
+            motdAcceptingPlayers=admissionGate.admitting();
+            if(motdAcceptingPlayers){
+                if(!admissionAnnounced){admissionAnnounced=true;getLogger().info("[CORE READY] SQL, Discord, regiony, receptury i granica gotowe. Wejście OTWARTE.");}
+            }else{
+                admissionAnnounced=false;
+                // Discord role sync usually needs 20-40 s after a restart; report only a start that is really stuck.
+                if(startupReadiness.seconds()>=60&&startupReadiness.seconds()%30<2)
+                    for(String line:startupReport())getLogger().warning("[START BLOCK] "+line);
+            }
+        },20L,40L);
+    }
+
+    private boolean initializeCoreServices(){
+        phase(3,"Łączenie z SQL, inicjalizacja Flyway i serwisów");
+        inventories=new InventoryRegistry();
+        services=new ServiceRegistry();
+        try{
+            PluginServiceFactory.Core core=PluginServiceFactory.create(
+                    this,configurations,config,services,commandModules);
+            database=core.database();
+            repository=core.players();
+            playerData=core.playerData();
+            rankManager=core.ranks();
+            // Rank names in menus come from the same prefixes as the nick and chat.
+            {var ranksForNames=rankManager;pl.lokos.core.premium.PremiumTier.prefixes(name->{
+                var snap=ranksForNames==null?null:ranksForNames.snapshot();var rank=snap==null||snap.ranks()==null?null:snap.ranks().get(name);
+                return rank==null?null:rank.prefix();});}
+            commandModules.attachRanks(rankManager);
+            rankVisuals=core.tab();
+            regionManager=core.regions();
+            regionTeleports=core.teleports();
+        }catch(RuntimeException error){
+            getLogger().severe("Nie udało się utworzyć serwisów: "+error.getMessage());
+            admissionGate.failStartup();
+            return false;
+        }
+        if(database==null){
+            getLogger().severe("Core wymaga SQL: Paper pozostaje włączony, lecz gracze nie dołączą.");
+            admissionGate.failStartup();
+            return false;
+        }
+        admissionGate.attach(database);
+        editionService=new pl.lokos.core.edition.EditionService(this,database,rankManager);
+        editionService.setWhitelist(name->whitelistService!=null
+                &&whitelistService.state().players().contains(name.toLowerCase(java.util.Locale.ROOT)));
+        betaProgram=new pl.lokos.core.edition.BetaProgramRepository(database);
+        editionSchedule=new pl.lokos.core.edition.EditionScheduleService(database);
+        editionSchedule.load().exceptionally(error->{
+            getLogger().warning("Nie pobrano harmonogramu edycji — komunikat premiery pominięty.");
+            return null;
+        });
+        editionMenu=new pl.lokos.core.edition.EditionMenu(this,editionService,betaProgram);
+        getServer().getPluginManager().registerEvents(editionService,this);
+        getServer().getPluginManager().registerEvents(editionMenu,this);
+        try{persistence=new pl.lokos.core.persistence.PersistenceCoordinator(getDataFolder().toPath(),database);}
+        catch(IOException error){getLogger().severe("Nie można otworzyć kopii: "+error.getMessage());admissionGate.failStartup();return false;}
+        // Only consult Bukkit's online-player collection on the primary thread.
+        // Disk mirroring and snapshots remain fully asynchronous; closing Core still forces a final backup.
+        getServer().getScheduler().runTaskTimer(this,()->{
+            if(!persistentModulesReady || persistence==null)return;
+            long now=System.currentTimeMillis();
+            if(!permanentBackupCadence.begin(now,!getServer().getOnlinePlayers().isEmpty()))return;
+            pl.lokos.core.persistence.PersistenceCoordinator.mirror(getDataFolder().toPath(),database)
+                .thenCompose(v->persistence.backup())
+                .whenComplete((name,error)->{
+                    permanentBackupCadence.complete(System.currentTimeMillis(),error==null);
+                    if(error!=null)getLogger().log(java.util.logging.Level.SEVERE,"Nie zapisano kopii poza SQL.",error);
+                });
+        },1200L,6000L);
+        editionService.start();
+        // Restart-safe scheduled beta transition: SQL decisions and tester grants
+        // are committed before switching admission from BUILD to BETA.
+        java.util.concurrent.atomic.AtomicBoolean betaLaunchRunning=
+                new java.util.concurrent.atomic.AtomicBoolean();
+        getServer().getScheduler().runTaskTimer(this,()->{
+            if(editionService!=null&&editionService.ready()&&editionService.snapshot().phase()!=
+                    pl.lokos.core.edition.EditionService.Phase.BUILD)betaPlannedAt=0;
+            if(editionService==null||!editionService.ready()||betaProgram==null
+                    ||editionService.snapshot().phase()!=
+                    pl.lokos.core.edition.EditionService.Phase.BUILD
+                    ||!betaLaunchRunning.compareAndSet(false,true))return;
+            int edition=editionService.snapshot().edition();
+            betaProgram.schedule(edition).thenCompose(schedule->{
+                betaPlannedAt=schedule.appliedAt()==0?schedule.plannedAt():0;
+                if(schedule.plannedAt()<=0||schedule.appliedAt()!=0||
+                        System.currentTimeMillis()<schedule.plannedAt())
+                    return java.util.concurrent.CompletableFuture
+                            .<pl.lokos.core.edition.BetaProgramRepository.Approval>completedFuture(null);
+                return editionService.startBeta(betaProgram,"HARMONOGRAM BETA")
+                        .thenCompose(approval->betaProgram.markStarted(edition,schedule.plannedAt())
+                                .thenApply(ignored->approval));
+            }).whenComplete((approved,error)->{
+                betaLaunchRunning.set(false);
+                if(error!=null)getLogger().log(java.util.logging.Level.WARNING,
+                        "Nie uruchomiono zaplanowanych beta-testów, nastąpi ponowna próba.",error);
+                else if(approved!=null)getLogger().info("Beta uruchomiona z harmonogramu: "+
+                        approved.accepted()+" nowych zgłoszeń, "+
+                        approved.linked()+" połączonych kont.");
+            });
+        },100L,1200L);
+        whitelistService.setBetaPass(uuid->editionService!=null && editionService.isTester(uuid));
+        getServer().getScheduler().runTaskTimer(this,admissionGate::probeDatabase,1L,100L);
+        try{
+            whitelistSqlReady=whitelistService.attachSql(database);
+        }catch(IOException failure){
+            getLogger().severe("Nie można przenieść whitelisty do SQL: "+failure.getMessage());
+            admissionGate.failStartup();
+            return false;
+        }
+        getServer().getPluginManager().registerEvents(new org.bukkit.event.Listener(){
+            @org.bukkit.event.EventHandler(priority=org.bukkit.event.EventPriority.LOWEST)
+            public void login(io.papermc.paper.event.connection.PlayerConnectionValidateLoginEvent event){
+                if(!persistentModulesReady)
+                    event.kickMessage(
+                            pl.lokos.core.motd.ServerListMotd.kick("starting",java.util.Map.of()));
+            }
+        },this);
+        for(var player:Bukkit.getOnlinePlayers())
+            player.kick(pl.lokos.core.motd.ServerListMotd.kick("starting",java.util.Map.of()));
+
+        cosmetics=new pl.lokos.core.skins.PlayerCosmetics(this,database,rankManager);
+        cosmeticsReady=cosmetics.warmUp();
+        getServer().getPluginManager().registerEvents(cosmetics,this);
+        if(rankVisuals!=null)rankVisuals.setCosmetics(cosmetics);
+        if(rankListener!=null)rankListener.setCosmetics(cosmetics);
+        packetGuard=new pl.lokos.core.security.ClientPacketGuard(this);
+        getServer().getPluginManager().registerEvents(packetGuard,this);
+        packetGuard.attachOnline();
+        skinService=new SkinService(this,CoreFeatureDefaults.premiumSkinsEnabled(),database);
+        skinService.setPremiumSelected(cosmetics::premium);
+        skinService.setSelectedMode(id->cosmetics.look(id).skinMode());
+        cosmetics.onUpdate(player->{
+            if(rankVisuals!=null)rankVisuals.refresh();
+            if(mentionListener!=null)mentionListener.refresh();
+            if(skinService!=null)skinService.refreshMode(player);
+            if(topAreas!=null)topAreas.invalidate();
+        });
+        getServer().getPluginManager().registerEvents(skinService,this);
+        return true;
+    }
+
+    private boolean initializePlayerServices(){
+        phase(4,"Uruchamianie sesji sieciowych i usług graczy");
+        try{
+                var network=pl.lokos.core.network.wallet.NetworkWalletConfig.loadMode(getDataFolder().toPath());
+                if(!network.enabled()||!network.lobbyAuthentication()||!"survival".equals(network.mode()))
+                    throw new IOException("Survival wymaga NetworkWallet.json z autoryzacją przez Lobby i trybem survival.");
+                networkWalletClient=new pl.lokos.core.network.wallet.NetworkWalletClient(network.port(),network.mode(),network.token());
+                networkModeSessions=new pl.lokos.core.network.wallet.ModeSessions(this,networkWalletClient,new PlayerRepository(database));
+                sessionGate=services.register(ModeSessionGate.class,new ModeSessionGate(this,networkModeSessions));
+                networkModeSessions.setExpiryHandler(sessionGate::returnToLobby);
+                getServer().getMessenger().registerOutgoingPluginChannel(this,pl.lokos.core.network.NetworkRoute.CHANNEL);
+                if(eventResourcePack!=null)eventResourcePack.enableVelocityHandoff();
+                try{
+                    survivalAdmission=new SurvivalAdmission.Server(SurvivalAdmission.configuredPort(),network.token(),
+                            this::survivalAdmissionFor,()->lobbyModeStatus,id->rankManager.repository().findGrant(id)
+                            .thenApply(grant->"premium".equals(pl.lokos.core.auth.DiscordRankDecision.activeRank(grant,System.currentTimeMillis()))));
+                    survivalAdmission.controls(new pl.lokos.core.moderation.NetworkUnbans(database),id->{
+                        var moderation=lobbyModeration;
+                        if(moderation!=null)moderation.paidUnbanCommitted(id);
+                    },()->{
+                        var phase=editionService.snapshot();
+                        return new SurvivalAdmission.Timeline(editionSchedule.snapshot().openingAt(),
+                                maintenanceWindow==null?0:maintenanceWindow.until(),phase.phase().name(),phase.edition());
+                    },request->editionSchedule.set(request.at(),request.actor()),
+                            request->editionService.changePhase(pl.lokos.core.edition.EditionService.Phase.valueOf(request.phase()),request.actor()));
+                    getServer().getScheduler().runTaskTimer(this,this::refreshLobbyModeStatus,1L,40L);
+                }catch(IOException unavailable){
+                    getLogger().log(java.util.logging.Level.SEVERE,"Nie uruchomiono lokalnego sprawdzania wejścia na Survival.",unavailable);
+                }
+                if(rankVisuals!=null)new pl.lokos.core.auth.PremiumBadge(sessionGate::premiumBadge,
+                        player->eventResourcePack!=null&&eventResourcePack.modelsReady(player)).bind(rankVisuals);
+                editionService.setLinked(sessionGate::authenticated);
+                eventResourcePack.setAuthenticated(sessionGate::authenticated);
+                sessionGate.onAdmitted(player -> {
+                    if(whitelistService!=null&&!whitelistService.allowed(player.getName(),player.getUniqueId())){
+                        player.kick(whitelistService.refusalScreen());
+                        return;
+                    }
+                    if(editionService!=null&&!editionService.canJoin(
+                            player.getUniqueId(),player.isOp(),player.getName())){
+                        player.kick(pl.lokos.core.helpers.Colors.color(
+                                pl.lokos.core.helpers.DisconnectStyle.screen(
+                                        "DOSTĘP DO EDYCJI",
+                                        "Serwer jest teraz dostępny dla testerów "+
+                                        "oraz osób z listy dostępu. "+
+                                        "Sprawdź ogłoszenia na Discordzie.",
+                                        false)));
+                        return;
+                    }
+                    if(rankManager!=null)rankManager.syncJoin(player);
+                    if(crateBattles!=null)crateBattles.afterAuthenticated(player);
+                    if(playerData!=null)playerData.playerAuthenticated(player);
+                    if(economy!=null)economy.join(player);
+                    if(dailyRewards!=null)dailyRewards.authenticated(player);
+                    if(discordRewardNotices!=null)discordRewardNotices.afterAuthenticated(player);
+                    // Required packs already loaded in the lobby; optional packs can start after login.
+                    if(eventResourcePack!=null)eventResourcePack.afterAuthenticated(player);
+                    if(events!=null)events.owner(pl.lokos.core.events.EventType.WIELKANOC).autoActivateEasterBasket(player);
+                });
+                if(rankVisuals!=null)rankVisuals.setLoginBlocked(sessionGate::locked);
+                getServer().getPluginManager().registerEvents(sessionGate,this);
+                transfers=services.register(pl.lokos.core.network.TransferService.class,new pl.lokos.core.network.TransferService(this,database,sessionGate::authenticated,()->persistentModulesReady));
+                {
+                    discordRewardNotices=new pl.lokos.core.auth.DiscordRewardNoticeService(this,database,sessionGate::authenticated);
+                    new pl.lokos.core.network.wallet.ModeRewardDelivery(this,networkWalletClient,
+                            new pl.lokos.core.network.wallet.NetworkRewards(database),()->persistentModulesReady&&networkModeSessions.ready(),reward->{
+                        discordRewardNotices.afterClaim(reward.player());
+                        if(reward.choice()==pl.lokos.core.auth.DiscordStatusRewards.Choice.PREMIUM_3D)rankManager.refresh().thenRun(()->{
+                            if(isEnabled())getServer().getScheduler().runTask(this,()->{
+                                var player=getServer().getPlayer(reward.player());
+                                if(player!=null)rankManager.apply(player);
+                            });
+                        });
+                    });
+                    commandModules.register(this,"discord",(source,args)->pl.lokos.core.helpers.Messages.info(
+                            source.getSender(),"Discord RawCraft: discord.gg/rawcraft"));
+                }
+                sessionGate.clearPreexistingConnections();
+            }catch(IOException|IllegalArgumentException error){
+                getLogger().log(java.util.logging.Level.SEVERE,
+                        "Nie uruchomiono obsługi sesji sieci. Wejście pozostaje wstrzymane.",error);
+                admissionGate.failStartup();
+                return false;
+            }
+        try{
+            economy=services.register(EconomyManager.class,
+                    new EconomyManager(this,getDataFolder().toPath(),database));
+
+            // No EconomyListener on PlayerJoinEvent: unregistered clients
+            // must NOT acquire a persisted balance before Discord approval.
+            // Handle already-approved players after controlled plugin startup.
+            for(Player online:Bukkit.getOnlinePlayers()) {
+                if(sessionGate!=null&&sessionGate.authenticated(online.getUniqueId()))
+                    economy.join(online);
+            }
+            if(getServer().getPluginManager().getPermission("core.itemshop.admin")==null)
+                getServer().getPluginManager().addPermission(
+                        new Permission("core.itemshop.admin",PermissionDefault.OP));
+            if(getServer().getPluginManager().getPermission("core.money.admin")==null)
+                getServer().getPluginManager().addPermission(
+                        new Permission("core.money.admin",PermissionDefault.OP));
+            {
+                var wallet=new pl.lokos.core.commands.player.NetworkBalanceCommand(this,sessionGate::authenticated,networkWalletClient::balance);
+                commandModules.register(this,"itemshop",(source,args)->{
+                    if(args.length==0&&source.getSender() instanceof Player)wallet.execute(source,args);
+                    else pl.lokos.core.helpers.Messages.info(source.getSender(),"Zarządzanie portfelem jest w Lobby. Sklep otworzysz przez /strona.");
+                });
+            }
+            {
+                registerNetworkBalance();
+                if(networkWalletClient!=null&&networkWalletClient.mode().equals("survival"))
+                    getServer().getScheduler().runTaskTimer(this,this::publishLobbyStaffLabels,20L,200L);
+            }
+            MoneyCommand moneyCommand=new MoneyCommand(this,economy,rankManager,"core.money.admin",
+                    player->eventResourcePack!=null&&eventResourcePack.dualHudReady(player));
+            if(networkWalletClient==null)commandModules.register(this,"pieniadze",moneyCommand);
+            else registerCommand("money","Waluta Survivalu",java.util.List.of("kasa"),commandModules.wrap("pieniadze",moneyCommand));
+        }catch(IOException error){
+            getLogger().severe("Nie można uruchomić EconomyState.json: "+error.getMessage());
+            admissionGate.failStartup();
+            return false;
+        }
+        this.monitoring = services.register(MonitoringService.class,
+                new MonitoringService(this, database));
+        this.monitoring.configure(17.0, 85);
+        getServer().getScheduler().runTaskTimer(this,
+                monitoring.measured("monitoring", monitoring::check), 200L, 200L);
+        if (rankManager != null) {
+            this.rankListener = new RankListener(rankManager, rankVisuals, config.ranks());
+            // Cosmetics are initialized earlier; inject them into the newly
+            // constructed chat renderer, not only into the TAB visual manager.
+            if(cosmetics!=null)rankListener.setCosmetics(cosmetics);
+            if(sessionGate!=null)rankListener.setLoginBlocked(sessionGate::locked);
+        }
+        this.reloadService = services.register(HotReloadService.class,
+                new HotReloadService(this));
+        getServer().getPluginManager().registerEvents(new WhitelistListener(
+                this,whitelistService,pendingWhitelistMenu,pendingWhitelistCommand,reloadService,()->rankManager),this);
+
+        rankMenus=null;
+        if(rankManager!=null) {
+            rankMenus=new RankMenuFactory(new NamespacedKey("core","rank_menu"),rankManager,configurations.commands(),commandModules);
+            getServer().getPluginManager().registerEvents(new RankMenuListener(
+                    this,rankManager,rankMenus,configurations.commands().ranga().permission()),this);
+        }
+        if(database!=null){
+            notifications=new NotificationService(this,new NotificationRepository(database));
+            if(sessionGate!=null)notifications.setAuthBlocked(sessionGate::locked);
+            getServer().getPluginManager().registerEvents(notifications,this);
+            getServer().getPluginManager().registerEvents(notifications.menu(),this);
+            commandModules.register(this,"powiadomienia",new NotificationCommand(this,notifications));
+            for(var online:Bukkit.getOnlinePlayers())notifications.load(online.getUniqueId());
+        }
+        try {
+            chatManager = services.register(ChatManager.class,
+                    new ChatManager(this,rankManager,getDataFolder().toPath(),database));
+            if(sessionGate!=null)chatManager.setLoginBlocked(sessionGate::locked);
+            if(notifications!=null)chatManager.setAutoAnnouncementAudience(
+                    id->notifications.allows(id,NotificationPreferences.Category.AUTOMATYCZNE)
+                            // Reading the introduction has priority over rotating chat tips.
+                            &&(helpMenu==null||!helpMenu.showing(id)));
+            // Automatyczne ogłoszenia czatu pozostają wyłącznie w Minecraft.
+            // Discord receives exclusively explicit staff /broadcast commands.
+        } catch(IOException error) {
+            getLogger().severe("Nie można uruchomić modułu czatu: "+error.getMessage());
+            admissionGate.failStartup();
+            return false;
+        }
+        try {
+            privateMessages=services.register(PrivateMessageManager.class,
+                    new PrivateMessageManager(this,getDataFolder().toPath(),database));
+            if(sessionGate!=null)privateMessages.setLoginBlocked(sessionGate::locked);
+        } catch(IOException error){
+            getLogger().severe("Nie można uruchomić prywatnych wiadomości: "+error.getMessage());
+            admissionGate.failStartup();
+            return false;
+        }
+        getServer().getPluginManager().registerEvents(new PrivateMessageListener(privateMessages),this);
+        chatManager.refreshOperators();
+        if(rankListener!=null){rankListener.setOperatorChatAccess(chatManager::isOperator);rankListener.setLinkAccess(chatManager::canPostLinks);}
+        chatManager.setPlaytime(id->playerData==null?0:playerData.playtimeMillis(id));
+        var chatHosts=new java.util.HashSet<String>();chatHosts.add("rawcraft.pl");
+        String ownAddress=getServer().getIp();if(ownAddress!=null&&!ownAddress.isBlank()&&!ownAddress.equals("0.0.0.0"))chatHosts.add(ownAddress);
+        chatManager.setOwnHosts(chatHosts);
+        getServer().getPluginManager().registerEvents(new ChatListener(this,chatManager),this);
+        // Every player death in chat with the skull icon (pack glyph or ☠).
+        getServer().getPluginManager().registerEvents(new pl.lokos.core.chat.DeathMessageIcons(),this);
+        // Other plugins from Modrinth (plugins/update, swapped by Paper at restart) and the ViaVersion version block.
+        new pl.lokos.core.maintenance.PluginUpdater(this).start();
+        // No recipe / advancement toasts for players.
+        getServer().getPluginManager().registerEvents(new pl.lokos.core.listeners.players.NoToastListener(),this);
+        getServer().getPluginManager().registerEvents(new UnknownCommandListener(),this);
+        getServer().getScheduler().runTaskTimer(this,
+                monitoring.measured("chat.wiadomosci",chatManager::tick),20L,20L);
+        bossBars=new BossBarHub();
+        if(sessionGate!=null)bossBars.setLoginBlocked(sessionGate::locked);
+        supportSpotlight=new pl.lokos.core.notifications.SupportSpotlight(this,bossBars,notifications,
+                player->regionManager!=null&&regionManager.mainSpawn()!=null
+                        &&regionManager.mainSpawn().contains(player.getWorld().getUID(),
+                                player.getLocation().getBlockX(),player.getLocation().getBlockZ()));
+        if(networkWalletClient!=null&&notifications!=null){
+            walletAnnouncements=new pl.lokos.core.network.wallet.WalletTopupAnnouncements(this,networkWalletClient.mode(),
+                    new pl.lokos.core.network.wallet.WalletTopupFeed(database),networkWalletClient::topups,notifications,supportSpotlight);
+        }
+        try{
+            staffManager=services.register(StaffManager.class,
+                    new StaffManager(this,rankManager,getDataFolder().toPath(),bossBars,database));
+        }catch(IOException error){
+            getLogger().severe("Nie udało się uruchomić komend administracyjnych: "+error.getMessage());
+            admissionGate.failStartup();
+            return false;
+        }
+        if(sessionGate!=null)staffManager.setLoginBlocked(sessionGate::locked);
+        inventoryAudit=new InventoryAudit(this,rankManager);
+        getServer().getPluginManager().registerEvents(inventoryAudit,this);
+        getServer().getPluginManager().registerEvents(staffManager,this);
+        getServer().getScheduler().runTaskTimer(this,
+                monitoring.measured("staff.vanish-bossbar",staffManager::tick),4L,4L);
+        try{
+            specialItems=new SpecialItemService(this,getDataFolder().toPath(),database);
+        }catch(IOException problem){
+            getLogger().severe("Nie zainicjalizowano przedmiotów specjalnych: "+problem.getMessage());
+            admissionGate.failStartup();
+            return false;
+        }
+        if(sessionGate!=null)specialItems.setAuthBlocked(sessionGate::locked);
+        getServer().getPluginManager().registerEvents(specialItems,this);
+        getServer().getScheduler().runTaskTimer(this,
+                monitoring.measured("items.efekty",specialItems::tick),20L,20L);
+        specialItemMenu=new SpecialItemMenu(this,specialItems,rankManager,
+                configurations.commands().przedmiot().permission());
+        getServer().getPluginManager().registerEvents(specialItemMenu,this);
+        try{
+            antiCheat=services.register(AntiCheatManager.class,
+                    new AntiCheatManager(this,rankManager,getDataFolder().toPath(),database));
+            antiCheat.setAlertAudience(id->sessionGate!=null&&sessionGate.authenticated(id));
+            combat=services.register(CombatManager.class,
+                    new CombatManager(this,regionManager,staffManager,getDataFolder().toPath(),bossBars));
+        }catch(IOException error){
+            getLogger().severe("Nie można włączyć zabezpieczeń: "+error.getMessage());
+            admissionGate.failStartup();
+            return false;
+        }
+        if(sessionGate!=null)combat.setAuthBlocked(sessionGate::locked);
+        staffManager.prepareMaintenanceWith(combat::prepareShutdown);
+        getServer().getPluginManager().registerEvents(antiCheat,this);
+        // Sampling is essential for AntiKB when a modified client sends no move packets.
+        // Also drives the existing cache cleanup and scheduled SQL statistics broadcast.
+        getServer().getScheduler().runTaskTimer(this,antiCheat::tick,2L,2L);
+        getServer().getScheduler().runTaskTimer(this,antiCheat::cleanup,20L,20L);
+        var antiCheatMenu=new pl.lokos.core.anticheat.AntiCheatReviewMenu(
+                this,antiCheat,rankManager,configurations.commands().antycheat().permission());
+        antiCheat.setReviewMenu(antiCheatMenu);
+        getServer().getPluginManager().registerEvents(antiCheatMenu,this);
+        fairPlay=new pl.lokos.core.anticheat.FairPlayGuard(this,antiCheat,id->sessionGate!=null&&sessionGate.locked(id)||staffChecks!=null&&staffChecks.restricted(id));
+        getServer().getPluginManager().registerEvents(fairPlay,this);
+        machineProtection=services.register(pl.lokos.core.performance.MachineProtection.class,
+                new pl.lokos.core.performance.MachineProtection(this,rankManager,()->runtimeGovernor.snapshot().loadTier(),
+                        id->sessionGate!=null&&sessionGate.locked(id)||staffChecks!=null&&staffChecks.restricted(id)));
+        getServer().getPluginManager().registerEvents(machineProtection,this);
+
+        getServer().getScheduler().runTaskTimer(this,machineProtection::tick,1L,1L);
+        getServer().getPluginManager().registerEvents(
+                new pl.lokos.core.anticheat.InventoryIntegrityListener(this,specialItems,antiCheat),this);
+        dupeGuard=new pl.lokos.core.anticheat.DupeGuard(this,specialItems,antiCheat);
+        getServer().getPluginManager().registerEvents(dupeGuard,this);
+        dupeGuard.start();
+        getServer().getPluginManager().registerEvents(combat,this);
+        rankVisuals.setCombatState(combat);
+        commandModules.setCombatState(id->combat!=null
+                &&combat.tagged(id,System.currentTimeMillis()));
+        // Retired CombatPointsManager: BattlePass is the only mob/PvP points system.
+        // Historical V23 SQL migration remains intact for Flyway compatibility.
+        var aggroGuard=new pl.lokos.core.listeners.players.SurvivalMobAggroGuard(this,regionManager);
+        aggroGuard.setAuthenticated(id->sessionGate!=null&&sessionGate.authenticated(id));
+        getServer().getPluginManager().registerEvents(aggroGuard,this);
+        // React promptly after Discord login; no expensive global mob scan.
+        getServer().getScheduler().runTaskTimer(this,
+                monitoring.measured("moby.agro",aggroGuard),20L,40L);
+        getServer().getScheduler().runTaskTimer(this,
+                monitoring.measured("combat.bossbar",combat::tick),20L,20L);
+        // AntiCheat cleanup already has a shared scheduler; do not duplicate it.
+        return true;
+    }
+
+    private boolean initializeGameplayServices(){
+        phase(5,"Ładowanie przedmiotów, skrzyń, wydarzeń i świata Otchłani");
+        try{
+            pl.lokos.core.chat.AutoAnnouncementCatalog.setEventActive(
+                    ()->events!=null&&(events.active()!=null||seasonEvents!=null&&seasonEvents.active()!=null));
+            events=services.register(EventManager.class,
+                    new EventManager(this,getDataFolder().toPath(),specialItems,bossBars,regionManager,database));
+            seasonEvents=new EventManager(this,getDataFolder().toPath(),specialItems,bossBars,regionManager,database,"Season");
+            events.setSeasonEvents(seasonEvents);
+            rotation=services.register(EventRotation.class,new EventRotation(
+                    this,getDataFolder().toPath(),database,events));
+            events.setRotationStatus(rotation::status);
+            events.setCalendarControls(rotation,player->
+                    pl.lokos.core.security.CoreAccess.admin(
+                            player,rankManager,"core.event.admin"));
+            crates=services.register(CrateManager.class,
+                    new CrateManager(this,rankManager,regionManager,specialItems,
+                            events,bossBars,getDataFolder().toPath(),database));
+            crates.setAfkEconomy(economy);
+            if(versionManager!=null)crates.setMusicProtocol(versionManager::clientProtocol);
+            if(specialItemMenu!=null)specialItemMenu.setCrates(crates);
+            events.setCrates(crates);
+            seasonEvents.setCrates(crates);
+            inbox=new pl.lokos.core.rewards.KeyInbox(
+                    this,database,crates,rankManager,events);
+            events.setKeyInbox(inbox);
+            seasonEvents.setKeyInbox(inbox);
+            crates.setKeyInbox(inbox);
+            crateBattles=services.register(pl.lokos.core.crates.CrateBattles.class,
+                    new pl.lokos.core.crates.CrateBattles(this,crates,database,getDataFolder().toPath()));
+            crates.setBattles(crateBattles);
+            if(notifications!=null)crateBattles.setPublicAudience(id->
+                    notifications.allows(id,NotificationPreferences.Category.WALKI));
+            if(cosmetics!=null)crateBattles.setPublicName(id->
+                    cosmetics.incognito(id)?cosmetics.look(id).alias():
+                            java.util.Optional.ofNullable(Bukkit.getOfflinePlayer(id).getName())
+                                    .orElse("Gracz"));
+            getServer().getPluginManager().registerEvents(inbox,this);
+            commandModules.register(this,"walka",new CrateBattleCommand(crateBattles));
+            crates.setMonitoring(monitoring);
+            inbox.setMonitoring(monitoring);
+            var premiumMenu=new pl.lokos.core.premium.PremiumMenu(this,rankManager,inbox,p->persistentModulesReady&&p.isOnline()&&!p.isDead()&&(sessionGate==null||!sessionGate.locked(p.getUniqueId()))&&(staffChecks==null||!staffChecks.restricted(p.getUniqueId()))&&!combat.tagged(p.getUniqueId(),System.currentTimeMillis()));
+            getServer().getPluginManager().registerEvents(premiumMenu,this);commandModules.register(this,"premium",new PremiumCommand(inbox).withMenu(premiumMenu));
+            // NpcShop starts later; the lambda reads the field when a player clicks a rank in /premium.
+            premiumMenu.setShop((player,tier)->{if(npcShop!=null)npcShop.openRank(player,tier,1);else player.performCommand("itemshop");});
+            // /odbierz is registered after BattlePass initialization to display both SQL inboxes.
+            playerCareer=new pl.lokos.core.database.PlayerCareerStats(this,database);
+            playerCareer.setAuthenticated(id->sessionGate!=null&&sessionGate.authenticated(id));
+            events.setCareerStats(playerCareer);
+            seasonEvents.setCareerStats(playerCareer);
+            crates.setCareerStats(playerCareer);
+            crates.setCosmetics(cosmetics);
+            getServer().getPluginManager().registerEvents(playerCareer,this);
+            getServer().getScheduler().runTaskTimer(this,()->{
+                if(!persistentModulesReady)return;
+                playerCareer.capture().exceptionally(error->{
+                    getLogger().warning("Nie zapisano statystyk kariery: "+error);
+                    return null;
+                });
+            },1200L,6000L);
+            if(sessionGate!=null){events.setLoginBlocked(sessionGate::locked);seasonEvents.setLoginBlocked(sessionGate::locked);}
+            if(notifications!=null){
+                seasonEvents.setNotificationAudience(id->notifications.allows(id,NotificationPreferences.Category.EVENTY));
+                events.setNotificationAudience(id->notifications.allows(
+                        id,NotificationPreferences.Category.EVENTY));
+                crates.setRareDropAudience(id->notifications.allows(
+                        id,NotificationPreferences.Category.DROPY));
+                crates.setNotifications(notifications);
+            }
+            crafting=new CraftingManager(this,events,rankManager,specialItems,
+                    configurations.commands().crafting().permission(),getDataFolder().toPath());
+            events.setTrackerOwned(crafting::ownsTracker);seasonEvents.setTrackerOwned(crafting::ownsTracker);
+            // SQL runs on dedicated workers. Never synchronously create signed
+            // recipe outputs on Paper startup while the signing key is still loading.
+            specialItems.ready().whenComplete((ignored,error)->{
+                if(error!=null){
+                    admissionGate.failStartup();
+                    getLogger().log(java.util.logging.Level.SEVERE,
+                            "Nie odczytano klucza podpisów; logowanie pozostaje zamknięte.",error);
+                    return;
+                }
+                if(!isEnabled())return;
+                try{
+                    Bukkit.getScheduler().runTask(this,()->{
+                        if(!isEnabled())return;
+                        try{
+                            crafting.activateRecipes();
+                            craftingRecipesReady=true;
+                            getLogger().info("Receptury wczytane po zatwierdzeniu klucza SQL.");
+                        }catch(RuntimeException failure){
+                            admissionGate.failStartup();
+                            getLogger().log(java.util.logging.Level.SEVERE,
+                                    "Nie zarejestrowano receptur; logowanie pozostaje zamknięte.",failure);
+                        }
+                    });
+                }catch(org.bukkit.plugin.IllegalPluginAccessException shuttingDown){
+                    // Plugin was disabled while the SQL key was loading.
+                }
+            });
+            border=services.register(BorderManager.class,
+                    new BorderManager(this,regionManager,bossBars,getDataFolder().toPath(),database));
+            plots=services.register(PlotsManager.class,
+                    new PlotsManager(this,regionManager,border,specialItems,combat,getDataFolder().toPath(),database));
+            plots.setCosmetics(cosmetics);
+            if(events!=null)events.setPlotProtection(location->plots.at(location)!=null);
+            seasonEvents.setPlotProtection(location->plots.at(location)!=null);
+            abyss=services.register(AbyssManager.class,new AbyssManager(this,getDataFolder().toPath(),
+                    database,economy,plots,regionManager,combat,bossBars));
+            netherAdmission=services.register(NetherAdmissionController.class,
+                    new NetherAdmissionController(this,getDataFolder().toPath(),
+                            database,abyss,regionManager));
+            abyss.setNetherAdmission(netherAdmission);
+            abyssHolograms=services.register(AbyssHologramService.class,
+                    new AbyssHologramService(this,getDataFolder().toPath(),database,netherAdmission));
+            crafting.setAbyssItems(abyss.items());
+            if(specialItemMenu!=null)specialItemMenu.setAbyssItems(abyss.items());
+            if(sessionGate!=null)abyss.setAuthBlocked(sessionGate::locked);
+            abyssReactors=services.register(AbyssReactorManager.class,
+                    new AbyssReactorManager(this,getDataFolder().toPath(),database,plots,abyss.items(),abyss));
+            abyssGui=new AbyssGui(this,abyss,abyssReactors,plots);
+            abyssGuideGui=new AbyssGuideGui(this,abyss,abyssGui,plots);
+            abyssGui.setGuide(abyssGuideGui);
+            battlePass=services.register(pl.lokos.core.pass.BattlePassService.class,
+                    new pl.lokos.core.pass.BattlePassService(this,database,economy,specialItems,events,regionManager));
+            battlePass.guards(id->sessionGate!=null&&sessionGate.authenticated(id),()->persistentModulesReady&&!editionResetInProgress());
+            battlePass.setNotifications(notifications);
+            lostFound=new pl.lokos.core.lostfound.LostFoundService(this,database,generalConfig.lostFound(),regionManager,rankManager,battlePass,
+                    p->persistentModulesReady&&sessionGate!=null&&sessionGate.authenticated(p.getUniqueId())
+                            &&(staffChecks==null||!staffChecks.restricted(p.getUniqueId()))
+                            &&!combat.tagged(p.getUniqueId(),System.currentTimeMillis()),()->persistentModulesReady);
+            getServer().getPluginManager().registerEvents(lostFound,this);
+            commandModules.register(this,"smieci",lostFound.command());
+            dailyRewards=new pl.lokos.core.daily.DailyRewardService(this,
+                    new pl.lokos.core.daily.DailyRewardRepository(database),economy,
+                    p->persistentModulesReady&&sessionGate!=null&&sessionGate.authenticated(p.getUniqueId())
+                            &&(staffChecks==null||!staffChecks.restricted(p.getUniqueId())));
+            getServer().getPluginManager().registerEvents(dailyRewards,this);
+            commandModules.register(this,"codzienne",new io.papermc.paper.command.brigadier.BasicCommand(){
+                @Override public void execute(io.papermc.paper.command.brigadier.CommandSourceStack source,String[] args){
+                    if(source.getSender() instanceof Player p)dailyRewards.open(p);
+                    else source.getSender().sendMessage("Kalendarz codziennych nagród otwiera gracz.");
+                }
+            });
+            raids=new pl.lokos.core.raid.RaidService(this,database,plots,economy,specialItems,
+                    p->persistentModulesReady&&sessionGate!=null&&sessionGate.authenticated(p.getUniqueId())
+                            &&(staffChecks==null||!staffChecks.restricted(p.getUniqueId())));
+            raids.setDiscordFeed(this::publishDiscordGameEvent);
+            pl.lokos.core.raid.RaidMenu raidMenu=new pl.lokos.core.raid.RaidMenu(this,raids);
+            plots.setRaidUpgrades(new pl.lokos.core.raid.RaidUpgradesPanel(raids));
+            getServer().getPluginManager().registerEvents(raids,this);
+            getServer().getPluginManager().registerEvents(raidMenu,this);
+            commandModules.register(this,"napad",new pl.lokos.core.raid.RaidCommand(raidMenu));
+            ghastRaces=new pl.lokos.core.race.GhastRaceService(this,database,
+                    p->persistentModulesReady&&sessionGate!=null&&sessionGate.authenticated(p.getUniqueId())
+                            &&(staffChecks==null||!staffChecks.restricted(p.getUniqueId())));
+            getServer().getPluginManager().registerEvents(ghastRaces,this);
+            commandModules.register(this,"wyscig",new pl.lokos.core.race.GhastRaceCommand(ghastRaces,rankManager));
+            spawnZone=new pl.lokos.core.zone.ZoneService(this,database,plots,regionManager,economy,
+                    p->persistentModulesReady&&sessionGate!=null&&sessionGate.authenticated(p.getUniqueId())
+                            &&(staffChecks==null||!staffChecks.restricted(p.getUniqueId())));
+            commandModules.register(this,"strefa",new pl.lokos.core.zone.ZoneCommand(spawnZone));
+            battlePass.setTitleRefresh(()->{if(rankVisuals!=null)rankVisuals.refresh();});
+            if(rankVisuals!=null)rankVisuals.setBattlePassTitles(battlePass::shortTitle);
+            events.elites().setPassKills((id,source)->battlePass.awardExpedition(id,source,2500));
+            abyss.setPassSinks((id,source)->battlePass.awardExpedition(id,source,20000),
+                    (id,source)->battlePass.awardExpedition(id,source,2000));
+            if(rankListener!=null){
+                rankListener.setPassHover(battlePass::hover);
+                rankListener.setPassSuffix(battlePass::shortTitle);
+            }
+            // Existing /topki remains the sole plot ranking entrypoint.
+            plots.setAbyssHistory(()->abyss.state().plotLegacies());
+            events.setAbyssHub(abyssGui::open,
+                    ()->netherAdmission.status()+" | "
+                            +(abyss.enabled()?abyss.status():"Rytuał wstrzymany"));
+            // /wydarzenia and holograms use the SAME admission controller and
+            // committed SQL schedule. No new EventRotation daily event/slot.
+            events.setNetherScheduleLore(day->
+                    netherAdmission.eventLore(day,java.time.Instant.now()));
+            journey=services.register(pl.lokos.core.journey.SurvivalProgressService.class,
+                    new pl.lokos.core.journey.SurvivalProgressService(this,database,plots,
+                            id->sessionGate!=null&&sessionGate.locked(id)||staffChecks!=null&&staffChecks.restricted(id),()->persistentModulesReady));
+            quests=services.register(pl.lokos.core.quests.QuestService.class,new pl.lokos.core.quests.QuestService(this,database,economy,regionManager,plots,combat,
+                    id->sessionGate!=null&&sessionGate.locked(id)||staffChecks!=null&&staffChecks.restricted(id),()->persistentModulesReady));
+            if(rankManager!=null)quests.setRankTier(id->pl.lokos.core.premium.PremiumBenefits.tier(id,rankManager));
+            questActivities=new pl.lokos.core.quests.QuestActivities(this,quests,regionManager,plots);
+            questVisuals=new pl.lokos.core.quests.QuestVisuals(this,quests);
+            {
+                var questsForBadges=quests;
+                // Admin and owner show no pass (⚡) or mastery (★) badges anywhere: chat, TAB, nameplates, lobby.
+                java.util.function.Function<java.util.UUID,pl.lokos.core.chat.PlayerBadges.Set> badgeSource=id->topStaff(id)
+                        ?pl.lokos.core.chat.PlayerBadges.Set.EMPTY:new pl.lokos.core.chat.PlayerBadges.Set(
+                        battlePass==null?0:battlePass.tier(id),questsForBadges.shownMasteries(id));
+                questVisuals.setBadges(badgeSource,()->{if(rankVisuals!=null)rankVisuals.refresh();});
+                if(rankVisuals!=null)rankVisuals.setBadges(badgeSource);
+                if(rankListener!=null)rankListener.setBadges(id->topStaff(id)?pl.lokos.core.chat.PlayerBadges.Set.EMPTY
+                        :new pl.lokos.core.chat.PlayerBadges.Set(battlePass==null?0:battlePass.tier(id),questsForBadges.chatMastery(id)));
+            }
+            if(rankListener!=null){
+                var questHover=quests;
+                rankListener.setQuestHover(id->topStaff(id)?net.kyori.adventure.text.Component.empty():questHover.hover(id));
+                rankListener.setQuestPrefix(id->topStaff(id)?net.kyori.adventure.text.Component.empty():questHover.prefix(id));
+                quests.setPlayerHover(rankListener::hover);
+            }
+            events.setQuestNights(quests::nightSchedule);
+            workshop=services.register(pl.lokos.core.journey.WorkshopService.class,
+                    new pl.lokos.core.journey.WorkshopService(this,database,journey,specialItems,abyss.items(),abyssReactors,plots,regionManager,economy,combat,
+                            id->sessionGate!=null&&sessionGate.locked(id)||staffChecks!=null&&staffChecks.restricted(id),()->persistentModulesReady));
+            craftingOrders=services.register(pl.lokos.core.journey.CraftingOrdersService.class,
+                    new pl.lokos.core.journey.CraftingOrdersService(this,database,economy,journey,combat,
+                            id->sessionGate!=null&&sessionGate.locked(id)||staffChecks!=null&&staffChecks.restricted(id),()->persistentModulesReady));
+            worldCampaign=services.register(pl.lokos.core.journey.WorldCampaignService.class,
+                    new pl.lokos.core.journey.WorldCampaignService(this,database,economy,journey,combat,
+                            id->sessionGate!=null&&sessionGate.locked(id)||staffChecks!=null&&staffChecks.restricted(id),()->persistentModulesReady));
+            expeditions=services.register(pl.lokos.core.journey.ExpeditionService.class,
+                    new pl.lokos.core.journey.ExpeditionService(this,database,economy,journey,abyss,combat,
+                            id->sessionGate!=null&&sessionGate.locked(id)||staffChecks!=null&&staffChecks.restricted(id),()->persistentModulesReady));
+            journey.section(41,"Wyprawy Otchłani",org.bukkit.Material.ECHO_SHARD,java.util.List.of("&#BBC8D7Wyrusz po pieczęcie i wróć z nagrodą."),expeditions::open);
+            settlements=services.register(pl.lokos.core.journey.SettlementService.class,
+                    new pl.lokos.core.journey.SettlementService(this,database,economy,journey,plots,combat,
+                            id->sessionGate!=null&&sessionGate.locked(id)||staffChecks!=null&&staffChecks.restricted(id),()->persistentModulesReady));
+            journey.section(42,"Osada i dostawy",org.bukkit.Material.BELL,java.util.List.of("&#BBC8D7Wspólny rozwój działki i transport zapasów."),settlements::open);
+            workshop.energyQuote((plot,base)->worldCampaign.energy(settlements.energy(plot,base)));
+            journey.section(40,"Kampania świata",org.bukkit.Material.NETHER_STAR,java.util.List.of("&#BBC8D7Wspólne rozdziały i trwałe następstwa."),worldCampaign::open);
+            journey.section(39,"Zamówienia rzemieślnicze",org.bukkit.Material.WRITABLE_BOOK,java.util.List.of("&#BBC8D7Zamawiaj wyroby i zarabiaj na dostawach."),craftingOrders::open);
+            plots.setDevelopmentOpener(journey::open);
+            plotReactorMenu=new pl.lokos.core.gui.plots.PlotReactorMenu(this,plots,abyssReactors,journey,
+                    p->persistentModulesReady&&(sessionGate==null||!sessionGate.locked(p.getUniqueId()))&&(staffChecks==null||!staffChecks.restricted(p.getUniqueId()))&&!combat.tagged(p.getUniqueId(),System.currentTimeMillis()));
+            journey.setReactorOpener(plotReactorMenu::open);
+            getServer().getPluginManager().registerEvents(plotReactorMenu,this);
+            journey.section(37,"Warsztat działki",org.bukkit.Material.ANVIL,java.util.List.of("&#BBC8D7Receptury, składniki i energia urządzenia."),p->workshop.open(p,false));
+            journey.section(38,"Relikty Komety",org.bukkit.Material.NETHERITE_SWORD,java.util.List.of("&#BBC8D7Przejdź osobiste próby i przebudź ostrze."),p->workshop.open(p,true));
+            var eventBridge=services.register(pl.lokos.core.events.integration.EventProgressBridge.class,
+                    new pl.lokos.core.events.integration.EventProgressBridge(database,generalConfig.eventIntegration(),generalConfig.eventContracts(),generalConfig.eventDevelopment()));
+            settlementEvents=new pl.lokos.core.journey.events.SettlementEventService(this,database,generalConfig.eventDevelopment(),plots,settlements,workshop,events,
+                    p->persistentModulesReady&&quests.canAct(p)&&!combat.tagged(p.getUniqueId(),System.currentTimeMillis()));
+            getServer().getPluginManager().registerEvents(settlementEvents,this);
+            settlements.setEventProjects(settlementEvents::open);workshop.setEventProjects(settlementEvents::open);
+            events.setSettlementProjects(settlementEvents::open);seasonEvents.setSettlementProjects(settlementEvents::open);
+            eventWorkshopItems=new pl.lokos.core.items.EventWorkshopListener(specialItems,events,
+                    p->persistentModulesReady&&quests.canAct(p)&&!combat.tagged(p.getUniqueId(),System.currentTimeMillis()));
+            getServer().getPluginManager().registerEvents(eventWorkshopItems,this);
+            eventContracts=new pl.lokos.core.events.contracts.EventContractService(this,database,generalConfig.eventContracts(),quests,events,
+                    p->persistentModulesReady&&quests.canAct(p)&&!combat.tagged(p.getUniqueId(),System.currentTimeMillis()));
+            getServer().getPluginManager().registerEvents(eventContracts,this);
+            quests.setEventContracts(eventContracts::open);
+            events.setEventContracts(eventContracts::open);
+            seasonEvents.setEventContracts(eventContracts::open);
+            events.setProgressBridge(eventBridge);
+            seasonEvents.setProgressBridge(eventBridge);
+            cometFinale=new pl.lokos.core.journey.comet.CometService(this,database,generalConfig.cometFinale(),regionManager,plots,events,bossBars,notifications,specialItems,
+                    p->quests.canAct(p),()->persistentModulesReady);
+            getServer().getPluginManager().registerEvents(cometFinale,this);
+            cometFinale.setMenuAccess(p->!combat.tagged(p.getUniqueId(),System.currentTimeMillis()));
+            worldCampaign.setNotificationAudience(id->notifications!=null&&notifications.allows(id,NotificationPreferences.Category.EVENTY));
+            events.setComet(cometFinale::open,cometFinale::occupies);seasonEvents.setComet(cometFinale::open,cometFinale::occupies);worldCampaign.setFinale(cometFinale::open);
+            livingWorldGuide=new pl.lokos.core.journey.LivingWorldGuide(this,events,p->persistentModulesReady&&quests.canAct(p)&&!combat.tagged(p.getUniqueId(),System.currentTimeMillis()));
+            livingWorldGuide.section(28,org.bukkit.Material.NETHER_STAR,"Kampania świata","Aktualny rozdział, wkład i dotychczasowe rozliczenia.",worldCampaign::open);
+            livingWorldGuide.section(29,org.bukkit.Material.WRITABLE_BOOK,"Kontrakty NPC","Przyjęcie i odbiór u patrona; postęp tylko z poprawnych działań.",eventContracts::open);
+            livingWorldGuide.section(30,org.bukkit.Material.CAMPFIRE,"Projekty osad","Wspólne cele aktualnych członków, receptury i dostawy.",settlementEvents::open);
+            livingWorldGuide.section(31,org.bukkit.Material.ANVIL,"Warsztat","Materiały, opłata i energia; gotowy wyrób w /odbierz.",p->workshop.open(p,false));
+            livingWorldGuide.section(32,org.bukkit.Material.AMETHYST_SHARD,"Przebudzenie Komety","Status finału, warunki udziału oraz zdobyte odznaki.",cometFinale::open);
+            livingWorldGuide.section(33,org.bukkit.Material.BELL,"Powiadomienia","Ustaw własne ogłoszenia eventów i innych mechanik.",p->{if(notifications!=null)notifications.open(p);});
+            events.setWorldGuide(livingWorldGuide::open);seasonEvents.setWorldGuide(livingWorldGuide::open);getServer().getPluginManager().registerEvents(livingWorldGuide,this);
+            events.elites().setPassKills((id,source)->{battlePass.awardExpedition(id,source,2500);if(!eventBridge.enabled())journey.verified(id,"titan",source);});
+            abyss.setPassSinks((id,source)->{battlePass.awardExpedition(id,source,20000);journey.verified(id,"abyss",source);if(source.startsWith("dragon:"))journey.verified(id,"dragon",source);expeditions.verified(id,source);},
+                    (id,source)->{battlePass.awardExpedition(id,source,2000);journey.verified(id,"abyss",source);expeditions.verified(id,source);});
+            events.setSurvivalMeteor((id,source)->{if(!eventBridge.enabled())journey.verified(id,"meteor",source);});
+        }catch(IOException error){
+            getLogger().severe("Nie można uruchomić eventów, skrzyń lub granicy: "+error.getMessage());
+            admissionGate.failStartup();
+            return false;
+        }
+        return true;
+    }
+
+    /**
+     * Contain a failure of the OPTIONAL Abyss world only while its SQL state
+     * is known to be IDLE. Active encounters and unreadable SQL remain fatal
+     * to admission. No world, UUID or region is rewritten on this fallback.
+     *
+     * World initialization is invoked on the primary Paper thread; async
+     * pregeneration completion may report failure from a worker.
+     */
+    private CompletableFuture<Void> startAbyssWithIdleFallback(){
+        final CompletableFuture<Void> started;
+        try{
+            started=abyss.start();
+        }catch(RuntimeException startupFailure){
+            if(abyss.suspendIdle("Nie uruchomiono świata Otchłani: "
+                    +startupFailure.getClass().getSimpleName())){
+                getLogger().log(java.util.logging.Level.WARNING,
+                        "Opcjonalna Otchłań w stanie IDLE wyłączona; "
+                        +"zwykłe logowanie Survival pozostaje dostępne.",
+                        startupFailure);
+                return CompletableFuture.completedFuture(null);
+            }
+            return CompletableFuture.failedFuture(startupFailure);
+        }
+        return started.handle((ignored,error)->{
+            if(error==null)return null;
+            if(abyss.suspendIdle("Awaria pregeneracji Netheru Otchłani w IDLE")){
+                getLogger().log(java.util.logging.Level.WARNING,
+                        "Pregeneracja nieaktywnej Otchłani przerwana. "
+                        +"Zwykłe logowanie Survival pozostaje dostępne.",error);
+                return null;
+            }
+            throw new java.util.concurrent.CompletionException(error);
+        });
+    }
+
+    private void awaitCriticalReadiness(){
+        java.util.function.Predicate<java.util.UUID> ranked=id->rankManager.ready()&&!pl.lokos.core.rankings.RankingEligibility.aboveHelper(rankManager.snapshot(),id,System.currentTimeMillis());
+        if(plots!=null){plots.setRankingEligible(ranked);rankManager.addChangeListener(snapshot->plots.refreshTopCache());}
+        if(events!=null)events.setRankingEligible(ranked);
+        if(seasonEvents!=null)seasonEvents.setRankingEligible(ranked);
+        if(abyss!=null)abyss.setEventEligible(ranked);
+        if(crateBattles!=null)crateBattles.setEventEligible(ranked);
+        if(border!=null){rankManager.addChangeListener(snapshot->border.enforceGrowthPause());border.setActivityEligible(ranked);border.setGrowthBlocked(()->!rankManager.ready());}
+        if(database!=null){
+            // Optional Nether timetable/holograms are not authentication data.
+            // Their failure must NEVER soft-lock ordinary Survival admission.
+            // Both services already fail closed until their SQL StateFiles
+            // become authoritative; no portal or admin command bypasses this.
+            netherAdmission.ready().whenComplete((ignored,error)->{
+                if(error!=null)getLogger().log(java.util.logging.Level.SEVERE,
+                        "Harmonogram Netheru niedostępny; dostęp do Netheru zamknięty. "
+                        +"Zwykłe logowanie do Survivalu pozostaje niezależne.",error);
+            });
+            abyssHolograms.ready().whenComplete((ignored,error)->{
+                if(error!=null)getLogger().log(java.util.logging.Level.WARNING,
+                        "Hologramy Otchłani niedostępne; pominięto wyświetlanie. "
+                        +"Nie blokuję logowania graczy.",error);
+            });
+            pl.lokos.core.security.StartupReadiness.failFast(java.util.List.of(
+                    startupReadiness.track("whitelistSqlReady",whitelistSqlReady),
+                    startupReadiness.track("antiCheat",antiCheat.ready()),
+                    startupReadiness.track("economy",economy.ready()),
+                    startupReadiness.track("topAreas",topAreas==null?java.util.concurrent.CompletableFuture.completedFuture(null):topAreas.ready()),
+                    startupReadiness.track("events",events.ready()),
+                    startupReadiness.track("seasons",seasonEvents.ready()),
+                    startupReadiness.track("crates",crates.ready()),
+                    startupReadiness.track("crateBattles",crateBattles.ready()),
+                    startupReadiness.track("plots",plots.ready()),
+                    startupReadiness.track("border",border.sqlReady()),
+                    startupReadiness.track("chatManager",chatManager.ready()),
+                    startupReadiness.track("privateMessages",privateMessages.ready()),
+                    startupReadiness.track("staffManager",staffManager.ready()),
+                    startupReadiness.track("specialItems",specialItems.ready()),
+                    startupReadiness.track("skinService",skinService.ready()),
+                    startupReadiness.track("cosmeticsReady",cosmeticsReady),
+                    startupReadiness.track("configurations.definitions()",configurations.definitions().ready()),
+                    startupReadiness.track("rotation",rotation.ready()),
+                    startupReadiness.track("abyss",abyss.ready()),
+                    startupReadiness.track("abyssReactors",abyssReactors.ready()),
+                    startupReadiness.track("battlePass",battlePass.ready()),
+                    startupReadiness.track("dailyRewards",dailyRewards.ready()),
+                    startupReadiness.track("raids",raids.ready()),
+                    startupReadiness.track("ghastRaces",ghastRaces.ready()),
+                    startupReadiness.track("spawnZone",spawnZone.ready()),
+                    startupReadiness.track("lostFound",lostFound.ready()),
+                    startupReadiness.track("eventContracts",eventContracts.ready()),
+                    startupReadiness.track("settlementEvents",settlementEvents.ready()),
+                    startupReadiness.track("journey",journey.ready()),
+                    startupReadiness.track("eventProgressBridge",services.require(pl.lokos.core.events.integration.EventProgressBridge.class).ready()),
+                    startupReadiness.track("workshop",workshop.ready()),
+                    startupReadiness.track("quests",quests.ready()),
+                    startupReadiness.track("craftingOrders",craftingOrders.ready()),
+                    startupReadiness.track("worldCampaign",worldCampaign.ready()),
+                    startupReadiness.track("cometFinale",cometFinale.ready()),
+                    startupReadiness.track("expeditions",expeditions.ready()),
+                    startupReadiness.track("settlements",settlements.ready())))
+                    .whenComplete((ok,error)->{
+                        if(error!=null){
+                            admissionGate.failStartup();
+                            getLogger().log(java.util.logging.Level.SEVERE,
+                                    "Krytyczne dane SQL nie zostały odtworzone; wszystkie nowe wejścia są blokowane.",error);
+                            return;
+                        }
+                        getServer().getScheduler().runTask(this,()->{
+                            // Do not open admission until both SQL and Nether pregeneration
+                            // have finished. Chunk futures are non-blocking: Bukkit ticks
+                            // continue while login remains denied.
+                            try{
+                                // Admission depends ONLY on critical SQL and world generation.
+                                // A cosmetic/informational NPC may NEVER soft-lock the server.
+                                startupReadiness.track("świat Otchłani",startAbyssWithIdleFallback()).whenComplete((generated,failure)->{
+                                    if(failure!=null){
+                                        getLogger().log(java.util.logging.Level.SEVERE,
+                                                "Nie przygotowano Netheru; login pozostaje zablokowany.",failure);
+                                        admissionGate.failStartup();return;
+                                    }
+                                    if(!isEnabled())return;
+                                    getServer().getScheduler().runTask(this,()->{
+                                        if(!isEnabled())return;
+                                        CompletableFuture<Void> regionReadiness=installAbyssRegions().<Void>handle((ignored,problem)->{
+                                            if(problem==null)return null;
+                                            Throwable root=problem;
+                                            while(root instanceof java.util.concurrent.CompletionException
+                                                    ||root instanceof java.util.concurrent.ExecutionException){
+                                                if(root.getCause()==null)break;
+                                                root=root.getCause();
+                                            }
+                                            if(root instanceof AbyssRegionConflictException
+                                                    &&abyss.suspendIdle(
+                                                            "Konflikt regionów Piekło: "
+                                                            +(root.getMessage()==null?"brak szczegółów":root.getMessage())
+                                                            +". Wymagana ręczna weryfikacja SQL i świata.")){
+                                                getLogger().log(java.util.logging.Level.WARNING,
+                                                        "Nieaktywna Otchłań wyłączona z powodu konfliktu regionów; "
+                                                        +"logowanie do Survivalu pozostaje dostępne. "
+                                                        +"Nie zmieniono UUID ani definicji SQL.",problem);
+                                                return null;
+                                            }
+                                            throw new java.util.concurrent.CompletionException(problem);
+                                        });
+                                        startupReadiness.track("regiony Otchłani",regionReadiness).whenComplete((unused,regionError)->{
+                                            if(regionError!=null){
+                                                getLogger().log(java.util.logging.Level.SEVERE,
+                                                        "Nie potwierdzono ochrony Piekła podczas aktywnego eventu "
+                                                        +"lub wystąpiła awaria SQL. Logowanie zablokowane.",
+                                                        regionError);
+                                                admissionGate.failStartup();return;
+                                            }
+                                            if(!isEnabled())return;
+                                            getServer().getScheduler().runTask(this,()->{
+                                        if(!isEnabled())return;
+                                        // Register Nether/End recipes after their world is live,
+                                        // and BEFORE player admission. A failed registration
+                                        // must not expose an incomplete crafting catalog.
+                                        if(abyss.enabled()){
+                                            try{
+                                                crafting.activateAbyssRecipes();
+                                            }catch(RuntimeException recipeFailure){
+                                                if(abyss.suspendIdle("Nie zarejestrowano receptur Otchłani")){
+                                                    getLogger().log(java.util.logging.Level.WARNING,
+                                                            "Receptury opcjonalnej Otchłani w stanie IDLE "
+                                                            +"niedostępne; Survival działa bez Otchłani.",
+                                                            recipeFailure);
+                                                }else{
+                                                    getLogger().log(java.util.logging.Level.SEVERE,
+                                                            "Receptury aktywnej Otchłani nie zostały zarejestrowane.",
+                                                            recipeFailure);
+                                                    admissionGate.failStartup();
+                                                    return;
+                                                }
+                                            }
+                                        }
+                                        plots.refreshTopCache();
+                                        events.markServerReady();
+                                        seasonEvents.markServerReady();
+                                        persistentModulesReady=true;
+                                        try{
+                                            int archivedState=pl.lokos.core.config.CoreFileLayout
+                                                    .archiveLegacySettings(getDataFolder().toPath());
+                                            archivedState+=pl.lokos.core.config.CoreFileLayout
+                                                    .archiveSqlState(getDataFolder().toPath());
+                                            archivedState+=pl.lokos.core.config.CoreFileLayout
+                                                    .archiveInternalState(getDataFolder().toPath());
+                                             archivedState+=pl.lokos.core.config.CoreFileLayout
+                                                     .archiveAdditionalRootFiles(getDataFolder().toPath());
+                                            if(archivedState>0)getLogger().info("Core: przeniesiono "
+                                                    +archivedState+" starych plików stanu poza plugins/Core.");
+                                        }catch(IOException cleanupError){
+                                            getLogger().log(java.util.logging.Level.WARNING,
+                                                    "Nie udało się przenieść starego stanu Core; "
+                                                    +"dane SQL pozostają aktywne.",cleanupError);
+                                        }
+                                        phase(6,"Dane SQL, regiony i światy zatwierdzone; rejestracja gotowa");
+                                        // NPC placement belongs to /npc; startup only restores SQL definitions.
+                                        phase(7,"Moduły gotowe; oczekiwanie na końcową kontrolę SQL, Discord i granicy");
+                                        getLogger().info("========================================================");
+                                        getLogger().info(" "+pl.lokos.core.config.GeneralConfig.active().serverName()+" | MODUŁY WCZYTANE | sprawdzam warunki wejścia");
+                                        getLogger().info("========================================================");
+                                            });
+                                        });
+                                    });
+                                });
+                            }catch(RuntimeException abyssFailure){
+                                getLogger().log(java.util.logging.Level.SEVERE,
+                                        "Nie uruchomiono świata Otchłani.",abyssFailure);
+                                admissionGate.failStartup();
+                            }
+                        });
+                    });
+        }
+    }
+
+    private boolean registerRuntimeComponents(){
+        getServer().getPluginManager().registerEvents(new pl.lokos.core.listeners.players.BedSpawnListener(regionManager,p->sessionGate!=null&&sessionGate.authenticated(p.getUniqueId())&&(staffChecks==null||!staffChecks.restricted(p.getUniqueId()))),this);
+        java.util.function.Predicate<org.bukkit.entity.Player> canTravel = player -> persistentModulesReady
+                && sessionGate != null && sessionGate.authenticated(player.getUniqueId())
+                && (staffChecks == null || !staffChecks.restricted(player.getUniqueId()))
+                && pl.lokos.core.security.GameplayAccess.allModes(player)
+                && !combat.tagged(player.getUniqueId(),System.currentTimeMillis());
+        regionTeleports.setGameplayAllowed(canTravel);
+        getServer().getPluginManager().registerEvents(regionTeleports,this);
+        teleportRequests = new pl.lokos.core.teleport.PlayerTeleportRequests(regionTeleports,regionManager,rankManager,canTravel);
+        getServer().getPluginManager().registerEvents(teleportRequests,this);
+        commandModules.register(this,"tpa",new pl.lokos.core.commands.player.TeleportRequestCommand(teleportRequests,false));
+        commandModules.register(this,"akceptuje",new pl.lokos.core.commands.player.TeleportRequestCommand(teleportRequests,true));
+        quests.setBossBars(bossBars);quests.setBattlePass(battlePass);
+        questTrophies=new pl.lokos.core.quests.QuestTrophyService(this,database,plots,regionManager,quests,()->persistentModulesReady);
+        quests.setLocalPatrons(questTrophies::nearby);
+        getServer().getPluginManager().registerEvents(questTrophies,this);
+        combat.setAssistSink(battlePass::assist);
+        homes=new pl.lokos.core.homes.HomeService(this,database,rankManager,regionManager,plots,combat,p->persistentModulesReady&&quests.canAct(p));
+        homes.configureTravel(config.regions(),border::homeAllowed);
+        calendarHud=new pl.lokos.core.manager.EventCalendarHud(this,rotation,events,bossBars);
+        calendarHud.setNetherView(at->netherAdmission==null?null:netherAdmission.view(at));
+        calendarHud.setAdditionalFrames(now->{
+            var frames=new java.util.ArrayList<String>();
+            if(buildingShop!=null)frames.addAll(pl.lokos.core.market.BuildingShopNotices.hud(now));
+            if(marketOrders!=null&&marketOrders.loaded())frames.addAll(pl.lokos.core.market.MarketDemandNotices.hud(now));
+            return java.util.List.copyOf(frames);
+        });
+        pl.lokos.core.chat.AutoAnnouncementCatalog.setLiveNotices(()->{
+            long now=System.currentTimeMillis();
+            var notices=new java.util.ArrayList<>(pl.lokos.core.chat.LiveWorldAnnouncements.messages(events.publicProgramme(),
+                    events.liveProgramme(),netherAdmission==null?null:netherAdmission.view(java.time.Instant.ofEpochMilli(now)),now));
+            if(buildingShop!=null)notices.addAll(pl.lokos.core.market.BuildingShopNotices.chat(now));
+            if(marketOrders!=null&&marketOrders.loaded())notices.addAll(pl.lokos.core.market.MarketDemandNotices.chat(now));
+            return java.util.List.copyOf(notices);
+        });
+        getServer().getScheduler().runTaskTimer(this,bossBars::refresh,20L,20L);
+        getServer().getPluginManager().registerEvents(homes,this);
+        commandModules.register(this,"ustawdom",new pl.lokos.core.commands.player.HomeCommand(homes,true));
+        commandModules.register(this,"dom",new pl.lokos.core.commands.player.HomeCommand(homes,false));
+        if(rankVisuals!=null){
+            plots.setVisualRefresh(rankVisuals::refresh);
+            rankVisuals.setSidebarTask(quests::sidebarTask);
+            rankVisuals.setSidebarFocusClear(quests::clearSidebarFocus);
+            quests.setSidebarRefresh(rankVisuals::refreshSidebar);
+            rankVisuals.configureSidebar(sidebarConfig,economy,events,plots);
+        }
+        commandModules.register(this,"zlecenie",new pl.lokos.core.commands.player.QuestViewCommand(quests));
+        if(rankListener!=null)rankListener.setRelationSuffix(plots::relationSuffix);
+        if(sessionGate!=null)sessionGate.setUiRefresh(()->{
+            if(rankVisuals!=null)rankVisuals.refresh();
+            if(bossBars!=null)bossBars.refresh();
+        });
+        if(regionManager!=null)regionManager.setBoundaryValidator(border::permits);
+        getServer().getPluginManager().registerEvents(battlePass,this);
+        getServer().getPluginManager().registerEvents(battlePass.menu(),this);
+        var rewardsInbox=rewardsInboxMenu=new pl.lokos.core.pass.RewardsInboxMenu(this,inbox,battlePass,
+                player->persistentModulesReady&&player.isOnline()&&
+                        (sessionGate==null||sessionGate.authenticated(player.getUniqueId())));
+        getServer().getPluginManager().registerEvents(rewardsInbox,this);
+        battlePass.setInboxOpener(player->rewardsInbox.open(player,0));
+        rewardsInbox.setDailyRewards(dailyRewards);
+        // Disco nick / Disco armor bought with a Premium rank wait here (RankPerks).
+        rewardsInbox.setRankPerks(new pl.lokos.core.premium.RankPerks(database),
+                player->{if(cosmeticService!=null)cosmeticService.reload(player);});
+        if(rankManager!=null){
+            // Premium Pro includes the pass Premium track; refresh the cached pass progress when ranks change.
+            var passCache=battlePass;
+            rankManager.addChangeListener(snapshot->{for(Player online:getServer().getOnlinePlayers())passCache.refresh(online.getUniqueId());});
+        }
+        dailyRewards.setInbox(player->rewardsInbox.open(player,0));
+        rewardsInbox.setGhasts(player->{if(ghasts!=null)ghasts.openBags(player);});
+        rewardsInbox.setPreparation(player->ghasts==null?java.util.concurrent.CompletableFuture.completedFuture(null):ghasts.prepareInbox(player));
+        commandModules.register(this,"odbierz",new ClaimKeysCommand(rewardsInbox));
+        // /przepustka is an alias declared in CommandCatalog, so register only once.
+        commandModules.register(this,"karnet",
+                new pl.lokos.core.commands.player.BattlePassCommand(battlePass));
+        commandModules.register(this,"karnetadmin",
+                new pl.lokos.core.commands.admin.BattlePassAdminCommand(battlePass,rankManager));
+        getServer().getPluginManager().registerEvents(events,this);
+        getServer().getPluginManager().registerEvents(seasonEvents,this);
+        getServer().getPluginManager().registerEvents(seasonEvents.eggs(),this);
+        getServer().getPluginManager().registerEvents(seasonEvents.seasonal(),this);
+        getServer().getPluginManager().registerEvents(
+                new pl.lokos.core.items.EventRelicAbilities(events,specialItems),this);
+        getServer().getPluginManager().registerEvents(events.meteors(),this);
+        getServer().getPluginManager().registerEvents(events.elites(),this);
+        getServer().getPluginManager().registerEvents(events.eggs(),this);
+        getServer().getPluginManager().registerEvents(
+                new pl.lokos.core.events.EasterBasketMenu(this,events,specialItems),this);
+        getServer().getPluginManager().registerEvents(events.contracts(),this);
+        getServer().getPluginManager().registerEvents(events.seasonal(),this);
+        getServer().getPluginManager().registerEvents(events.fishingDepths(),this);
+        getServer().getPluginManager().registerEvents(new pl.lokos.core.events.FishingCollectionMenu(events),this);
+        var afkMenu=new pl.lokos.core.crates.AfkMenu(this,crates);
+        getServer().getPluginManager().registerEvents(afkMenu,this);
+        var afkCommand=new pl.lokos.core.commands.player.AfkCommand(afkMenu);
+        commandModules.register(this,"afk",afkCommand);
+        getServer().getPluginManager().registerEvents(afkCommand,this);
+        // Visual AFK-zone slime blocks gently lift stationary players;
+        // does not alter rewards, protection or slime physics elsewhere.
+        var afkSlime=new pl.lokos.core.crates.AfkSlimeBounce(
+                this,crates,sessionGate::authenticated);
+        getServer().getPluginManager().registerEvents(afkSlime,this);
+        afkSlime.start();
+        getServer().getPluginManager().registerEvents(crates,this);
+        getServer().getPluginManager().registerEvents(crateBattles,this);
+        getServer().getPluginManager().registerEvents(crafting,this);
+        getServer().getPluginManager().registerEvents(border,this);
+        getServer().getPluginManager().registerEvents(plots,this);
+        getServer().getPluginManager().registerEvents(abyss,this);
+        getServer().getPluginManager().registerEvents(netherAdmission,this);
+        getServer().getPluginManager().registerEvents(abyssHolograms,this);
+        getServer().getPluginManager().registerEvents(abyssGui,this);
+        getServer().getPluginManager().registerEvents(abyssGuideGui,this);
+        getServer().getPluginManager().registerEvents(new PlotChatListener(this,plots),this);
+        commandModules.register(this,"dzialka",new PlotCommand(plots,cosmetics));
+        buildTools=new pl.lokos.core.build.BuildTools(this);
+        getServer().getPluginManager().registerEvents(buildTools,this);
+        commandModules.register(this,"buduj",buildTools);
+        // Core access is checked in the isolated lobby and again before world activation.
+        pl.lokos.core.moderation.ModerationService moderation=
+                new pl.lokos.core.moderation.ModerationService(this,database,rankManager);
+        lobbyModeration=moderation;
+        if(sessionGate!=null){
+            moderation.setBanLobby(sessionGate::banned);
+            commandModules.register(this,"lobby",new pl.lokos.core.commands.player.LobbyCommand(sessionGate,this::lobbyTravelBlocked));
+            if(whitelistService!=null){
+                whitelistService.setLobbyAdmission(()->true,id->false);
+                if(networkModeSessions!=null)whitelistService.setNetworkMembership(networkModeSessions::listed);
+            }
+            if(editionService!=null)editionService.setLobbyAdmission(()->true,id->false);
+        }
+        if(antiCheat!=null){
+            antiCheat.setModeration(moderation);
+            moderation.setAutomaticSanctionsAllowed(()->antiCheat.settings().automaticBansEnabled()
+                    &&antiCheat.state().enabled()
+                    &&antiCheat.packetFlySettings().enforcementEnabled());
+            moderation.setPacketIpSanctionsEnabled(()->antiCheat.packetFlySettings().enforcementEnabled()
+                    &&antiCheat.packetIpBansEnabled());
+            moderation.setAntiCheatForgiveSink(antiCheat::pardon);
+            antiCheat.setSanctionEligibility(id->sessionGate!=null&&sessionGate.authenticated(id)
+                    &&!sessionGate.locked(id)
+                    &&(staffChecks==null||!staffChecks.restricted(id)));
+            // Embedded PacketEvents; no external anticheat or second ban ledger.
+            packetFlyEngine.attach(database,antiCheat);
+            antiCheat.setPacketFlyEngine(packetFlyEngine);
+            getServer().getPluginManager().registerEvents(packetFlyEngine,this);
+        }
+        if(packetGuard!=null){packetGuard.setBanSink(incident->
+                antiCheat!=null&&antiCheat.packetFlySettings().enforcementEnabled()
+                ?moderation.banPacketAddress(incident)
+                :java.util.concurrent.CompletableFuture.completedFuture(false));moderation.setPacketUnbanSink(packetGuard::forgiveAddress);}
+        getServer().getPluginManager().registerEvents(moderation,this);
+        var staffCheckLedger=new pl.lokos.core.moderation.StaffCheckRepository(database);
+        if(chatManager!=null)chatManager.setMuteAudit((actor,victim)->
+                staffCheckLedger.recordMute(actor,victim).exceptionally(error->{
+                    getLogger().warning("Nie zapisano statystyki wyciszenia: "+error);
+                    return null;
+                }));
+        staffChecks=new pl.lokos.core.moderation.StaffCheckService(
+                this,regionManager,rankManager,combat,bossBars,moderation,sessionGate,null,
+                database);
+        getServer().getPluginManager().registerEvents(staffChecks,this);
+        if(regionTeleports!=null)staffChecks.setCancelQueuedTeleport(
+                player->regionTeleports.cancel(player,false));
+        if(staffManager!=null)staffManager.setStaffChecks(staffChecks);
+        if(privateMessages!=null)privateMessages.setStaffChecking(staffChecks::restricted);
+        if(notifications!=null)notifications.setStaffChecking(staffChecks::restricted);
+
+        // The original announcement predicate already asks NotificationService,
+        // which now suppresses active checks AND preserves personal opt-outs.
+        if(rankVisuals!=null){
+            rankVisuals.setStaffCheck(staffChecks::restricted);
+            staffChecks.setVisualRefresh(rankVisuals::refresh);
+        }
+        if(bossBars!=null)bossBars.setStaffCheck(staffChecks::restricted);
+        getServer().getScheduler().runTaskTimer(this,
+                monitoring.measured("moderation.staff-check",staffChecks::tick),20L,20L);
+        if(antiCheat!=null)antiCheat.setStaffChecks(staffChecks);
+        // Standalone /sprawdz is intentionally removed; use /ac sprawdz instead.
+        commandModules.register(this,"pomocnik",
+                new pl.lokos.core.commands.mod.StaffCheckCommand.Helpers(staffChecks));
+        commandModules.register(this,"przyznaje",
+                new pl.lokos.core.commands.mod.StaffCheckCommand.Confess(staffChecks));
+        // Standalone /ban, /unban and /banlist are intentionally removed: use /ac ban, /ac unban and /ac bany.
+        // Every death is archived; staff may request an audited rollback with player consent.
+        // Optional escrow separately preserves custody of suppressed death drops.
+        var deathRecords=new pl.lokos.core.backup.DeathRecordRepository(database);
+        // Optional, read-only remains never alter drops or existing backup leases.
+        try {
+            deathRemains=new pl.lokos.core.backup.DeathRemainsService(
+                    this,getDataFolder().toPath(),database,deathRecords);
+            deathRemains.setAuthenticated(id->sessionGate!=null&&sessionGate.authenticated(id));
+            getServer().getPluginManager().registerEvents(deathRemains,this);
+            deathRemains.ready().whenComplete((ignored,error)->{
+                if(error!=null)getLogger().log(java.util.logging.Level.SEVERE,
+                        "Pozostałości zgonów wyłączone: nie odczytano stanu SQL.",error);
+            });
+        }catch(IOException error){
+            deathRemains=null;
+            getLogger().log(java.util.logging.Level.WARNING,
+                    "Nie uruchomiono pozostałości zgonów; podstawowy backup działa.",error);
+        }
+        try {
+            deathLoot=new pl.lokos.core.backup.DeathLootService(this,getDataFolder().toPath(),database);
+            getServer().getPluginManager().registerEvents(deathLoot,this);
+            if(deathRemains!=null)deathRemains.setLoot(deathLoot);
+            // What nobody takes from a head goes to the spawn treasure chest, never onto the ground.
+            deathLoot.setTreasureChest(lostFound);
+            deathLoot.ready().whenComplete((ignored,error)->{
+                if(error!=null)getLogger().log(java.util.logging.Level.SEVERE,
+                        "Łup z głów wyłączony: nie odczytano stanu SQL (przedmioty wypadają na ziemię).",error);
+            });
+        }catch(IOException error){
+            deathLoot=null;
+            getLogger().log(java.util.logging.Level.WARNING,
+                    "Nie uruchomiono łupu z głów; przedmioty po śmierci wypadają na ziemię.",error);
+        }
+        // Admin diagnostics are read-only and count only loaded PDC-tagged renders.
+        commandModules.register(this,"glowkadiag",
+                new io.papermc.paper.command.brigadier.BasicCommand(){
+                    @Override public void execute(
+                            io.papermc.paper.command.brigadier.CommandSourceStack source,String[] args){
+                        if(deathRemains==null){
+                            pl.lokos.core.helpers.Messages.error(source.getSender(),
+                                    "Pozostałości po śmierci są niedostępne.");return;
+                        }
+                        deathRemains.diagnostic(source.getSender());
+                    }
+                });
+        var backupMenu=new pl.lokos.core.backup.BackupHistoryMenu(
+                this,deathRecords,rankManager);
+        getServer().getPluginManager().registerEvents(backupMenu,this);
+        try {
+            var deathEscrow=new pl.lokos.core.backup.DeathEscrowReceipt(
+                    getDataFolder().toPath());
+            // Claims are available only for operator-enabled escrow, never for
+            // ordinary ground drops. SQL reservation shares the backup mutex.
+            var claimRepository=new pl.lokos.core.backup.DeathRemainsClaimRepository(database);
+            var claimService=new pl.lokos.core.backup.DeathRemainsClaimService(
+                    this,deathRecords,deathEscrow,claimRepository);
+            claimService.setAuthenticated(id->sessionGate!=null&&sessionGate.authenticated(id));
+            backupMenu.setRemainsClaims(claimRepository);
+            if(deathRemains!=null){
+                if(lostFound!=null)deathRemains.setLostFound(lostFound,deathEscrow);
+                deathRemains.setClaims(claimService);
+                // Read unresolved claims only after the SQL documents are ready.
+                deathRemains.ready().thenRun(()->{
+                    claimService.warnUnresolved();
+                    claimService.reconcileDisplayedHeads();
+                });
+            }
+            var deathCapture=new pl.lokos.core.backup.DeathCaptureListener(
+                    this,deathRecords,deathEscrow);
+            // Without a head nobody could reach the items, so the loot needs the remains module too.
+            if(deathRemains!=null)deathCapture.setLoot(deathLoot);
+            if(deathRemains!=null){
+                deathCapture.setHeadPlacement(deathRemains::safeLocation);
+                deathCapture.setEmptyKillTitle(deathRemains::emptyDeath);
+                deathCapture.setCommitted(record->deathRemains.recorded(
+                        record.capture(),record.at(),record.escrowed(),record.skin(),
+                        record.renderable()));
+            }
+            getServer().getPluginManager().registerEvents(deathCapture,this);
+            var backupRestore=new pl.lokos.core.backup.BackupRestoreService(
+                    this,deathRecords,deathEscrow,backupMenu::allowed);
+            if(deathRemains!=null)
+                backupRestore.onDeathReserved(deathRemains::hideAdministrativelyReserved);
+            backupRestore.setAuthenticated(id->sessionGate!=null&&sessionGate.authenticated(id));
+            backupMenu.setRestorer(backupRestore);
+            getServer().getPluginManager().registerEvents(backupRestore,this);
+            getServer().getScheduler().runTaskTimerAsynchronously(
+                    this,()->deathEscrow.reconcile(deathRecords),80L,1200L);
+            getLogger().info("Backup escrow death-drop capture: "+
+                    (pl.lokos.core.config.GeneralConfig.active().backupEscrowDropCapture()?
+                            "ENABLED (normal death item drops are safely escrowed)":
+                            "DISABLED (normal death drops remain unchanged)"));
+        } catch(java.io.IOException error){
+            var deathCapture=new pl.lokos.core.backup.DeathCaptureListener(
+                    this,deathRecords);
+            // Without a head nobody could reach the items, so the loot needs the remains module too.
+            if(deathRemains!=null)deathCapture.setLoot(deathLoot);
+            if(deathRemains!=null){
+                deathCapture.setHeadPlacement(deathRemains::safeLocation);
+                deathCapture.setEmptyKillTitle(deathRemains::emptyDeath);
+                deathCapture.setCommitted(record->deathRemains.recorded(
+                        record.capture(),record.at(),record.escrowed(),record.skin(),
+                        record.renderable()));
+            }
+            getServer().getPluginManager().registerEvents(deathCapture,this);
+            getLogger().log(java.util.logging.Level.SEVERE,
+                    "Backup escrow unavailable; death history stays READ_ONLY.",error);
+        }
+        pl.lokos.core.backup.FullInventoryBackups fullBackups=null;
+        try{
+            fullBackups=new pl.lokos.core.backup.FullInventoryBackups(this,database,backupMenu::allowed,
+                    id->sessionGate!=null&&sessionGate.authenticated(id),()->editionService.snapshot().edition());
+            getServer().getPluginManager().registerEvents(fullBackups,this);
+            getServer().getScheduler().runTaskTimer(this,fullBackups::periodic,600L,6000L);
+        }catch(IOException error){getLogger().log(java.util.logging.Level.SEVERE,"Pełne backupy niedostępne.",error);}
+        commandModules.register(this,"backup",new pl.lokos.core.backup.BackupCommand(backupMenu,fullBackups));
+        // Owner-only signed RTP block picker and live SQL pad registry.
+        var rtpPads=new pl.lokos.core.rtp.RtpPadRepository(database);
+        var rtpMenu=new pl.lokos.core.rtp.RtpAdminMenu(this,rtpPads,rankManager);
+        getServer().getPluginManager().registerEvents(rtpMenu,this);
+        pl.lokos.core.rtp.RtpPadItemService rtpItems=null;
+        try {
+            byte[] secret=pl.lokos.core.rtp.RtpPadSigningKey.loadOrCreate(
+                    getDataFolder().toPath());
+            try {
+                rtpItems=new pl.lokos.core.rtp.RtpPadItemService(
+                        this,rtpPads,regionManager,plots,secret,
+                        player -> rtpMenu.allowed(player)
+                                && (sessionGate==null
+                                    || !sessionGate.locked(player.getUniqueId())));
+                rtpMenu.setIssuer(rtpItems);
+                // Both modules receive clones of the exact SAME key snapshot.
+                var rtpTransfers=new pl.lokos.core.rtp.RtpTransferService(
+                        this,rtpPads,regionManager,plots,secret,
+                        player -> sessionGate==null
+                                || !sessionGate.locked(player.getUniqueId()),
+                        new pl.lokos.core.rtp.RtpTransferJournal(database));
+                getServer().getPluginManager().registerEvents(rtpItems,this);
+                getServer().getPluginManager().registerEvents(rtpTransfers,this);
+                rtpTransferService=rtpTransfers;
+                var rtpLabels=new pl.lokos.core.rtp.RtpPadHolograms(
+                        this,rtpPads,secret);
+                rtpLabels.setGroupActivator(rtpTransfers::autoGroup);
+                rtpLabels.setEligibility(p->sessionGate.authenticated(p.getUniqueId()));
+                getServer().getPluginManager().registerEvents(rtpLabels,this);
+                getServer().getScheduler().runTaskTimer(
+                        this,rtpLabels::refresh,60L,200L);
+                // Live participant counter while the countdown is five seconds.
+                // Uses the signed SQL pad cache; no once-per-second SQL polling.
+                getServer().getScheduler().runTaskTimer(
+                        this,rtpLabels::refreshCounters,80L,20L);
+            } finally {
+                java.util.Arrays.fill(secret,(byte)0);
+            }
+        } catch(java.io.IOException keyError) {
+            // Never rotate malformed/unreadable keys. Existing signed pads
+            // stay intact, but issuance and placement fail closed.
+            getLogger().log(java.util.logging.Level.SEVERE,
+                    "RTP pad signing disabled: check private HMAC key",keyError);
+        }
+        commandModules.register(this,"rtp",
+                new pl.lokos.core.rtp.RtpAdminCommand(rtpMenu,rtpItems));
+        commandModules.register(this,"otchlan",new AbyssCommand(abyss,abyssReactors,abyssGui,rankManager,abyssHolograms));
+        // /hologram jest rejestrowane razem z nowymi hologramami (HologramRouter), niżej.
+        RankingsCommand playerRankings=new RankingsCommand(plots,database,this);
+        plots.setUnifiedTopHub(playerRankings::open);
+        commandModules.register(this,"topki",playerRankings);
+        try{
+            topAreas=services.register(pl.lokos.core.rankings.TopAreaService.class,new pl.lokos.core.rankings.TopAreaService(this,database,plots,rankManager,skinService,cosmetics,id->sessionGate!=null&&sessionGate.authenticated(id)));
+            getServer().getPluginManager().registerEvents(topAreas,this);
+            var placement=new pl.lokos.core.rankings.TopAreaMenu(this,topAreas,rankManager,specialItems,id->sessionGate!=null&&sessionGate.authenticated(id));
+            playerRankings.withPlacement(placement);
+            getServer().getPluginManager().registerEvents(placement,this);
+        }catch(IOException error){throw new IllegalStateException("Nie uruchomiono stref topki",error);}
+        getServer().getPluginManager().registerEvents(playerRankings.menu(),this);
+        plots.refreshTopCache();
+        getServer().getScheduler().runTaskTimer(this,monitoring.measured("abyss.odliczanie",()->{
+            if(persistentModulesReady){
+                abyss.tick();
+                netherAdmission.tick();
+                abyssGui.refreshNetherStatus();
+                abyssHolograms.tick();
+                if(deathRemains!=null)deathRemains.tick();
+            }
+        }),20L,20L);
+        getServer().getScheduler().runTaskTimer(this,
+                monitoring.measured("events.odliczanie",()->{
+                    if(persistentModulesReady){events.tick();seasonEvents.tick();}
+                }),20L,20L);
+        getServer().getScheduler().runTaskTimer(this,
+                monitoring.measured("events.kalendarz",()->{
+                    if(persistentModulesReady)rotation.tick();
+                }),20L,1200L);
+        getServer().getScheduler().runTaskTimer(this,
+                monitoring.measured("skrzynie.hologramy",()->{
+                    if(persistentModulesReady)crates.tick();
+                }),20L,20L);
+        getServer().getScheduler().runTaskTimer(this,()->{
+            if(persistentModulesReady&&crateBattles!=null)crateBattles.tick();
+        },20L,20L);
+        getServer().getScheduler().runTaskTimer(this,
+                monitoring.measured("granica.inicjalizacja",border::bootstrap),20L,20L);
+        getServer().getScheduler().runTaskTimer(this,
+                monitoring.measured("granica.aktywnosc",border::tick),20L,1200L);
+        getServer().getScheduler().runTaskTimer(this,
+                border::tickDisplay,20L,20L);
+        getServer().getScheduler().runTaskTimer(this,
+                monitoring.measured("crafting.namierzanie",crafting::tick),20L,20L);
+        getServer().getScheduler().runTaskTimer(this,
+                monitoring.measured("dzialki.odnowienia",()->{
+                    if(persistentModulesReady)plots.tick();
+                }),200L,400L);
+        getServer().getScheduler().runTaskTimer(this,
+                monitoring.measured("dzialki.granice",plots::borderVisualTick),10L,10L);
+        getServer().getScheduler().runTaskTimer(this,
+                monitoring.measured("dzialki.topki",plots::refreshTopCache),1200L,1200L);
+        getServer().getScheduler().runTaskTimer(this,
+                monitoring.measured("bossbary.priorytety",bossBars::refresh),20L,20L);
+        exploration=new pl.lokos.core.border.ExplorationService(this,database,id->sessionGate!=null&&sessionGate.authenticated(id));
+        getServer().getPluginManager().registerEvents(exploration,this);
+        worldAtlas=new pl.lokos.core.border.WorldAtlasService(this,border,exploration,database,
+                id->persistentModulesReady&&sessionGate!=null&&sessionGate.authenticated(id)
+                        &&(staffChecks==null||!staffChecks.restricted(id)));
+        worldAtlas.setPackReady(player->eventResourcePack!=null&&eventResourcePack.modelsReady(player));
+        worldAtlas.setBossBars(bossBars);
+        var milestones=new pl.lokos.core.border.ExplorationMilestones(this,database);
+        exploration.setSurvivalWorld(worldAtlas::world);
+        getServer().getScheduler().runTaskTimer(this,()->{var w=worldAtlas.world();if(w!=null)pl.lokos.core.rankings.TopRankingsQuery.explorationWorld(w.getUID());},100L,6000L);
+        milestones.setWorld(()->{var w=worldAtlas.world();if(w!=null)pl.lokos.core.rankings.TopRankingsQuery.explorationWorld(w.getUID());return w==null?null:w.getUID();});
+        exploration.onRemember((player,sector)->{worldAtlas.remembered(player,sector);milestones.discovered(player);});
+        getServer().getPluginManager().registerEvents(worldAtlas,this);
+        if(rtpTransferService!=null)rtpTransferService.setExploration(exploration);
+        cushionSeats=new pl.lokos.core.region.CushionSeats(this,regionManager,id->sessionGate==null||sessionGate.locked(id));
+        getServer().getPluginManager().registerEvents(cushionSeats,this);
+        new CommandRegistry(this).withCosmetics(cosmetics).withRotation(rotation).withQuests(quests)
+                .withDiagnostics(runtimeGovernor,performanceDiagnosticSimulation,consoleLogControl)
+                .withVersions(versionManager).withSidebar(rankVisuals).withCareer(playerCareer)
+                .withEdition(editionService,editionMenu,betaProgram,editionSchedule)
+                .withModules(commandModules)
+                .register(configurations.commands(), database,
+                repository, playerData, rankManager, rankMenus, monitoring, reloadService,
+                chatManager,privateMessages,staffManager,inventoryAudit,
+                specialItems,specialItemMenu,antiCheat,events,crates,border,crafting);
+        MarketMenu sharedMarketMenu = null;
+        if(database!=null&&economy!=null&&specialItems!=null){
+            marketService=new MarketService(this,new MarketRepository(database),
+                    economy,sessionGate,specialItems);
+            marketService.setMonitoring(monitoring);
+            if(abyss!=null)marketService.setAbyssItems(abyss.items());
+            sharedMarketMenu = new MarketMenu(this,marketService);
+            buildingShop=new pl.lokos.core.market.BuildingShopService(this,marketService,economy);
+            buildingShopMenu=new pl.lokos.core.gui.market.BuildingShopMenu(this,marketService,sharedMarketMenu,buildingShop);
+            sharedMarketMenu.setBuildingShop(buildingShopMenu);
+            getServer().getPluginManager().registerEvents(buildingShopMenu,this);
+            getServer().getPluginManager().registerEvents(marketService,this);
+            getServer().getPluginManager().registerEvents(sharedMarketMenu,this);
+            try{
+                marketOrders=new pl.lokos.core.market.MarketOrdersService(this,database,economy,marketService);
+                var ordersMenu=new pl.lokos.core.gui.market.MarketOrdersMenu(this,marketOrders,sharedMarketMenu);
+                marketOrdersMenu=ordersMenu;
+                sharedMarketMenu.setOrders(ordersMenu);
+                getServer().getPluginManager().registerEvents(ordersMenu,this);
+            }catch(java.io.IOException failure){
+                getLogger().log(java.util.logging.Level.SEVERE,"Zamówienia kupna: nie wczytano pliku.",failure);
+            }
+            commandModules.register(this,"market",new MarketCommand(marketService,sharedMarketMenu));
+            commandModules.register(this,"wystaw",new SellCommand(marketService));
+            coinflipService=services.register(pl.lokos.core.market.CoinflipService.class,
+                    new pl.lokos.core.market.CoinflipService(this,economy,sessionGate));
+            coinflipService.setWinNotice((player,amount)->{
+                if(notifications!=null)notifications.broadcast(pl.lokos.core.notifications.NotificationPreferences.Category.COINFLIP,pl.lokos.core.helpers.Colors.color("&#FFE47A✦ &#89E5B0"+(cosmetics!=null&&cosmetics.incognito(player.getUniqueId())?cosmetics.look(player.getUniqueId()).alias():player.getName())+" &7wygrał w Coinflipie &e"+EconomyManager.format(amount)+" $ &7zysku!"));
+            });
+            getServer().getPluginManager().registerEvents(coinflipService,this);
+            if(rankVisuals!=null)
+                rankVisuals.setMoneyDisplay(coinflipService::presentedMoney);
+            commandModules.register(this,"coinflip",
+                    new pl.lokos.core.commands.player.CoinflipCommand(coinflipService));
+            // All fees were written atomically by MarketRepository V63.
+            // The daily winner and fees are settled together through EconomyManager.
+            var piggybank=services.register(pl.lokos.core.market.PiggybankService.class,
+                    new pl.lokos.core.market.PiggybankService(
+                            this,new pl.lokos.core.market.PiggybankRepository(database),
+                            economy,regionManager,rankManager,sessionGate,bossBars));
+            piggybank.setModelAudience(player->eventResourcePack!=null&&eventResourcePack.modelsReady(player));
+            piggybank.setPublicIdentity(id->{
+                Player found=Bukkit.getPlayer(id);
+                return (cosmetics==null||!cosmetics.incognito(id))
+                        &&(staffManager==null||found==null||!staffManager.vanished(found));
+            });
+            getServer().getPluginManager().registerEvents(piggybank,this);
+            commandModules.register(this,"skarbonka",
+                    new pl.lokos.core.commands.admin.PiggybankCommand(piggybank));
+            getServer().getScheduler().runTaskTimer(this,
+                    monitoring.measured("rynek.skarbonka",piggybank::tick),60L,20L);
+        }
+        if(database!=null&&events!=null){
+            try{
+                weeklyCycle=new pl.lokos.core.events.WeeklyCycleService(this,database);
+                weeklyCycle.setDiscordFeed(this::publishDiscordGameEvent);
+                weeklyCycle.setSources(()->economy,()->spawnZone,()->plots,()->raids,()->marketOrders);
+                var hub=new pl.lokos.core.events.EventsHubMenu(this,events,weeklyCycle);
+                eventHubMenu=hub;
+                if(sharedMarketMenu!=null&&sharedMarketMenu.orders()!=null){
+                    var ordersMenu=sharedMarketMenu.orders();
+                    hub.setDemand(ordersMenu::openDemand);
+                }
+                getServer().getPluginManager().registerEvents(hub,this);
+                events.setHub(hub::open);
+            }catch(java.io.IOException failure){
+                getLogger().log(java.util.logging.Level.SEVERE,"Tydzień RawCraft: nie wczytano pliku.",failure);
+            }
+        }
+        if(database!=null&&economy!=null&&rankManager!=null&&crates!=null&&crafting!=null){
+            try{
+                npcShop=new NpcShop(this,getDataFolder().toPath(),
+                        economy,rankManager,crates,sessionGate,database);
+                npcService=new NpcService(this,new NpcRepository(database),
+                        npcShop,sessionGate,crafting,crates);
+                if(worldAtlas!=null&&borderMapMenu!=null){
+                    npcMapBoard=new pl.lokos.core.border.NpcMapBoard(this,npcService,worldAtlas,borderMapMenu::open);
+                    if(packetFlyEngine!=null)packetFlyEngine.setPrivateUiEntity(npcMapBoard::ownsPacketEntity);
+                    npcService.setMapMenu(npcMapBoard::open);
+                    var atlasPicker=borderMapMenu;var atlasService=worldAtlas;
+                    // Board click -> /mapa centred on the pointed sector; the target is pinned only by clicking its tile.
+                    npcMapBoard.setPicker((player,atlasX,atlasY)->{
+                        var projection=atlasService.projection(player);
+                        if(projection==null){atlasPicker.open(player);return;}
+                        atlasPicker.openFocused(player,projection.sectorX(atlasX),projection.sectorZ(atlasY));
+                    });
+                    getServer().getPluginManager().registerEvents(npcMapBoard,this);
+                }
+                ghasts=new pl.lokos.core.ghast.GhastService(this,database,specialItems,economy,plots,regionManager,sessionGate,bossBars,npcService);
+                specialItemMenu.setInbox(database,inbox,ghasts);
+                ghasts.setRestricted(id->staffChecks!=null&&staffChecks.restricted(id));
+                ghasts.setNotifications(notifications);
+                ghasts.setCombat(combat);
+                ghasts.setPublicName(id->cosmetics!=null&&cosmetics.incognito(id)?cosmetics.look(id).alias():java.util.Optional.ofNullable(Bukkit.getOfflinePlayer(id).getName()).orElse("Gracz"));
+                npcService.setGhasts(ghasts);
+                var kebabDialogue=new pl.lokos.core.npc.KebabDialogueService(this,npcService,sessionGate,economy,database);
+                npcService.setKebab(kebabDialogue);
+                getServer().getPluginManager().registerEvents(kebabDialogue,this);
+                voucherRepository=new pl.lokos.core.vouchers.VoucherRepository(database);
+                voucherService=new pl.lokos.core.vouchers.VoucherService(this,voucherRepository,economy,rankManager);
+                crates.setVouchers(voucherService);
+                var exchangeService=new pl.lokos.core.vouchers.ExchangeService(this,voucherRepository,voucherService,economy);
+                var transferService=new pl.lokos.core.vouchers.MoneyTransferService(this,voucherRepository,economy);
+                getServer().getPluginManager().registerEvents(voucherService,this);
+                getServer().getPluginManager().registerEvents(exchangeService,this);
+                npcService.setExchange(exchangeService);
+                var voucherCommand=new pl.lokos.core.vouchers.VoucherCommand(voucherService,rankManager,economy);
+                commandModules.register(this,"voucher",voucherCommand);
+                commandModules.register(this,"przelej",new pl.lokos.core.vouchers.TransferCommand(transferService));
+                voucherService.start();exchangeService.start();transferService.start();
+                cosmeticService=new pl.lokos.core.cosmetics.CosmeticService(this,voucherRepository);
+                // Vanish (also spectator mode) hides every cosmetic of that player.
+                cosmeticService.setConcealed(player->staffManager!=null&&staffManager.vanished(player));
+                getServer().getPluginManager().registerEvents(cosmeticService,this);
+                if(rankListener!=null)rankListener.setDiscoNick(cosmeticService::discoNick);
+                if(rankVisuals!=null){
+                    rankVisuals.setDiscoNick(cosmeticService::discoNick);
+                    cosmeticService.setOnChange(()->rankVisuals.refresh());
+                }
+                if(rankManager!=null)cosmeticService.setRankProvider(uuid->{var r=rankManager.snapshot().forPlayer(uuid);return r==null?null:r.name();});
+                // Premium Pro wings: wearable only while the rank lasts; a rank change re-checks what is worn.
+                if(rankManager!=null){
+                    cosmeticService.setRankBound(uuid->pl.lokos.core.premium.PremiumBenefits.tier(uuid,rankManager).rankWings()
+                            ?java.util.Set.of("wings_premium_pro"):java.util.Set.of());
+                    var wornRecheck=cosmeticService;
+                    rankManager.addChangeListener(snapshot->{for(Player online:getServer().getOnlinePlayers())wornRecheck.recheck(online);});
+                }
+                cosmeticService.start();
+                // /media: requirements for everyone, the Media giveaway pack (only for other players).
+                var mediaMenu=new pl.lokos.core.media.MediaMenu(this,rankManager,new pl.lokos.core.media.MediaRepository(database),voucherService,
+                        p->persistentModulesReady&&p.isOnline()&&!p.isDead()&&(sessionGate==null||!sessionGate.locked(p.getUniqueId()))
+                                &&(staffChecks==null||!staffChecks.restricted(p.getUniqueId())));
+                if(cosmetics!=null){var mediaCosmetics=cosmetics;mediaMenu.setHidden(mediaCosmetics::incognito);}
+                getServer().getPluginManager().registerEvents(mediaMenu,this);
+                commandModules.register(this,"media",new MediaCommand(mediaMenu));
+                voucherCommand.setCosmetics(cosmeticService,()->database==null?null:pl.lokos.core.rankings.TopRankingsCache.shared(this,database));
+                if(events!=null)events.setCosmeticAward(cosmeticService::grant);
+                if(seasonEvents!=null)seasonEvents.setCosmeticAward(cosmeticService::grant);
+                if(specialItemMenu!=null)specialItemMenu.setVouchers(voucherService);
+                if(rewardsInboxMenu!=null)rewardsInboxMenu.setVouchers(voucherService);
+                getServer().getPluginManager().registerEvents(ghasts,this);
+                npcService.setConnectionDiagnostics(versionManager::playerDiagnostics);
+                quests.integration(npcService,notifications,cosmetics);
+                var timberTrader=new pl.lokos.core.quests.TimberTrader(this,economy,npcService,p->quests.canAct(p)&&!combat.tagged(p.getUniqueId(),System.currentTimeMillis()));
+                getServer().getPluginManager().registerEvents(timberTrader,this);
+                quests.setSupplyShop(timberTrader::open);
+                timberTrader.setReturnToQuest((p,kind)->quests.npc(p,kind));
+                timberTrader.setLocalAccess((p,kind)->{
+                    var patron=pl.lokos.core.quests.QuestCatalog.Patron.parse(kind.id());
+                    return patron!=null&&questTrophies!=null&&questTrophies.nearby(p,patron);
+                });
+                npcService.setQuestConversation((p,kind)->kind==pl.lokos.core.npc.NpcKind.TARTAK?timberTrader.open(p):quests.npc(p,kind));
+                npcService.setAbyssGuide(abyssGuideGui);
+                if(abyss!=null)npcService.setAbyssGuideLocation(abyss::guideLocation);
+                npcService.setMarketMenu(sharedMarketMenu);
+                if(coinflipService!=null)npcService.setCoinflip(coinflipService);
+                npcService.setBattles(crateBattles);
+                npcService.setBattlePass(battlePass);
+                npcService.setDailyRewards(dailyRewards::open);
+                pl.lokos.core.events.EasterTraderMenu easterTrader=
+                        new pl.lokos.core.events.EasterTraderMenu(this,events);
+                getServer().getPluginManager().registerEvents(easterTrader,this);
+                npcService.setEventTrader(events,easterTrader);
+                npcService.setLeaderboardNames(id->cosmetics!=null&&cosmetics.incognito(id)?"Ukryty gracz":getServer().getOfflinePlayer(id).getName());
+                pl.lokos.core.npc.PromoCodeService promoCodes=
+                        new pl.lokos.core.npc.PromoCodeService(this,
+                                new pl.lokos.core.npc.PromoCodeRepository(database),bossBars);
+                npcShop.setPromotions(promoCodes);
+                if(battlePass!=null)battlePass.setPromotions(promoCodes);
+                promoCodes.setShop(npcShop);
+                if(getServer().getPluginManager().getPermission(
+                        pl.lokos.core.commands.player.PromoCodeCommand.OWNER_PERMISSION)==null)
+                    getServer().getPluginManager().addPermission(new Permission(
+                            pl.lokos.core.commands.player.PromoCodeCommand.OWNER_PERMISSION,
+                            PermissionDefault.OP));
+                commandModules.register(this,"kod",
+                        new pl.lokos.core.commands.player.PromoCodeCommand(this,promoCodes,rankManager));
+                promoCodes.refreshAnnouncement();
+                npcShop.setBattlePass(battlePass);
+                npcShop.setNotifications(notifications);
+                ItemCatalog itemCatalog=new ItemCatalog(this,specialItems,crates);
+                itemCatalog.setRanks(rankManager);
+                itemCatalog.setIssuer(specialItemMenu);
+                if(abyss!=null)itemCatalog.setAbyss(abyss);
+                if(sessionGate!=null)itemCatalog.setAuthBlocked(sessionGate::locked);
+                getServer().getPluginManager().registerEvents(itemCatalog,this);
+                commandModules.register(this,"przedmioty",new ItemCatalogCommand(itemCatalog));
+                npcShop.setCosmetics(cosmetics);
+                java.util.function.Predicate<Player> helpAllowed=p->persistentModulesReady
+                        &&sessionGate!=null&&sessionGate.authenticated(p.getUniqueId())
+                        &&(combat==null||!combat.tagged(p.getUniqueId(),System.currentTimeMillis()))
+                        &&(staffChecks==null||!staffChecks.restricted(p.getUniqueId()));
+                helpMenu=new pl.lokos.core.gui.guide.HelpMenu(this,helpAllowed,
+                        p->eventResourcePack!=null&&eventResourcePack.dualHudReady(p));
+                var help=helpMenu;
+                if(abyssGuideGui!=null)abyssGuideGui.setHelp(p->help.open(p,"otchlan"));
+                if(livingWorldGuide!=null)livingWorldGuide.setHelp(p->help.open(p,"nagrody"));
+                var commandHelp=new pl.lokos.core.gui.guide.CommandHelpMenu(this,commandModules,helpAllowed);
+                commandHelp.setHome(help::open);
+                help.setCommandDocs(commandHelp::open);
+                getServer().getPluginManager().registerEvents(help,this);
+                getServer().getPluginManager().registerEvents(commandHelp,this);
+                commandModules.register(this,"pomoc",new HelpCommand(help,commandHelp::open));
+                pl.lokos.core.gui.profile.PlayerProfileMenu profileMenu=
+                        new pl.lokos.core.gui.profile.PlayerProfileMenu(this,playerCareer,cosmetics,economy);
+                profileMenu.setMasteries(quests::openCosmetics,quests::hover,battlePass::hover);
+                if(cosmeticService!=null){profileMenu.setCosmeticsOpener(cosmeticService::open);cosmeticService.setBackOpener(profileMenu::open);profileMenu.setDiscoNick(cosmeticService::discoNick,cosmeticService::disableDiscoNick);}
+                profileMenu.setSpawnInspect(regionManager,sessionGate,
+                        staffChecks==null?id->false:staffChecks::restricted);
+                getServer().getPluginManager().registerEvents(profileMenu,this);
+                commandModules.register(this,"profil",new ProfileCommand(profileMenu));
+                getServer().getPluginManager().registerEvents(npcShop,this);
+                getServer().getPluginManager().registerEvents(npcService,this);
+                NpcEquipmentMenu npcEquipment=new NpcEquipmentMenu(this,npcService,rankManager);
+                getServer().getPluginManager().registerEvents(npcEquipment,this);
+                if(getServer().getPluginManager().getPermission(NpcCommand.PERMISSION)==null)
+                    getServer().getPluginManager().addPermission(
+                            new Permission(NpcCommand.PERMISSION,PermissionDefault.OP));
+                commandModules.register(this,"npc",new NpcCommand(this,npcService,rankManager,npcEquipment));
+                npcService.excludeLobbyNpcs();
+                npcService.start();
+                getServer().getScheduler().runTaskTimer(this,()->{
+                    if(npcService!=null)npcService.lookTick();
+                },20L,10L);
+                // Event NPC are created EXCLUSIVELY by admins using /npc eventowy.
+                // No automatic placement near the main spawn.
+                getServer().getScheduler().runTaskTimer(this,()->{
+                    if(persistentModulesReady&&npcShop!=null)npcShop.deliverPending();
+                },100L,1200L);
+            }catch(IOException error){
+                getLogger().severe("NPC Shop config nie uruchomiono: "+error.getMessage());
+                admissionGate.failStartup();
+                return false;
+            }
+        }
+        if(regionManager!=null) {
+            NamespacedKey wandKey=new NamespacedKey("core","region_wand");
+            NamespacedKey menuKey=new NamespacedKey("core","region_menu");
+            RegionSelection selection=new RegionSelection();
+            this.statusBar=services.register(PlayerStatusBar.class,new PlayerStatusBar(regionManager,config.regions().actionBar()));
+            pl.lokos.core.manager.ActionBarBridge.bind(this,this.statusBar);
+            statusBar.setDualHud(player->eventResourcePack!=null&&eventResourcePack.dualHudReady(player));
+            if(rankVisuals!=null){
+                eventResourcePack.setBundledPackListener(rankVisuals::refresh);
+                rankVisuals.setSkinAudience(player->eventResourcePack!=null&&eventResourcePack.dualHudReady(player));
+            }
+            pl.lokos.core.gui.CoreSounds.setPackAudience(player->eventResourcePack!=null&&eventResourcePack.dualHudReady(player));
+            statusBar.setEventOverlay(player->events==null?null:events.hudObjective(player));
+            var terrainLocations=new pl.lokos.core.manager.TerrainLocationService();
+            getServer().getPluginManager().registerEvents(terrainLocations,this);
+            statusBar.setTerrainName(terrainLocations::name);
+            if(border!=null){
+                border.setStatusBar(this.statusBar);
+                if(sessionGate!=null)border.setAuthenticated(sessionGate::authenticated);
+            }
+            // Lobby players keep the shared HUD, in its lobby form (PlayerStatusBar.setLobby): one compositor, no flicker.
+            if(sessionGate!=null)statusBar.setLoginBlocked(id->sessionGate.locked(id));
+            if(staffChecks!=null)statusBar.setStaffChecking(staffChecks::restricted);
+            if(battlePass!=null)battlePass.setStatusBar(statusBar);
+            statusBar.setTerritoryOverlay(plots::territoryOverlay);
+            statusBar.setTravelOverlay(plots::teleportOverlay);
+            statusBar.setHeldItemOverlay(abyss::heldCompassOverlay);
+            regionTeleports.setStatusBar(statusBar);
+            this.borderPreview=new RegionBorderPreview(this);
+            RegionMenuFactory menus=new RegionMenuFactory(regionManager,rankManager,menuKey,config.regions().teleportSeconds());
+            var warps=services.register(pl.lokos.core.warps.WarpService.class,
+                    new pl.lokos.core.warps.WarpService(this,
+                            new pl.lokos.core.warps.WarpRepository(database),regionManager,rankManager,
+                            configurations.commands().region().permission(),
+                            player->persistentModulesReady
+                                    &&sessionGate!=null&&sessionGate.authenticated(player.getUniqueId())
+                                    &&(staffChecks==null||!staffChecks.restricted(player.getUniqueId()))
+                                    &&pl.lokos.core.security.GameplayAccess.allModes(player)
+                                    &&(combat==null||!combat.tagged(player.getUniqueId(),System.currentTimeMillis()))
+                                    &&(regionTeleports==null||!regionTeleports.busy(player))));
+            getServer().getPluginManager().registerEvents(warps,this);
+            commandModules.register(this,"warp",warps.playerCommand());
+            var spawnTrails=services.register(pl.lokos.core.region.SpawnTrailService.class,
+                    new pl.lokos.core.region.SpawnTrailService(
+                            this,database,regionManager,id->sessionGate.authenticated(id)
+                                    &&(staffChecks==null||!staffChecks.restricted(id)),economy));
+            getServer().getPluginManager().registerEvents(spawnTrails,this);
+            spawnTrails.start();
+            if(rankVisuals!=null)rankVisuals.setEventSidebar(spawnTrails.events()::sidebar);
+            holograms=new pl.lokos.core.holograms.HologramService(this,
+                    new pl.lokos.core.holograms.HologramRepository(database));
+            var customHolo=new pl.lokos.core.holograms.HologramCommand(holograms,rankManager);
+            commandModules.register(this,"hologram",new pl.lokos.core.holograms.HologramRouter(
+                    customHolo,sender->customHolo.canUse(sender),
+                    abyssHolograms,sender->pl.lokos.core.security.CoreAccess.permitted(sender,rankManager,"core.event.admin"),
+                    id->holograms.ids().contains(id)));
+            holograms.setPlaceholders(()->{
+                var announcement=pl.lokos.core.edition.EditionAnnouncement.current();
+                return java.util.Map.of("lobby","0","survival",Integer.toString(getServer().getOnlinePlayers().size()),
+                        "edycja",announcement==null?"Edytuj termin w Lobby":announcement.discordEntry());
+            });
+            holograms.start();
+            statusBar.addOverlay("mascot-event",spawnTrails.events()::hud);
+            if(spawnZone!=null){statusBar.addOverlay("zone",spawnZone::hud);statusBar.setSpawnPlace(spawnZone::place);}
+            if(worldAtlas!=null)statusBar.addOverlay("atlas-explore",worldAtlas::exploreHud);
+            new RegionCommandRegistry(this,commandModules).register(regionManager,selection,menus,
+                    rankManager,config.regions(),wandKey,configurations.commands(),regionTeleports,warps,spawnTrails);
+            RegionProtectionListener regionProtection=new RegionProtectionListener(
+                    regionManager,selection,wandKey,configurations.commands().region().permission(),statusBar);
+            if(ghasts!=null)regionProtection.setManagedCompanion(ghasts::managedMob);
+            regionProtection.setManagedTrail(spawnTrails::managedMob);
+            regionProtection.setManagedNpc(entity->
+                    npcService!=null&&(npcService.authorizedRegionSpawn(entity)||npcService.isManagedNpc(entity))
+                    ||topAreas!=null&&topAreas.authorizedRegionSpawn(entity));
+            regionProtection.setPlotCrops(location->{
+                if(regionManager.inHalo(location))return false;
+                var spawnRegion=regionManager.mainSpawn();
+                if(spawnRegion!=null&&spawnRegion.contains(location.getWorld().getUID(),
+                        location.getBlockX(),location.getBlockZ()))return false;
+                return plots.at(location)!=null;
+            });
+            regionProtection.setPlotTilling((player,location)->{
+                if(regionManager.inHalo(location))return false;
+                var spawnRegion=regionManager.mainSpawn();
+                if(spawnRegion!=null&&spawnRegion.contains(location.getWorld().getUID(),
+                        location.getBlockX(),location.getBlockZ()))return false;
+                var plot=plots.at(location);
+                return plot!=null&&(player.isOp()
+                        ||player.hasPermission("core.dzialka.admin")
+                        ||plot.permitted(player.getUniqueId(),"buduj"));
+            });
+            getServer().getPluginManager().registerEvents(regionProtection,this);
+            getServer().getPluginManager().registerEvents(new pl.lokos.core.listeners.regions.VehicleBoundaryListener(this,regionManager,statusBar),this);
+            RegionPlayerListener playerRegions=new RegionPlayerListener(
+                    this,regionManager,regionTeleports,statusBar);
+            getServer().getPluginManager().registerEvents(playerRegions,this);
+            getServer().getPluginManager().registerEvents(
+                    new RegionMenuListener(this,menus,regionManager,regionTeleports,borderPreview,configurations.commands().region().permission(),configurations.commands().lokalizacje().permission()),this);
+            regionManager.start().thenRun(()->getServer().getScheduler().runTask(this,()->{
+                if(isEnabled()&&combat!=null)combat.enableSpawnWorldPvp();
+            })).exceptionally(error->{
+                getLogger().log(java.util.logging.Level.SEVERE,
+                        "Nie uruchomiono rejestru regionów.",error);
+                admissionGate.failStartup();return null;
+            });
+            // Concrete boundary is installed only on loaded terrain. SQL records
+            // own every marker before the world is edited; no tile is overwritten.
+            pl.lokos.core.region.SpawnBoundaryManager spawnBoundary=
+                    new pl.lokos.core.region.SpawnBoundaryManager(this,database,regionManager);
+            getServer().getPluginManager().registerEvents(spawnBoundary,this);
+            getServer().getScheduler().runTaskTimer(this,spawnBoundary::tick,40L,20L);
+            getServer().getScheduler().runTaskTimer(this,
+                    monitoring.measured("regiony.actionbar", playerRegions::actionbar),
+                    Math.min(10,config.regions().actionBar().refreshTicks()),
+                    Math.min(10,config.regions().actionBar().refreshTicks()));
+        }
+
+        CoreCommandVisibilityListener commandVisibility=new CoreCommandVisibilityListener(
+                configurations.commands(),rankManager,commandModules);
+        commandVisibility.setEvents(events);
+        if(staffChecks!=null)commandVisibility.setStaffChecks(staffChecks::restricted);
+        getServer().getPluginManager().registerEvents(commandVisibility,this);
+
+        if (rankManager != null) {
+            getServer().getPluginManager().registerEvents(
+                    rankListener, this);
+            mentionListener=new pl.lokos.core.chat.ChatMentionListener(this,cosmetics);
+            getServer().getPluginManager().registerEvents(mentionListener,this);
+            rankManager.start();
+            getServer().getScheduler().runTaskTimer(this,
+                    monitoring.measured("rangi.napisF5", rankVisuals::tick), 2L, 2L);
+            getServer().getScheduler().runTaskTimer(
+                    this, monitoring.measured("rangi.TAB", rankVisuals::updateTab),
+                    config.ranks().tabRefreshTicks(), config.ranks().tabRefreshTicks());
+            getServer().getScheduler().runTaskTimer(
+                    this, monitoring.measured("ui.sidebar",rankVisuals::updateSidebar),
+                    sidebarConfig.refreshTicks(),sidebarConfig.refreshTicks());
+            getServer().getScheduler().runTaskTimer(this,
+                    monitoring.measured("rangi.wygasanie", rankManager::expire), 20L, 20L);
+        }
+
+        if(database!=null){
+            worldTelemetry=new WorldTelemetry(this,database);
+            worldTelemetry.setAuthenticated(id->sessionGate!=null&&sessionGate.authenticated(id));
+            getServer().getPluginManager().registerEvents(worldTelemetry,this);
+            getServer().getScheduler().runTaskTimer(this,()->{
+                if(!persistentModulesReady)return;
+                worldTelemetry.capture().exceptionally(error->{
+                    getLogger().log(java.util.logging.Level.WARNING,
+                            "Nie zapisano statystyk graczy/światów SQL.",error);
+                    return null;
+                });
+            },1200L,6000L); // First after 1 min, subsequent every 5 min.
+        }
+        if (playerData != null) {
+            getServer().getPluginManager().registerEvents(new PlayerConnectionListener(playerData), this);
+            // Sessions for already connected players are started by the
+            // Callback after accepting the network grant.
+            long interval = config.autosaveSeconds() * 20L;
+            this.autosaveTask = getServer().getScheduler().runTaskTimer(this,
+                    monitoring.measured("gracze.zapis", playerData::autosave), interval, interval);
+            // AFK zone and 5 min without moving do not count as play time; idle players see an actionbar notice.
+            idleNotice=new pl.lokos.core.manager.IdleNotice(this,
+                    idlePlayer->persistentModulesReady&&sessionGate!=null&&sessionGate.authenticated(idlePlayer.getUniqueId())
+                            &&(staffChecks==null||!staffChecks.restricted(idlePlayer.getUniqueId())),
+                    idlePlayer->crates!=null&&crates.inAfkRegion(idlePlayer.getLocation()));
+            getServer().getPluginManager().registerEvents(idleNotice,this);
+            if(rankVisuals!=null){
+                rankVisuals.setAfkSidebar(idleNotice::snapshot);
+                idleNotice.setSidebarAvailable(rankVisuals::afkSidebarAvailable);
+            }
+            playerData.setPaused(idleId->{
+                var online=getServer().getPlayer(idleId);
+                return online!=null&&(idleNotice.idle(idleId)||crates!=null&&crates.inAfkRegion(online.getLocation()));
+            });
+            getServer().getScheduler().runTaskTimer(this,monitoring.measured("gracze.czas",playerData::tick),20L,20L);
+        }
+        getLogger().info(""+pl.lokos.core.config.GeneralConfig.active().serverName()+": bootstrap komend/listenerów zakończony; trwa asynchroniczne odtwarzanie SQL i pregeneracja.");
+        return true;
+    }
+
+    private boolean initializeWhitelist(){
+        try{
+            whitelistService=new WhitelistService(this);
+            if(getServer().getPluginManager().getPermission("core.whitelist.admin")==null)
+                getServer().getPluginManager().addPermission(
+                        new Permission("core.whitelist.admin",PermissionDefault.OP));
+            WhitelistMenu whitelistMenu=new WhitelistMenu(whitelistService);
+            WhitelistCommand whitelistCommand=new WhitelistCommand(
+                    this,whitelistService,whitelistMenu,()->rankManager);
+            commandModules.register(this,"whitelist",whitelistCommand);
+            pendingWhitelistCommand=whitelistCommand;
+            pendingWhitelistMenu=whitelistMenu;
+            getServer().getPluginManager().registerEvents(
+                    new AntiBotGuard(this),this);
+            return true;
+        }catch(IOException error){
+            getLogger().severe("Nie można uruchomić whitelisty: "+error.getMessage());
+            admissionGate.failStartup();
+            return false;
+        }
+    }
+
+    public java.util.List<java.nio.file.Path> editionRealmPaths(){
+        var selected=new java.util.LinkedHashSet<java.nio.file.Path>();
+        for(var world:Bukkit.getWorlds())if(pl.lokos.core.helpers.PlayableWorlds.contains(world)
+                &&world.getEnvironment()!=org.bukkit.World.Environment.NORMAL)selected.add(world.getWorldPath().toAbsolutePath().normalize());
+        var level=getServer().getLevelDirectory();
+        var names=new java.util.ArrayList<>(java.util.List.of("the_nether","the_end"));
+        if(abyss!=null){names.add(abyss.config().netherWorld());names.add(abyss.config().endWorld());}
+        for(String name:names){var path=level.resolve("dimensions/minecraft").resolve(name).toAbsolutePath().normalize();
+            if(java.nio.file.Files.isDirectory(path,java.nio.file.LinkOption.NOFOLLOW_LINKS))selected.add(path);
+        }
+        return java.util.List.copyOf(selected);
+    }
+    public boolean editionResetInProgress(){return editionService!=null&&editionService.preparingNewEdition();}
+    public void lockForEditionRestart(){
+        persistentModulesReady=false;motdAcceptingPlayers=false;
+        if(admissionGate!=null)admissionGate.failStartup();
+        if(editionService!=null)editionService.freezeForReset();
+    }
+    private boolean worldResetFailed;
+    @Override public void onLoad(){
+        // First: from here on every Core warning/error is grouped per class in plugins/Core/bledy and on Discord.
+        pl.lokos.core.diagnostics.ErrorReport.install(this);
+        try{
+            com.github.retrooper.packetevents.PacketEvents.setAPI(
+                    io.github.retrooper.packetevents.factory.spigot.SpigotPacketEventsBuilder.build(this));
+            // Disable the update thread before load(): its Adventure JSON
+            // serializer can resolve an incompatible legacy Builder interface.
+            com.github.retrooper.packetevents.PacketEvents.getAPI()
+                    .getSettings().checkForUpdates(false);
+            com.github.retrooper.packetevents.PacketEvents.getAPI().load();
+            packetFlyEngine=new pl.lokos.core.anticheat.packet.PacketFlyEngine(this);
+            com.github.retrooper.packetevents.PacketEvents.getAPI().getEventManager()
+                    .registerListener(packetFlyEngine,
+                            com.github.retrooper.packetevents.event.PacketListenerPriority.NORMAL);
+        }catch(RuntimeException|LinkageError failure){
+            packetBackendFailed=true;
+            getLogger().log(java.util.logging.Level.SEVERE,
+                    "Wbudowany PacketEvents 2.14.0 nie został uruchomiony; Core nie uruchomi się bez analizy pakietów.",failure);
+        }
+        // Paper's anti-xray: on before the worlds are created (per-world files now, the defaults file from the next start).
+        try{getLogger().info(pl.lokos.core.diagnostics.AntiXrayConfigurator.apply(java.nio.file.Path.of("").toAbsolutePath(),
+                getServer().getLevelDirectory(),getLogger()));}
+        catch(RuntimeException failure){getLogger().warning("Anti-xray: nie ustawiono konfiguracji Paper: "+failure.getMessage());}
+        try{pl.lokos.core.persistence.WorldEditionReset.apply(getDataFolder().toPath(),
+                getServer().getLevelDirectory(),!Bukkit.getWorlds().isEmpty());}
+        catch(Exception failure){worldResetFailed=true;getLogger().log(java.util.logging.Level.SEVERE,
+                "World edition reset stopped; admission and SQL reset will stay closed. Preserve world archives.",failure);}
+    }
+
+    @Override
+    public void onEnable() {
+        if(packetBackendFailed||packetFlyEngine==null){
+            getServer().getPluginManager().disablePlugin(this);
+            return;
+        }
+        try{com.github.retrooper.packetevents.PacketEvents.getAPI().init();}
+        catch(RuntimeException|LinkageError failure){
+            getLogger().log(java.util.logging.Level.SEVERE,
+                    "Nie można zainicjować wbudowanego PacketEvents.",failure);
+            getServer().getPluginManager().disablePlugin(this);
+            return;
+        }
+        getServer().getPluginManager().registerEvents(new pl.lokos.core.versions.ServerBrand(this),this);
+        getLogger().info("========================================================");
+        getLogger().info(" "+pl.lokos.core.config.GeneralConfig.active().serverName()+" "+getPluginMeta().getVersion()+" | START | Paper");
+        getLogger().info("[CORE BUILD] "+pl.lokos.core.diagnostics.BuildIdentity.describe(this));
+        getLogger().info("========================================================");
+        configureStartupGuard();
+        if(worldResetFailed){admissionGate.failStartup();return;}
+        // Only four JSON files remain editable in the Core configuration folder.
+        getServer().getPluginManager().registerEvents(
+                new pl.lokos.core.items.CoreEnchantmentListener(this),this);
+        if(!loadBootstrapConfiguration())return;
+        eventResourcePack=new pl.lokos.core.events.EventResourcePack(this);
+        eventResourcePack.setDiagnosticsAccess(sender->!(sender instanceof org.bukkit.entity.Player p)||
+                rankManager!=null&&pl.lokos.core.security.CoreAccess.allowed(p,rankManager,"core.admin",true));
+        getServer().getPluginManager().registerEvents(eventResourcePack,this);
+        // Only Core's own pack pushes/removals reach the client: nothing can replace or unload the required pack.
+        resourcePackGuard=new pl.lokos.core.events.ResourcePackGuard(getLogger());
+        com.github.retrooper.packetevents.PacketEvents.getAPI().getEventManager().registerListener(resourcePackGuard);
+        if(pl.lokos.core.config.GeneralConfig.active().resourcePackOptionalRequested())
+            getLogger().warning("[PACK] Config.json próbuje wyłączyć lub uczynić opcjonalną paczkę RawCraft; paczka jest zawsze wymagana i to ustawienie jest pomijane.");
+        commandModules.register(this,"paczka",new pl.lokos.core.commands.player.ResourcePackCommand(eventResourcePack));
+        commandModules.register(this,"corestatus",new io.papermc.paper.command.brigadier.BasicCommand(){
+            public void execute(io.papermc.paper.command.brigadier.CommandSourceStack source,String[] args){
+                if(source.getSender() instanceof org.bukkit.entity.Player){source.getSender().sendMessage("Diagnostyka uruchomienia jest dostępna w konsoli: corestatus");return;}
+                for(String line:startupReport())source.getSender().sendMessage(line);
+            }
+        });
+        getServer().getPluginManager().registerEvents(new pl.lokos.core.gui.GuiBackFeedback(),this);
+        getServer().getPluginManager().registerEvents(new pl.lokos.core.gui.CoreGuiClickFeedback(),this);
+        guiOpenAnimation=new pl.lokos.core.gui.CoreGuiOpenAnimation(this);
+        getServer().getPluginManager().registerEvents(guiOpenAnimation,this);
+        startRuntimePresentation();
+        if(!initializeWhitelist())return;
+
+        if(!initializeCoreServices())return;
+        eventResourcePack.setClientProtocol(versionManager::clientProtocol);
+        if(!initializePlayerServices())return;
+        if(!initializeGameplayServices())return;
+        var journeyConfirmation=new pl.lokos.core.helpers.ActionConfirmation(this);
+        getServer().getPluginManager().registerEvents(journeyConfirmation,this);
+        if(plotReactorMenu!=null)plotReactorMenu.setConfirmations(journeyConfirmation);
+        workshop.setConfirmations(journeyConfirmation);craftingOrders.setConfirmations(journeyConfirmation);
+        expeditions.setConfirmations(journeyConfirmation);settlements.setConfirmations(journeyConfirmation);
+        getServer().getPluginManager().registerEvents(quests,this);
+        getServer().getPluginManager().registerEvents(questActivities,this);
+        getServer().getScheduler().runTaskTimer(this,monitoring.measured("quests.state",()->{quests.tick();questActivities.tick();}),20L,20L);
+        getServer().getScheduler().runTaskTimer(this,monitoring.measured("quests.tags",questVisuals::tick),20L,5L);
+        getServer().getScheduler().runTaskTimer(this,monitoring.measured("quests.particles",questVisuals::particles),40L,20L);
+        getServer().getPluginManager().registerEvents(journey,this);
+        getServer().getPluginManager().registerEvents(workshop,this);
+        getServer().getPluginManager().registerEvents(craftingOrders,this);
+        getServer().getPluginManager().registerEvents(worldCampaign,this);
+        getServer().getPluginManager().registerEvents(expeditions,this);
+        getServer().getPluginManager().registerEvents(settlements,this);
+        getServer().getScheduler().runTaskTimer(this,monitoring.measured("journey.osady",settlements::tick),20L,20L);
+        getServer().getScheduler().runTaskTimer(this,monitoring.measured("journey.wyprawy",expeditions::tick),20L,20L);
+        getServer().getScheduler().runTaskTimer(this,monitoring.measured("journey.kampania",worldCampaign::tick),20L,20L);
+        getServer().getScheduler().runTaskTimer(this,monitoring.measured("journey.kometa",cometFinale::tick),20L,20L);
+        getServer().getScheduler().runTaskTimer(this,monitoring.measured("journey.zamowienia",craftingOrders::tick),20L,20L);
+        getServer().getScheduler().runTaskTimer(this,monitoring.measured("journey.warsztat",workshop::tick),20L,20L);
+        getServer().getScheduler().runTaskTimer(this,monitoring.measured("journey.postep",journey::tick),20L,20L);
+        awaitCriticalReadiness();
+        if(!registerRuntimeComponents())return;
+    }
+
+    @Override
+    public void onDisable() {
+        if(dupeGuard!=null)dupeGuard.stop();
+        if(raids!=null)raids.close();
+        if(ghastRaces!=null)ghastRaces.close();
+        if(spawnZone!=null)spawnZone.close();
+        if(dailyRewards!=null)dailyRewards.close();
+        if(serverIcon!=null)serverIcon.close();
+        if(questVisuals!=null)questVisuals.close();
+        if(idleNotice!=null)idleNotice.close();
+        if(questTrophies!=null)questTrophies.close();
+        if(homes!=null)homes.close();
+        if(quests!=null)quests.close();
+        if(cometFinale!=null)cometFinale.close();
+        if(livingWorldGuide!=null)livingWorldGuide.close();
+        if(settlementEvents!=null)settlementEvents.close();
+        if(eventWorkshopItems!=null)eventWorkshopItems.close();
+        if(settlements!=null)settlements.close();
+        if(expeditions!=null)expeditions.close();
+        if(worldCampaign!=null)worldCampaign.close();
+        if(craftingOrders!=null)craftingOrders.close();
+        if(workshop!=null)workshop.close();
+        if(journey!=null)journey.close();
+        if(eventContracts!=null)eventContracts.close();
+        if(holograms!=null)holograms.close();
+        if(cosmeticService!=null)cosmeticService.close();
+        if(lostFound!=null)lostFound.close();
+        if(resourcePackGuard!=null){
+            try{com.github.retrooper.packetevents.PacketEvents.getAPI().getEventManager().unregisterListener(resourcePackGuard);}
+            catch(RuntimeException|LinkageError ignored){}
+            pl.lokos.core.events.ResourcePackGuard.clear();
+        }
+        if(eventResourcePack!=null)eventResourcePack.close();
+        getLogger().info("================ "+pl.lokos.core.config.GeneralConfig.active().serverName()+" | WYŁĄCZANIE ================");
+        getLogger().info("[STOP 1/4] Zamknięcie sesji, receptur i trybu walki");
+        motdAcceptingPlayers=false;
+        if(versionManager!=null)versionManager.shutdown();
+        if(diskSafetyMonitor!=null)diskSafetyMonitor.stop();
+        if(performanceDiagnosticSimulation!=null)performanceDiagnosticSimulation.shutdown();
+        if(cushionSeats!=null)cushionSeats.close();
+        if(runtimeGovernor!=null)runtimeGovernor.shutdown();
+        if(crafting!=null)crafting.shutdownRecipes();
+        // Protect against death-on-disconnect before Paper kicks anyone on shutdown.
+        if(combat!=null)combat.prepareShutdown();
+        if(staffChecks!=null)staffChecks.shutdown();
+        // Użytkownicy dostają estetyczny powód przy planowym wyłączeniu.
+        if (whitelistService != null) {
+            // Komunikat wyłączenia wyłącznie przy rzeczywistym STOP serwera.
+            // Wyłączenie samego pluginu nie może wyrzucać wszystkich graczy.
+            if (Bukkit.isStopping()) {
+                for (var player : Bukkit.getOnlinePlayers()) {
+                    try { player.kick(pl.lokos.core.motd.ServerListMotd.kick("maintenance",java.util.Map.of())); }
+                    catch (RuntimeException ignored) { }
+                }
+            }
+            whitelistService.close();
+        }
+        getLogger().info("[STOP 2/4] Zatrzymanie Discord, zadań i sesji graczy");
+        if(buildTools!=null)buildTools.close();
+        if (skinService != null) skinService.close();
+        if (reloadService != null) reloadService.close();
+        if (monitoring != null) monitoring.stop();
+        if (autosaveTask != null) {
+            autosaveTask.cancel();
+        }
+        getLogger().info("[STOP 3/4] Zamykanie modułów, GUI, światów i cache");
+        if(npcMapBoard!=null)npcMapBoard.close();
+        if(worldAtlas!=null)worldAtlas.close();
+        if(guiOpenAnimation!=null)guiOpenAnimation.close();
+        if(teleportRequests!=null)teleportRequests.close();
+        if(regionTeleports!=null) regionTeleports.cancelAll();
+        if(borderPreview!=null) borderPreview.shutdown();
+        if(regionManager!=null) regionManager.shutdown();
+        if (rankManager != null) rankManager.stop();
+        if(coinflipService!=null)coinflipService.close();
+        if(weeklyCycle!=null)weeklyCycle.close();
+        if(helpMenu!=null)helpMenu.close();
+        if(eventHubMenu!=null)eventHubMenu.close();
+        if(calendarHud!=null)calendarHud.close();
+        pl.lokos.core.chat.AutoAnnouncementCatalog.setLiveNotices(java.util.List::of);
+        if(marketOrdersMenu!=null)marketOrdersMenu.close();
+        if(marketOrders!=null)marketOrders.close();
+        if(buildingShopMenu!=null)buildingShopMenu.close();
+        buildingShop=null;buildingShopMenu=null;
+        if(marketService!=null)marketService.close();
+        if(abyssGuideGui!=null)abyssGuideGui.close();
+        if(npcService!=null)npcService.close();
+        if(packetGuard!=null)packetGuard.close();
+        if(ghasts!=null)ghasts.close();
+        if(npcShop!=null)npcShop.close();
+        if(notifications!=null)notifications.close();
+        if (chatManager != null) chatManager.close();
+        if (privateMessages != null) privateMessages.close();
+        if (topAreas != null) topAreas.close();
+        if (staffManager != null) staffManager.close();
+        if (combat != null) combat.shutdown();
+        if(walletAnnouncements!=null)walletAnnouncements.close();
+        if(survivalAdmission!=null)survivalAdmission.close();
+        if(networkWalletClient!=null)networkWalletClient.close();
+        if(machineProtection!=null)machineProtection.close();
+        if(fairPlay!=null)fairPlay.close();
+        if(packetFlyEngine!=null)packetFlyEngine.close();
+        try{
+            var api=com.github.retrooper.packetevents.PacketEvents.getAPI();
+            if(api!=null)api.terminate();
+        }catch(RuntimeException|LinkageError failure){
+            getLogger().warning("Nie można zamknąć PacketEvents: "+failure);
+        }
+        if (antiCheat != null) antiCheat.close();
+        if (deathLoot != null) deathLoot.close();
+        if (deathRemains != null) deathRemains.close();
+        if (abyssHolograms != null) abyssHolograms.close();
+        if (netherAdmission != null) netherAdmission.close();
+        if (abyss != null) abyss.close();
+        if (abyssReactors != null) abyssReactors.close();
+        if (rotation != null) rotation.close();
+        if (events != null) events.close();
+        if (seasonEvents != null) seasonEvents.close();
+        if (crateBattles != null) crateBattles.close();
+        if (crates != null) crates.close();
+        if (plots != null) plots.close();
+        if (battlePass != null) battlePass.close();
+        if (economy != null) economy.close();
+        if (border != null) border.close();
+        if (supportSpotlight != null) supportSpotlight.close();
+        if (bossBars != null) bossBars.shutdown();
+        if (services != null) services.close();
+        getLogger().info("[STOP 4/4] Flush danych oraz zamykanie puli SQL");
+        // SQL workers must finish BEFORE the Hikari pool is closed.
+        if (database != null) {
+            CompletableFuture<Void> pending = playerData != null
+                    ? playerData.shutdownAndFlush()
+                    : CompletableFuture.completedFuture(null);
+            CompletableFuture<Void> telemetry=worldTelemetry==null
+                    ?CompletableFuture.completedFuture(null):worldTelemetry.capture();
+            CompletableFuture<Void> explored=exploration==null?CompletableFuture.completedFuture(null):exploration.close();
+            CompletableFuture<?> saved=CompletableFuture.allOf(pending,telemetry,explored);
+            if(persistence!=null&&persistentModulesReady)saved=saved
+                .thenCompose(v->pl.lokos.core.persistence.PersistenceCoordinator.mirror(getDataFolder().toPath(),database))
+                .thenCompose(v->persistence.backup());
+            database.shutdown(saved);
+        }
+        getLogger().info("================ "+pl.lokos.core.config.GeneralConfig.active().serverName()+" | WYŁĄCZONY ================");
+        pl.lokos.core.diagnostics.ErrorReport.shutdown();
+    }
+
+    public InventoryRegistry inventories() {
+        return inventories;
+    }
+
+    public PlayerDataManager playerData() {
+        return playerData;
+    }
+
+    public RankManager ranks() {
+        return rankManager;
+    }
+
+    public RegionManager regions() {
+        return regionManager;
+    }
+
+    public CoreConfig config() {
+        return config;
+    }
+
+    public MonitoringService monitoring() { return monitoring; }
+    public ConfigRegistry configurations() {
+        return configurations;
+    }
+}
+
