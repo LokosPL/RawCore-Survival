@@ -192,6 +192,15 @@ pl.lokos.core.helpers.CrossWorldTeleport.prepare(target,destination);
         Player player=self(sender);
         if(service.staffChecks()!=null&&service.staffChecks().helpop(player,args))return;
         if(args.length==0){CommandTexts.help(sender,"helpop");return;}
+        // Administration answers a report from any mode: "/helpop odpisz <nick> <odpowiedź>".
+        var relay=service.networkHelpop();
+        if(relay!=null&&args[0].equalsIgnoreCase("odpisz")&&service.helpopStaff(player)){
+            if(args.length<3){Messages.usage(sender,"/helpop odpisz <nick> <odpowiedź>");return;}
+            String answer=String.join(" ",java.util.Arrays.copyOfRange(args,2,args.length));
+            if(relay.reply(player,args[1],answer))Messages.success(sender,"Odpowiedź wysłana do "+args[1]+".");
+            else Messages.error(sender,"Nie wysłano odpowiedzi. Sprawdź nick i treść.");
+            return;
+        }
         String text=String.join(" ",args).trim();
         if(text.isBlank()||text.length()>service.settings().helpopMaxLength())
             throw new IllegalArgumentException(commandText("helpop","Zgłoszenie musi mieć 1-{max} znaków.","max",String.valueOf(service.settings().helpopMaxLength())));

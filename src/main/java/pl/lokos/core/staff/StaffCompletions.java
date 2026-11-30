@@ -78,8 +78,13 @@ public final class StaffCompletions {
                 else if(args.length==2&&(root.equals("restart")||root.equals("stop")))
                     options.addAll(List.of("30s","1m","3m","5m","10m","30m","1h"));
             }
-            case HELPOP -> { /* dowolny tekst, nigdy lista nicków administracji: tylko szybki początek zgłoszenia */
-                if(args.length==1)options.addAll(pl.lokos.core.network.HelpOpRelay.starters(args));
+            case HELPOP -> { /* dowolny tekst, nigdy lista nicków administracji: szybki początek albo odpowiedź ekipy */
+                boolean staff=permitted.test("core.helpop.receive");
+                if(args.length==1){
+                    if(staff&&"odpisz".startsWith(root))options.add("odpisz");
+                    options.addAll(pl.lokos.core.network.HelpOpRelay.starters(args));
+                }else if(args.length==2&&staff&&root.equals("odpisz"))
+                    return pl.lokos.core.network.HelpOpRelay.replyTargets(args[1],players);
             }
         }
         String typed=args[args.length-1].toLowerCase(Locale.ROOT);
