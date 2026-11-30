@@ -330,9 +330,12 @@ public final class CorePlugin extends JavaPlugin {
         }
         long left=editionPlan.minutesLeft(now);
         if(left>0){
-            for(long mark:new long[]{10,5,1})if(left<=mark&&editionWarned>mark){
-                editionWarned=mark;
-                Bukkit.broadcast(pl.lokos.core.helpers.Colors.color("&#FFB366[RawCraft] &#E8EEF6Za "+mark+" min startuje nowa edycja: serwer zrobi kopię, wyczyści postęp i uruchomi się ponownie."));
+            // One warning per mark (10, 5, 1 min), with the real time left.
+            for(long mark:new long[]{1,5,10})if(left<=mark){
+                if(editionWarned>mark){
+                    editionWarned=mark;
+                    Bukkit.broadcast(pl.lokos.core.helpers.Colors.color("&#FFB366[RawCraft] &#E8EEF6Za "+left+" min startuje nowa edycja: serwer zrobi kopię, wyczyści postęp i uruchomi się ponownie."));
+                }
                 break;
             }
         }
@@ -539,6 +542,28 @@ public final class CorePlugin extends JavaPlugin {
             return Decision.UNAVAILABLE;
         }
         return Decision.UNAVAILABLE;
+    }
+
+    /** Phase, edition and plans, the same for the Lobby (/wl survival) and for /wl here. */
+    private SurvivalAdmission.Timeline survivalTimeline(){
+        var phase=editionService.snapshot();
+        var plannedEdition=editionPlan==null?null:editionPlan.state();
+        long resetAt=plannedEdition!=null&&plannedEdition.stage()==pl.lokos.core.edition.EditionPlan.Stage.PLANNED?plannedEdition.at():0;
+        return new SurvivalAdmission.Timeline(editionSchedule.snapshot().openingAt(),
+                maintenanceWindow==null?0:maintenanceWindow.until(),phase.phase().name(),phase.edition(),resetAt);
+    }
+
+    /** /wl budowa, beta, otworz, otwarcie, nowa-edycja, przerwa, tester: the very handlers the Lobby reaches. */
+    private pl.lokos.core.network.ModeControl.Backend localModeBackend(){
+        if(editionService==null||!editionService.ready()||editionSchedule==null)return null;
+        return pl.lokos.core.network.ModeControl.local(this::survivalTimeline,()->{
+                    var status=lobbyModeStatus;
+                    return status.state()==Decision.UNAVAILABLE&&admissionGate!=null&&admissionGate.admitting()
+                            ?new SurvivalAdmission.Status(Decision.ALLOWED,getServer().getOnlinePlayers().size()):status;
+                },
+                request->editionService.changePhase(pl.lokos.core.edition.EditionService.Phase.valueOf(request.phase()),request.actor()),
+                request->editionSchedule.set(request.at(),request.actor()),
+                this::lobbyControl);
     }
 
     /**
@@ -959,13 +984,7 @@ public final class CorePlugin extends JavaPlugin {
                     survivalAdmission.controls(new pl.lokos.core.moderation.NetworkUnbans(database),id->{
                         var moderation=lobbyModeration;
                         if(moderation!=null)moderation.paidUnbanCommitted(id);
-                    },()->{
-                        var phase=editionService.snapshot();
-                        var plannedEdition=editionPlan==null?null:editionPlan.state();
-                        long resetAt=plannedEdition!=null&&plannedEdition.stage()==pl.lokos.core.edition.EditionPlan.Stage.PLANNED?plannedEdition.at():0;
-                        return new SurvivalAdmission.Timeline(editionSchedule.snapshot().openingAt(),
-                                maintenanceWindow==null?0:maintenanceWindow.until(),phase.phase().name(),phase.edition(),resetAt);
-                    },request->editionSchedule.set(request.at(),request.actor()),
+                    },this::survivalTimeline,request->editionSchedule.set(request.at(),request.actor()),
                             request->editionService.changePhase(pl.lokos.core.edition.EditionService.Phase.valueOf(request.phase()),request.actor()));
                     survivalAdmission.control(this::lobbyControl);
                     getServer().getScheduler().runTaskTimer(this,this::refreshLobbyModeStatus,1L,40L);
@@ -2581,7 +2600,9 @@ public final class CorePlugin extends JavaPlugin {
                         new Permission("core.whitelist.admin",PermissionDefault.OP));
             WhitelistMenu whitelistMenu=new WhitelistMenu(whitelistService);
             WhitelistCommand whitelistCommand=new WhitelistCommand(
-                    this,whitelistService,whitelistMenu,()->rankManager);
+                    this,whitelistService,whitelistMenu,()->rankManager)
+                    .withModeControl(new pl.lokos.core.network.ModeControl(this,"Survival",this::localModeBackend,
+                            pl.lokos.core.network.ModeControl.SURVIVAL_RESET));
             commandModules.register(this,"whitelist",whitelistCommand);
             pendingWhitelistCommand=whitelistCommand;
             pendingWhitelistMenu=whitelistMenu;
