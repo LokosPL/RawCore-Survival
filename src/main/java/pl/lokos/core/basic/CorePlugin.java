@@ -1159,7 +1159,13 @@ public final class CorePlugin extends JavaPlugin {
         // /helpop reaches the administration of every mode (through Velocity) and says it came from Survival.
         if(sessionGate!=null){
             var helpopStaff=staffManager;
-            staffManager.setNetworkHelpop(pl.lokos.core.network.HelpOpRelay.install(this,"Survival",helpopStaff::helpopStaff));
+            var relay=pl.lokos.core.network.HelpOpRelay.install(this,"Survival",helpopStaff::helpopStaff);
+            // The team's Discord channel gets every report too (through the Lobby), for staff outside the game.
+            relay.onReport((player,text)->{
+                var wallet=networkWalletClient;
+                if(wallet!=null)wallet.publishHelpop(player,text);
+            });
+            staffManager.setNetworkHelpop(relay);
         }
         inventoryAudit=new InventoryAudit(this,rankManager);
         getServer().getPluginManager().registerEvents(inventoryAudit,this);
