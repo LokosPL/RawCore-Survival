@@ -183,7 +183,24 @@ public final class LostFoundRepository {
     private void lockCapacity(Connection sql)throws SQLException{
         try(var p=sql.prepareStatement(
                 "UPDATE core_lost_found_capacity SET revision=revision+1 WHERE singleton_key=1")){
+            if(p.executeUpdate()==1)return;
+        }
+        // The single lock row is gone (an edition reset empties this table): put it back and lock again.
+        restoreCapacityRow(sql);
+        try(var p=sql.prepareStatement(
+                "UPDATE core_lost_found_capacity SET revision=revision+1 WHERE singleton_key=1")){
             if(p.executeUpdate()!=1)throw new SQLException("Brak blokady pojemności depozytu.");
+        }
+    }
+    private static void restoreCapacityRow(Connection sql)throws SQLException{
+        try(var p=sql.prepareStatement("SELECT 1 FROM core_lost_found_capacity WHERE singleton_key=1");
+            var r=p.executeQuery()){
+            if(r.next())return;
+        }
+        try(var p=sql.prepareStatement("INSERT INTO core_lost_found_capacity(singleton_key,revision) VALUES(1,0)")){
+            p.executeUpdate();
+        }catch(SQLException raced){
+            // Another writer inserted it first; the following UPDATE finds the row.
         }
     }
     private static void checkBatchResults(int[] results,int expected)throws SQLException{
@@ -602,7 +619,9 @@ public final class LostFoundRepository {
         return List.copyOf(rows);
     });}
     public CompletableFuture<Void> place(Site site){return db.query(c->transaction(c,sql->{
-        try(var p=sql.prepareStatement("UPDATE core_lost_found_capacity SET revision=revision+1 WHERE singleton_key=1")){p.executeUpdate();}
+        try(var p=sql.prepareStatement("UPDATE core_lost_found_capacity SET revision=revision+1 WHERE singleton_key=1")){
+            if(p.executeUpdate()!=1)restoreCapacityRow(sql);
+        }
         try(var s=sql.createStatement();var r=s.executeQuery("SELECT COUNT(*) FROM core_lost_found_sites")){r.next();if(r.getInt(1)>=16)throw new SQLException("Limit 16 skrzyń depozytu.");}
         try(var p=sql.prepareStatement("INSERT INTO core_lost_found_sites(site_id,world_uuid,x,y,z) VALUES(?,?,?,?,?)")){
             p.setString(1,site.id().toString());p.setString(2,site.world().toString());p.setInt(3,site.x());p.setInt(4,site.y());p.setInt(5,site.z());p.executeUpdate();}return null;
