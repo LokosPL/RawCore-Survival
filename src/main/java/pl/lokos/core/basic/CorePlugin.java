@@ -953,6 +953,9 @@ public final class CorePlugin extends JavaPlugin {
                     survivalAdmission=new SurvivalAdmission.Server(SurvivalAdmission.configuredPort(),network.token(),
                             this::survivalAdmissionFor,()->lobbyModeStatus,id->rankManager.repository().findGrant(id)
                             .thenApply(grant->"premium".equals(pl.lokos.core.auth.DiscordRankDecision.activeRank(grant,System.currentTimeMillis()))));
+                    // Discord shows "Premium / Premium Plus / Premium Pro • Survival" from the active grant.
+                    survivalAdmission.tiers(id->rankManager.repository().findGrant(id)
+                            .thenApply(grant->pl.lokos.core.auth.DiscordRankDecision.activeRank(grant,System.currentTimeMillis())));
                     survivalAdmission.controls(new pl.lokos.core.moderation.NetworkUnbans(database),id->{
                         var moderation=lobbyModeration;
                         if(moderation!=null)moderation.paidUnbanCommitted(id);
