@@ -193,7 +193,81 @@ public final class CorePlugin extends JavaPlugin {
         com.google.gson.JsonObject feed;
         try{feed=pl.lokos.core.events.EventFeedSnapshot.read(events,rotation,seasonEvents,System.currentTimeMillis());}
         catch(RuntimeException unavailable){return;}
-        if(feed!=null)network.publishEventFeed(feed).exceptionally(error->false);
+        if(feed==null)return;
+        long now=System.currentTimeMillis();
+        feed=pl.lokos.core.events.EventFeedSnapshot.withExtras(feed,activityPlan(now),now);
+        network.publishEventFeed(feed).exceptionally(error->false);
+        postDailyPlan(feed,now);
+    }
+
+    /** Otchłań openings and the weekly rhythm (skup rotation, zone war, summary) next to the calendar events. */
+    private java.util.List<pl.lokos.core.events.EventFeedSnapshot.Extra> activityPlan(long now){
+        var out=new java.util.ArrayList<pl.lokos.core.events.EventFeedSnapshot.Extra>();
+        var nether=netherAdmission;
+        if(nether!=null){
+            try{
+                var clock=nether.view(java.time.Instant.ofEpochMilli(now)).clock();
+                if(clock.open()&&clock.closesAt()!=null){
+                    long end=clock.closesAt().toEpochMilli();
+                    out.add(new pl.lokos.core.events.EventFeedSnapshot.Extra("otchlan:"+end,"otchlan","Otchłań otwarta",
+                            "Portal do autorskiego Netheru działa: wyprawy, Smok Otchłani i nagrody. Wejście przez portal albo /otchlan.",now-60_000L,end,true));
+                }else if(clock.nextOpensAt()!=null){
+                    long start=clock.nextOpensAt().toEpochMilli();
+                    var later=nether.view(clock.nextOpensAt().plusSeconds(60)).clock();
+                    long end=later.open()&&later.closesAt()!=null?later.closesAt().toEpochMilli():start+3*3_600_000L;
+                    out.add(new pl.lokos.core.events.EventFeedSnapshot.Extra("otchlan:"+start,"otchlan","Otwarcie Otchłani",
+                            "Rusza autorski Nether: wyprawy, Smok Otchłani i rzadkie nagrody. Przygotuj ekwipunek!",start,end,false));
+                }
+            }catch(RuntimeException unavailable){/* schedule not loaded yet */}
+        }
+        for(var beat:pl.lokos.core.events.WeeklyCycle.Beat.values()){
+            long length=switch(beat){
+                case WAR->java.time.Duration.between(pl.lokos.core.events.WeeklyCycle.WAR_FROM,pl.lokos.core.events.WeeklyCycle.WAR_TO).toMillis();
+                default->3_600_000L;
+            };
+            long start=beat.at(now).toInstant().toEpochMilli();
+            if(start+length<=now)start=beat.at(now+7L*86_400_000L).toInstant().toEpochMilli();
+            String type=switch(beat){case ORDERS->"skup";case WAR->"strefa";case SUMMARY->"podsumowanie";};
+            String about=switch(beat){
+                case ORDERS->"Nowe zamówienia tygodnia: lepsze ceny skupu drewna, budulca i plonów. Sprawdź u skupującego.";
+                case WAR->"Wojna o Strefę: przez cały wieczór punkty strefy liczą się podwójnie (×2).";
+                case SUMMARY->"Podsumowanie tygodnia: topki, najlepszy napad i rekordy — wyniki na Discordzie.";
+            };
+            out.add(new pl.lokos.core.events.EventFeedSnapshot.Extra("tydzien:"+beat.name().toLowerCase(java.util.Locale.ROOT)+":"+start,
+                    type,beat.title,about,start,start+length,now>=start&&now<start+length));
+        }
+        return out;
+    }
+
+    /** Once a day from 10:00: today's plan on Discord (the same list as the website). */
+    private void postDailyPlan(com.google.gson.JsonObject feed,long now){
+        var zone=pl.lokos.core.events.WeeklyCycle.ZONE;
+        var local=java.time.Instant.ofEpochMilli(now).atZone(zone);
+        if(local.getHour()<10)return;
+        String day=local.toLocalDate().toString();
+        var marker=getDataFolder().toPath().resolve("storage").resolve("discord-plan-day.txt");
+        try{if(java.nio.file.Files.isRegularFile(marker)&&java.nio.file.Files.readString(marker).strip().equals(day))return;}
+        catch(java.io.IOException unreadable){return;}
+        var hours=java.time.format.DateTimeFormatter.ofPattern("HH:mm");
+        var lines=new StringBuilder();
+        for(var element:feed.getAsJsonArray("items")){
+            var item=element.getAsJsonObject();
+            long start=item.get("startsAt").getAsLong(),end=item.get("endsAt").getAsLong();
+            boolean active=item.get("active").getAsBoolean();
+            var startDay=java.time.Instant.ofEpochMilli(start).atZone(zone).toLocalDate();
+            if(!active&&!startDay.equals(local.toLocalDate()))continue;
+            lines.append(active?"🟢 ":"• ").append(active?"trwa do "+java.time.Instant.ofEpochMilli(end).atZone(zone).format(hours)
+                    :java.time.Instant.ofEpochMilli(start).atZone(zone).format(hours)+"–"+java.time.Instant.ofEpochMilli(end).atZone(zone).format(hours))
+                    .append(" **").append(item.get("title").getAsString()).append("**\n");
+            if(lines.length()>1800)break;
+        }
+        try{
+            java.nio.file.Files.createDirectories(marker.getParent());
+            java.nio.file.Files.writeString(marker,day);
+        }catch(java.io.IOException unwritable){return;}
+        if(lines.isEmpty())return;
+        String title="📅 Plan dnia na Survivalu — "+local.format(java.time.format.DateTimeFormatter.ofPattern("EEEE d MMMM",java.util.Locale.forLanguageTag("pl-PL")));
+        publishDiscordGameEvent(title,lines+"\nPełny plan: www.rawcraft.pl · w grze /wydarzenia",0xFFB366);
     }
 
     private void publishDiscordGameEvent(String title, String description, int color) {
