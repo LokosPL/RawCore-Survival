@@ -54,7 +54,8 @@ public final class PluginUpdater {
         try { settings = load(); } catch (IOException | RuntimeException error) {
             plugin.getLogger().log(Level.WARNING, "Aktualizacje pluginów: nie odczytano plugin-updates.json, używam domyślnych.", error);
         }
-        if (settings.blockUnsafeViaVersions) blockViaVersions();
+        // After start-up, when ViaVersion knows which client versions it supports.
+        if (settings.blockUnsafeViaVersions) Bukkit.getScheduler().runTaskLater(plugin, this::blockViaVersions, 200L);
         if (!settings.enabled) return;
         long period = Math.max(1, settings.intervalHours) * 3600L * 20L;
         Bukkit.getScheduler().runTaskTimerAsynchronously(plugin, this::checkAll, 20L * 60L, period);
@@ -79,15 +80,57 @@ public final class PluginUpdater {
             YamlConfiguration yaml = YamlConfiguration.loadConfiguration(config.toFile());
             List<String> blocked = new ArrayList<>(yaml.getStringList("block-versions"));
             boolean changed = false;
-            for (String range : VIA_BLOCKED) if (!blocked.contains(range)) { blocked.add(range); changed = true; }
+            // "<1.21.5" already blocks everything older: listing those versions again only makes ViaVersion warn
+            // "already covered by upper or lower bound" at every start.
+            String floor = blocked.stream().filter(v -> v.startsWith("<")).map(v -> v.substring(1).strip())
+                    .max(PluginUpdater::compareVersions).orElse(null);
+            // Versions ViaVersion does not let in anyway (outside ViaBackwards' range) need no block either.
+            java.util.Set<String> supported = viaSupported();
+            for (String range : VIA_BLOCKED) {
+                boolean covered = floor != null && compareVersions(upper(range), floor) < 0
+                        || supported != null && !supported.contains(range);
+                if (covered) { if (blocked.remove(range)) changed = true; }
+                else if (!blocked.contains(range)) { blocked.add(range); changed = true; }
+            }
             if (!changed) return;
             yaml.set("block-versions", blocked);
             yaml.save(config.toFile());
-            plugin.getLogger().warning("ViaVersion: zablokowano niebezpieczne wersje klienta " + VIA_BLOCKED
-                    + " (block-versions). Zadziała po restarcie serwera.");
+            plugin.getLogger().info("ViaVersion: poprawiono listę blokowanych wersji klienta (block-versions). Zadziała po restarcie serwera.");
         } catch (IOException | RuntimeException error) {
             plugin.getLogger().log(Level.WARNING, "ViaVersion: nie zapisano block-versions.", error);
         }
+    }
+
+    /** Names of the client versions ViaVersion accepts ("1.21-1.21.1", "1.21.4"…), or null when unknown. */
+    private static java.util.Set<String> viaSupported() {
+        try {
+            Object api = Class.forName("com.viaversion.viaversion.api.Via").getMethod("getAPI").invoke(null);
+            Object versions = api.getClass().getMethod("getSupportedProtocolVersions").invoke(api);
+            if (!(versions instanceof java.util.Collection<?> all) || all.isEmpty()) return null;
+            java.util.Set<String> names = new java.util.HashSet<>();
+            for (Object version : all) names.add(String.valueOf(version.getClass().getMethod("getName").invoke(version)));
+            return names;
+        } catch (ReflectiveOperationException | LinkageError | RuntimeException unavailable) {
+            return null;
+        }
+    }
+
+    private static String upper(String range) {
+        int dash = range.indexOf('-');
+        return dash < 0 ? range : range.substring(dash + 1);
+    }
+
+    static int compareVersions(String a, String b) {
+        String[] x = a.split("\\."), y = b.split("\\.");
+        for (int i = 0; i < Math.max(x.length, y.length); i++) {
+            int p = i < x.length ? number(x[i]) : 0, q = i < y.length ? number(y[i]) : 0;
+            if (p != q) return Integer.compare(p, q);
+        }
+        return 0;
+    }
+
+    private static int number(String part) {
+        try { return Integer.parseInt(part.replaceAll("[^0-9]", "")); } catch (NumberFormatException e) { return 0; }
     }
 
     private void checkAll() {

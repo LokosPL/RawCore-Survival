@@ -132,6 +132,7 @@ public final class CorePlugin extends JavaPlugin {
     private final pl.lokos.core.persistence.PermanentBackupCadence permanentBackupCadence = new pl.lokos.core.persistence.PermanentBackupCadence();
     public pl.lokos.core.persistence.PersistenceCoordinator persistence(){return persistence;}
     private pl.lokos.core.network.wallet.NetworkWalletClient networkWalletClient;
+    private pl.lokos.core.network.wallet.NetworkWalletMirror networkWalletMirror;
     private SurvivalAdmission.Server survivalAdmission;
     private pl.lokos.core.network.wallet.ModeSessions networkModeSessions;
     private pl.lokos.core.network.wallet.WalletTopupAnnouncements walletAnnouncements;
@@ -1087,6 +1088,7 @@ public final class CorePlugin extends JavaPlugin {
                 editionService.setLinked(sessionGate::authenticated);
                 eventResourcePack.setAuthenticated(sessionGate::authenticated);
                 sessionGate.onAdmitted(player -> {
+                    if(networkWalletMirror!=null)networkWalletMirror.joined(player);
                     if(whitelistService!=null&&!whitelistService.allowed(player.getName(),player.getUniqueId())){
                         player.kick(whitelistService.refusalScreen());
                         return;
@@ -1145,6 +1147,12 @@ public final class CorePlugin extends JavaPlugin {
         try{
             economy=services.register(EconomyManager.class,
                     new EconomyManager(this,getDataFolder().toPath(),database));
+            // One wallet (zł) for the network: the Lobby keeps it, Survival mirrors it and sends its changes back.
+            if(networkWalletClient!=null&&sessionGate!=null){
+                networkWalletMirror=new pl.lokos.core.network.wallet.NetworkWalletMirror(this,economy,database,
+                        ()->networkWalletClient,sessionGate::authenticated);
+                networkWalletMirror.start();
+            }
 
             // No EconomyListener on PlayerJoinEvent: unregistered clients
             // must NOT acquire a persisted balance before Discord approval.
