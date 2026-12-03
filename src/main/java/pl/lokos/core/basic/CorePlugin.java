@@ -186,6 +186,16 @@ public final class CorePlugin extends JavaPlugin {
         network.publishStaffLabels(labels);
     }
 
+    /** Every 30 s: the event plan to the Lobby, which shows it on the website (bottom of the home page). */
+    private void publishEventFeed() {
+        var network=networkWalletClient;
+        if(network==null||!network.mode().equals("survival")||!persistentModulesReady||events==null||rotation==null)return;
+        com.google.gson.JsonObject feed;
+        try{feed=pl.lokos.core.events.EventFeedSnapshot.read(events,rotation,seasonEvents,System.currentTimeMillis());}
+        catch(RuntimeException unavailable){return;}
+        if(feed!=null)network.publishEventFeed(feed).exceptionally(error->false);
+    }
+
     private void publishDiscordGameEvent(String title, String description, int color) {
         var network = networkWalletClient;
         if (network == null) return;
@@ -214,6 +224,7 @@ public final class CorePlugin extends JavaPlugin {
     private pl.lokos.core.quests.QuestTrophyService questTrophies;
     private PlayerRepository repository;
     private RankManager rankManager;
+    private pl.lokos.core.premium.RankExpiryBar rankExpiryBar;
     private RankVisualManager rankVisuals;
     private pl.lokos.core.anticheat.DupeGuard dupeGuard;
     private RegionManager regionManager;
@@ -974,6 +985,7 @@ public final class CorePlugin extends JavaPlugin {
                 if(!network.enabled()||!network.lobbyAuthentication()||!"survival".equals(network.mode()))
                     throw new IOException("Survival wymaga NetworkWallet.json z autoryzacją przez Lobby i trybem survival.");
                 networkWalletClient=new pl.lokos.core.network.wallet.NetworkWalletClient(network.port(),network.mode(),network.token());
+                getServer().getScheduler().runTaskTimer(this,this::publishEventFeed,200L,600L);
                 networkModeSessions=new pl.lokos.core.network.wallet.ModeSessions(this,networkWalletClient,new PlayerRepository(database));
                 sessionGate=services.register(ModeSessionGate.class,new ModeSessionGate(this,networkModeSessions));
                 networkModeSessions.setExpiryHandler(sessionGate::returnToLobby);
@@ -2562,6 +2574,14 @@ public final class CorePlugin extends JavaPlugin {
                     sidebarConfig.refreshTicks(),sidebarConfig.refreshTicks());
             getServer().getScheduler().runTaskTimer(this,
                     monitoring.measured("rangi.wygasanie", rankManager::expire), 20L, 20L);
+            // Ranks granted by the website, Lobby, vouchers or Discord work at once, without a relog.
+            getServer().getScheduler().runTaskTimer(this,
+                    monitoring.measured("rangi.synchronizacja", rankManager::syncOnline), 200L, 200L);
+            // Last 24 h of a timed rank: boss bar with the countdown on this mode.
+            rankExpiryBar=new pl.lokos.core.premium.RankExpiryBar(rankManager,"Survival");
+            getServer().getPluginManager().registerEvents(rankExpiryBar,this);
+            getServer().getScheduler().runTaskTimer(this,
+                    monitoring.measured("rangi.wygasa-pasek", rankExpiryBar::tick), 40L, 20L);
         }
 
         if(database!=null){
@@ -2688,6 +2708,8 @@ public final class CorePlugin extends JavaPlugin {
             getServer().getPluginManager().disablePlugin(this);
             return;
         }
+        // Planned restart from RAWCRAFT Control: countdown boss bar, purchases paused, no combat-logout deaths.
+        new pl.lokos.core.restart.NetworkRestart(this).start();
         try{com.github.retrooper.packetevents.PacketEvents.getAPI().init();}
         catch(RuntimeException|LinkageError failure){
             getLogger().log(java.util.logging.Level.SEVERE,
@@ -2762,6 +2784,7 @@ public final class CorePlugin extends JavaPlugin {
 
     @Override
     public void onDisable() {
+        if(rankExpiryBar!=null)rankExpiryBar.stop();
         if(dupeGuard!=null)dupeGuard.stop();
         if(raids!=null)raids.close();
         if(ghastRaces!=null)ghastRaces.close();

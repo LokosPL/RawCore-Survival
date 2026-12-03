@@ -100,6 +100,7 @@ public final class RewardsInboxMenu implements Listener {
         View shell=new View(id,page);shell.inventory=Bukkit.createInventory(shell,54,Colors.guiTitle("MAGAZYN NAGRÓD"));
         shell.inventory.setItem(22,icon(Material.CLOCK,"&#FFE47AWczytywanie przesyłek…"));
         player.openInventory(shell.inventory);GuiSoundService.play(player,GuiSoundService.Cue.INBOX_OPEN);
+        if(vouchers!=null)vouchers.claimPending(player,true);
         pass.notifyDeliveryProblems(player);
         render(player,page);
         CompletableFuture<Void> work=preparing.get(id);
