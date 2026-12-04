@@ -237,6 +237,31 @@ public final class CorePlugin extends JavaPlugin {
             out.add(new pl.lokos.core.events.EventFeedSnapshot.Extra("tydzien:"+beat.name().toLowerCase(java.util.Locale.ROOT)+":"+start,
                     type,beat.title,about,start,start+length,now>=start&&now<start+length));
         }
+        long horizon=now+7L*86_400_000L;
+        // Nights of contracts: one patron pays more for a few hours (the multiplier is fixed when a contract is taken).
+        var questService=quests;
+        if(questService!=null)for(var night:questService.nights()){
+            if(night.ends()<=now||night.starts()>horizon||night.patron()==null)continue;
+            String bonus=String.format(java.util.Locale.ROOT,"%.2f",night.multiplier()/100.0).replaceAll("0+$","").replaceAll("\\.$","").replace('.',',');
+            out.add(new pl.lokos.core.events.EventFeedSnapshot.Extra("noc:"+night.id(),"noc","Noc zleceń: "+night.patron().title()+" ×"+bonus,
+                    "Zlecenia u NPC "+night.patron().title()+" płacą ×"+bonus+". Przyjęte w tym czasie zachowują mnożnik do rozliczenia.",
+                    night.starts(),night.ends(),now>=night.starts()&&now<night.ends()));
+        }
+        // Buy-back rotations (every 2-3 days new demand) and their one-hour boosts.
+        var period=pl.lokos.core.market.DemandRotation.period(now);
+        for(int i=0;i<5&&period.start()<horizon;i++){
+            if(period.start()>now)out.add(new pl.lokos.core.events.EventFeedSnapshot.Extra("rotacja:"+period.key(),"rotacja","Nowa rotacja skupu",
+                    "Skupujący zmienia listę surowców i ceny. Sprawdź, co teraz opłaca się sprzedać.",period.start(),period.start()+3_600_000L,false));
+            try{
+                var boost=pl.lokos.core.market.DemandRotation.boostFor(period);
+                if(boost!=null&&boost.end()>now&&boost.start()<horizon)
+                    out.add(new pl.lokos.core.events.EventFeedSnapshot.Extra("boost:"+period.key(),"boost",
+                            "Boost skupu: "+pl.lokos.core.market.MarketMaterialNames.name(boost.material())+" +"+boost.percent()+"%",
+                            "Przez godzinę skupujący płaci więcej za ten surowiec (wspólna pula dla wszystkich graczy).",
+                            boost.start(),boost.end(),boost.active(now)));
+            }catch(RuntimeException unavailable){/* no boost in this rotation */}
+            period=pl.lokos.core.market.DemandRotation.period(period.end()+1);
+        }
         return out;
     }
 
@@ -2792,6 +2817,7 @@ public final class CorePlugin extends JavaPlugin {
         }
         // Planned restart from RAWCRAFT Control: countdown boss bar, purchases paused, no combat-logout deaths.
         new pl.lokos.core.restart.NetworkRestart(this).start();
+        new pl.lokos.core.restart.PanelNotices(this).start();
         try{com.github.retrooper.packetevents.PacketEvents.getAPI().init();}
         catch(RuntimeException|LinkageError failure){
             getLogger().log(java.util.logging.Level.SEVERE,

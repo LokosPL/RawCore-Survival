@@ -65,6 +65,8 @@ public final class QuestService implements Listener,AutoCloseable {
     public void setBattlePass(pl.lokos.core.pass.BattlePassService value){battlePass=value;}
     private final DurableFiles receipts;private boolean closed;private long ticks;private String lastNight="";private volatile String refreshedNightsDay="";private boolean nightRefreshInFlight;private long nightRefreshRetryAt;
     private volatile List<QuestRules.Night> nightWindows=List.of();
+    /** Night windows (patron, multiplier) known now: for the event plan on the website. */
+    public List<QuestRules.Night> nights(){return nightWindows;}
     private final QuestActivityBuffer activityBuffer=new QuestActivityBuffer();private boolean flushScheduled;
     private final Map<UUID,Long> overloadNotice=new HashMap<>();
     private record Dialog(UUID player,QuestCatalog.Patron patron,List<String> lines,List<QuestFeedback.Cue> cues,long starts,Runnable done,UUID nonce){}
