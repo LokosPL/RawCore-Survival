@@ -2334,7 +2334,7 @@ public final class CorePlugin extends JavaPlugin {
             coinflipService=services.register(pl.lokos.core.market.CoinflipService.class,
                     new pl.lokos.core.market.CoinflipService(this,economy,sessionGate));
             coinflipService.setWinNotice((player,amount)->{
-                if(notifications!=null)notifications.broadcast(pl.lokos.core.notifications.NotificationPreferences.Category.COINFLIP,pl.lokos.core.helpers.Colors.color("&#FFE47A✦ &#89E5B0"+(cosmetics!=null&&cosmetics.incognito(player.getUniqueId())?cosmetics.look(player.getUniqueId()).alias():player.getName())+" &7wygrał w Coinflipie &e"+EconomyManager.format(amount)+" $ &7zysku!"));
+                if(notifications!=null)notifications.broadcast(pl.lokos.core.notifications.NotificationPreferences.Category.COINFLIP,pl.lokos.core.helpers.Colors.color("&#FFE47A&#89E5B0"+(cosmetics!=null&&cosmetics.incognito(player.getUniqueId())?cosmetics.look(player.getUniqueId()).alias():player.getName())+" &7wygrał w Coinflipie &e"+EconomyManager.format(amount)+" $ &7zysku!"));
             });
             getServer().getPluginManager().registerEvents(coinflipService,this);
             if(rankVisuals!=null)

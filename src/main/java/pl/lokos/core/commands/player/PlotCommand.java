@@ -186,7 +186,7 @@ public final class PlotCommand implements BasicCommand {
                 "&#FFE47A/dzialka usun potwierdz &#687A8C— &#FF727FNieodwracalne"))
             Messages.line(sender,"&#687A8C» "+line);
         Messages.line(sender,"&#A8B7C9Punkty zdobywasz przez realną rozbudowę działki.");
-        Messages.line(sender,"&#89E5B0✦ Pozostałe ustawienia znajdziesz w GUI.");
+        Messages.line(sender,"&#89E5B0Pozostałe ustawienia znajdziesz w GUI.");
     }
     /** Whitelisted second arguments independent of online players or plot membership. */
     static List<String> secondArgumentOptions(String action){

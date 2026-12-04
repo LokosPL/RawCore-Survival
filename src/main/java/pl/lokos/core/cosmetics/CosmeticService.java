@@ -555,8 +555,8 @@ public final class CosmeticService implements Listener {
                 repo.setEquipped(id,e.getKey().name(),null);
                 it.remove();changed=true;
                 p.sendMessage(Colors.color(c!=null&&c.source()==CosmeticCatalog.Source.RANK
-                        ?"&#C77DFF✦ &#D6DEE7Zdjęto &f"+c.title()+"&#D6DEE7: ranga Premium Pro się skończyła."
-                        :"&#C77DFF✦ &#D6DEE7Kosmetyk &f"+(c==null?e.getValue():c.title())
+                        ?"&#C77DFF&#D6DEE7Zdjęto &f"+c.title()+"&#D6DEE7: ranga Premium Pro się skończyła."
+                        :"&#C77DFF&#D6DEE7Kosmetyk &f"+(c==null?e.getValue():c.title())
                         +" &#D6DEE7wygasł. Wylosujesz go ponownie w skrzyni kosmetycznej."));
             }
             if(changed){refresh(p);restoreArmor(p);onChange.run();}
@@ -578,7 +578,7 @@ public final class CosmeticService implements Listener {
                 Bukkit.getScheduler().runTask(plugin,()->{
                     Player p=Bukkit.getPlayer(id);
                     if(p==null||!p.isOnline())return;
-                    p.sendMessage(Colors.color("&#C77DFF✦ &#D6DEE7Nowy kosmetyk: &"+c.color()+c.title()
+                    p.sendMessage(Colors.color("&#C77DFF&#D6DEE7Nowy kosmetyk: &"+c.color()+c.title()
                             +(reason==null||reason.isBlank()?"":" &#BBC8D7("+reason+")")+" &#D6DEE7— załóż w /profil."));
                     p.playSound(p.getLocation(),org.bukkit.Sound.ENTITY_PLAYER_LEVELUP,0.8f,1.5f);
                 });

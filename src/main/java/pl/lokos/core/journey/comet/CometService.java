@@ -93,7 +93,7 @@ public final class CometService implements Listener,AutoCloseable {
             polling=false;if(failure!=null){plugin.getLogger().warning("Nie zarezerwowano finału: "+failure.getClass().getSimpleName());return;}if(value==null)return;
             encounter=value;center=target;if(!arena.valid(center,value.settings())){pause("Arena zmieniła się podczas zatwierdzania");return;}
             try{spawn();}catch(RuntimeException e){plugin.getLogger().warning("Nie utworzono Strażnika: "+e);pause("Błąd tworzenia prezentacji");return;}
-            announce("&#B58AFF✦ Przebudzenie Komety! Strażnik czeka: &#FFE47A"+center.getWorld().getName()+" X: "+center.getBlockX()+" Z: "+center.getBlockZ()+"&#BBC8D7. /eventy → Przebudzenie Komety");
+            announce("&#B58AFFPrzebudzenie Komety! Strażnik czeka: &#FFE47A"+center.getWorld().getName()+" X: "+center.getBlockX()+" Z: "+center.getBlockZ()+"&#BBC8D7. /eventy → Przebudzenie Komety");
         }));
     }));}
     private void spawn(){
@@ -113,7 +113,7 @@ public final class CometService implements Listener,AutoCloseable {
             for(int i=0;i<batch.size();i++)pending.removeFirst();lastAck=System.currentTimeMillis();encounter=frame.encounter();
             for(var hit:frame.applied()){active.put(hit.player(),lastAck);damageLedger.hit(encounter.attempt(),hit.player(),hit.damage()/100d,Math.max(1,original.health()/100d),lastAck);}
             if(!encounter.state().equals("ACTIVE")){
-                if(encounter.state().equals("DEFEATED")){damageLedger.finish(encounter.attempt(),null,lastAck);ring(center,7,Particle.FIREWORK);announce("&#B58AFF✦ Strażnik Komety pokonany! Zweryfikowani uczestnicy mają odznakę i pamiątkę: /eventy → Przebudzenie Komety. Odbiór przedmiotu przez /odbierz.");}
+                if(encounter.state().equals("DEFEATED")){damageLedger.finish(encounter.attempt(),null,lastAck);ring(center,7,Particle.FIREWORK);announce("&#B58AFFStrażnik Komety pokonany! Zweryfikowani uczestnicy mają odznakę i pamiątkę: /eventy → Przebudzenie Komety. Odbiór przedmiotu przez /odbierz.");}
                 else announce("&#BBC8D7Przebudzenie Komety dobiegło końca. Kampanie świata kontynuują normalny cykl.");cleanup();encounter=null;nextPoll=lastAck+10000;return;
             }
             if(encounter.phase()!=original.phase()){if(encounter.phase()!=2)clearCores();warningAt=null;nextAttack=lastAck+4000;for(Player p:nearby())Messages.info(p,"Faza "+encounter.phase()+": "+CometRules.phaseName(encounter.phase())+". "+(encounter.phase()==2?"PPM na rdzeń i pozostań nieruchomo przez "+encounter.settings().coreChannelSeconds()+" s, aby go ustabilizować.":encounter.phase()==3?"Strażnik przyspiesza — unikaj zapowiedzianych fal!":""));}

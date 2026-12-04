@@ -43,7 +43,7 @@ public final class FishingCollectionMenu implements Listener {
                 "&#FAFAF7Odkryte wszech czasów: "+owned.size()+"/"+FishingDepths.speciesCount(),
                 "&#BBC8D7Bieżąca / ostatnia edycja: "+during.size()+"/"+FishingDepths.speciesCount(),
                 owned.size()==FishingDepths.speciesCount()?
-                    "&#89E5B0✦ MISTRZ ATLASU — ukończona kolekcja!":
+                    "&#89E5B0MISTRZ ATLASU — ukończona kolekcja!":
                     "&#FFE47AOdkryj wszystkie sześć gatunków.",
                 running?"&#58B8FFTrwa wyścig połowów.":
                     "&#BBC8D7Atlas możesz oglądać również poza eventem."));

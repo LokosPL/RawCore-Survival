@@ -206,7 +206,7 @@ public final class PiggybankService implements Listener,AutoCloseable {
     private ItemStack placementItem(Player admin){
         ItemStack item=new ItemStack(Material.BARREL);
         var meta=item.getItemMeta();
-        meta.displayName(pl.lokos.core.helpers.ItemStyle.itemName("&#FFE47A&l✦ SKARBONKA SERWERA"));
+        meta.displayName(pl.lokos.core.helpers.ItemStyle.itemName("&#FFE47A&lSKARBONKA SERWERA"));
         meta.lore(GuiTheme.lore(
                 "&#A8B7C9Postaw na głównym spawnie.",
                 "&#89E5B0Zbiera 1% obrotu rynku.",
@@ -597,7 +597,7 @@ public final class PiggybankService implements Listener,AutoCloseable {
                 EconomyManager.format(cached.marketAvailableCents())+" $";
         String coinflip=cached==null?"brak":
                 EconomyManager.format(cached.coinflipAvailableCents())+" $";
-        hologram.text(Colors.color("&#FFE47A&l✦ SKARBONKA SERWERA ✦"+
+        hologram.text(Colors.color("&#FFE47A&lSKARBONKA SERWERA"+
                 "\n&#A8B7C9Zebrano od początku: "+all+
                 "\n&#A8B7C9Pula do losowania: "+pending+
                 "\n&#A8B7C9Rynek: &#FFE47A"+market+
