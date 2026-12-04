@@ -88,7 +88,7 @@ class BorderMapNavigationFlowTest {
                     BossBar waiting=lastBar(hub,playerId);assertTrue(plain(waiting).contains("/rtp"));
                     currentWorld.set(survival);atlas.changedWorld(new PlayerChangedWorldEvent(player,spawn));
                     BossBar running=lastBar(hub,playerId);assertTrue(plain(running).contains("512 bloków"));
-                    assertTrue(plain(running).contains("2, 0"));assertFalse(plain(running).contains("/rtp"));
+                    assertTrue(plain(running).contains(WorldMapBounds.label(2,0)));assertFalse(plain(running).contains("/rtp"));
                     x[0]=340.5;timers.getFirst().run();timers.getFirst().run();
                     assertTrue(plain(running).contains("172 bloków"));
                     x[0]=520.5;timers.getFirst().run();timers.getFirst().run();

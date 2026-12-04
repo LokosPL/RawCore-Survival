@@ -46,19 +46,19 @@ class WorldAtlasNavigationTest {
                 atlas.setBossBars(hub);atlas.setDestination(player,4,0);
                 assertEquals(new WorldAtlasService.Target(worldId,4,0),atlas.target(player));
                 var bars=ArgumentCaptor.forClass(BossBar.class);verify(hub).waypoint(eq(playerId),bars.capture());
-                BossBar bar=bars.getValue();assertTrue(plain(bar).contains("/rtp"));assertTrue(plain(bar).contains("4, 0"));
+                BossBar bar=bars.getValue();assertTrue(plain(bar).contains("/rtp"));assertTrue(plain(bar).contains(WorldMapBounds.label(4,0)));
                 currentWorld.set(survival);atlas.changedWorld(new PlayerChangedWorldEvent(player,spawn));
                 assertEquals(new WorldAtlasService.Target(worldId,4,0),atlas.target(player));
                 timer.get().run();assertTrue(plain(bar).contains("/rtp"));
                 var currentBars=ArgumentCaptor.forClass(BossBar.class);verify(hub,atLeast(2)).waypoint(eq(playerId),currentBars.capture());
                 BossBar running=currentBars.getAllValues().stream().filter(Objects::nonNull).reduce((a,b)->b).orElseThrow();
-                assertTrue(plain(running).contains("bloków"));assertTrue(plain(running).contains("4, 0"));assertFalse(plain(running).contains("/rtp"));
+                assertTrue(plain(running).contains("bloków"));assertTrue(plain(running).contains(WorldMapBounds.label(4,0)));assertFalse(plain(running).contains("/rtp"));
                 assertNull(atlas.exploreHud(player),"No exploration row while still travelling");
                 // Entering the sector removes all guidance at once and starts the 30% exploration.
                 position.set(new double[]{4*Sectors.SIZE+5,64});timer.get().run();
                 assertNull(atlas.target(player),"The reached target is no longer shown as a destination");
                 verify(hub,atLeastOnce()).waypoint(playerId,null);
-                String hud=atlas.exploreHud(player);assertNotNull(hud);assertTrue(hud.contains("30%"));assertTrue(hud.contains("4, 0"));
+                String hud=atlas.exploreHud(player);assertNotNull(hud);assertTrue(hud.contains("30%"));assertTrue(hud.contains(WorldMapBounds.label(4,0)));
                 verify(player,atLeastOnce()).showTitle(any(net.kyori.adventure.title.Title.class));
                 // Walking out does not bring the waypoint back; only the actionbar asks to return.
                 clearInvocations(hub);position.set(new double[]{4*Sectors.SIZE-20,64});timer.get().run();

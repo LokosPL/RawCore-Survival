@@ -152,6 +152,8 @@ class NpcMapBoardFlowTest {
             var caption=mock(TextDisplay.class);when(caption.isValid()).thenReturn(true);when(caption.text()).thenReturn(Component.empty());
             when(spawn.spawn(any(Location.class),eq(TextDisplay.class),any(Consumer.class))).thenReturn(caption);
             when(atlas.world()).thenReturn(survival);when(atlas.allowed(player)).thenReturn(true);when(atlas.subtitle(player)).thenReturn("Atlas");
+            // The board waits (max. 3 s) for the painted atlas; here the private map is ready at once.
+            when(atlas.pixels(player)).thenReturn(new byte[128*128*9]);
             var npc=new NpcDefinition(UUID.randomUUID(),NpcKind.MAPA,spawnId,.5,64,.5,0,0,"LokosPL");
             when(npcs.ready()).thenReturn(true);when(npcs.list()).thenReturn(List.of(npc));when(npcs.get(npc.id())).thenReturn(npc);when(npcs.isSpawned(npc.id())).thenReturn(true);
             var api=mock(PacketEventsAPI.class);var server=mock(ServerManager.class);when(server.getVersion()).thenReturn(ServerVersion.V_26_3);
