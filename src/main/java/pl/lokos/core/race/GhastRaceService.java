@@ -157,7 +157,7 @@ public final class GhastRaceService implements Listener {
                 });
         player.playSound(player.getLocation(), Sound.UI_TOAST_CHALLENGE_COMPLETE, SoundCategory.PLAYERS, 0.9f, 1.1f);
         player.showTitle(net.kyori.adventure.title.Title.title(Colors.color("&#89E5B0🏁 META!"),
-                Colors.color("&7Czas: &f" + RaceRules.format(time) + (record ? " &#FFE47A★ rekord życiowy" : ""))));
+                Colors.color("&7Czas: &f" + RaceRules.format(time) + (record ? " &#FFE47A⚑ rekord życiowy" : ""))));
         Messages.success(player, "Tor „" + run.track + "”: " + RaceRules.format(time)
                 + (old == null ? "" : " (Twój najlepszy: " + RaceRules.format(Math.min(old.millis(), time)) + ")") + ".");
     }

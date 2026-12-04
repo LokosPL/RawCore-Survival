@@ -477,7 +477,7 @@ public final class PiggybankService implements Listener,AutoCloseable {
                     if(recent>=5)break;
                     inv.setItem(38+recent,GuiTheme.playerHead(
                             publicIdentity.test(last.id())?last.id():null,
-                            "&#89E5B0★ "+publicName(last.id(),last.name(),
+                            "&#89E5B0"+publicName(last.id(),last.name(),
                                     "Anonimowy zwycięzca"),
                             "&#A8B7C9Data: &#FFE47A"+last.day(),
                             "&#A8B7C9Wygrana: &#FFE47A"+

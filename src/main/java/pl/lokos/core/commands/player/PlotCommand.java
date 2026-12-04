@@ -173,7 +173,7 @@ public final class PlotCommand implements BasicCommand {
                 "&#FFE47A/dzialka top &#687A8C— &#A8B7C9Ranking działek",
                 "&#FFE47A/dzialka wolne &#687A8C— &#A8B7C9Znajdź wolny obszar"))
             Messages.line(sender,"&#687A8C» "+line);
-        Messages.title(sender,"&#FFBE70★ RANKING, MAGAZYN I ROZWÓJ");
+        Messages.title(sender,"&#FFBE70RANKING, MAGAZYN I ROZWÓJ");
         for(String line:List.of(
                 "&#FFE47A/topki &#687A8C— &#A8B7C9Wszystkie aktualne rankingi",
                 "&#FFE47A/dzialka exp wplac <1-100> / wyplac <1-64> &#687A8C— &#A8B7C9Podpisane fiolki EXP w magazynie",

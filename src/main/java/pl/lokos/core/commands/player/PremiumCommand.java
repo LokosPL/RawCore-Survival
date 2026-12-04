@@ -30,7 +30,7 @@ public final class PremiumCommand implements BasicCommand {
         if(menu!=null&&args.length==0){menu.open(player);return;}
         if(args.length==1&&args[0].equalsIgnoreCase("odbierz")){inbox.claimPremiumFor(player);return;}
         if(args.length==1&&args[0].equalsIgnoreCase("info")){
-            Messages.title(player,msg("&#FFBE70★ RANGI PREMIUM • KORZYŚCI"));
+            Messages.title(player,msg("&#FFBE70RANGI PREMIUM • KORZYŚCI"));
             for(var tier:pl.lokos.core.premium.PremiumTier.paidTiers()){
                 Messages.line(player,tier.color()+"» "+tier.title()+" &#A8B7C9• "
                         +pl.lokos.core.economy.EconomyManager.formatWallet(tier.weekCents())+"/tydzień, "
