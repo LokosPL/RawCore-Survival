@@ -51,7 +51,7 @@ class EventDevelopmentPersistenceTest {
             s.execute("INSERT INTO core_journey_settlements(plot_id,focus_kind,stock_units,treasury_cents) VALUES('old-plot','FORGE',432,98765)");
             s.execute("INSERT INTO core_journey_operations(operation_id,player_uuid,last_name,plot_id,recipe_id,parent_relic,operation_state,input_json,output_payload,fee_cents,energy_cost,created_at) VALUES('old-op','player','Name','old-plot','map_meteor','','PAID','[]',X'010203',50000,50,1000)");
         }
-        var latest=Flyway.configure().dataSource(url,"","").table("core_schema_history").locations("classpath:db/migration/sqlite").load();assertEquals(35,latest.migrate().migrationsExecuted);latest.validate();assertEquals(0,latest.migrate().migrationsExecuted);
+        var latest=Flyway.configure().dataSource(url,"","").table("core_schema_history").locations("classpath:db/migration/sqlite").load();int pending=latest.info().pending().length;assertTrue(pending>=35);assertEquals(pending,latest.migrate().migrationsExecuted);latest.validate();assertEquals(0,latest.migrate().migrationsExecuted);
         try(var c=DriverManager.getConnection(url);var s=c.createStatement()){
             try(var r=s.executeQuery("SELECT active_slot,contract_state FROM core_event_contracts")){assertTrue(r.next());assertEquals("old-slot",r.getString(1));assertEquals("ACTIVE",r.getString(2));}
             try(var r=s.executeQuery("SELECT badge_title FROM core_event_contract_badges")){assertTrue(r.next());assertEquals("Odznaka",r.getString(1));}

@@ -40,7 +40,7 @@ class EventContractProducerTest {
     }
     private QuestData.Job materialJob(boolean member,EventContractRepository.Session session){
         String plotId=UUID.randomUUID().toString();UUID owner=UUID.randomUUID();
-        var plot=new PlotsState.Plot(plotId,owner.toString(),"Owner",UUID.randomUUID().toString(),0,64,0,1,0,0,0,0,0,Map.of(),Map.of(),member?Map.of(f.player.toString(),PlotsState.Member.defaults()):Map.of(),null);
+        var plot=new PlotsState.Plot(plotId,owner.toString(),"Owner",UUID.randomUUID().toString(),0,64,0,1,1,0,0,0,0,Map.of(),Map.of(),member?Map.of(f.player.toString(),PlotsState.Member.defaults()):Map.of(),null);
         var plots=new PlotsState(Map.of(plotId,plot));var json=new Gson();
         var job=new QuestData.Job();job.id=UUID.randomUUID().toString();job.patron="drwal";job.number=1;job.nightMultiplier=100;job.acceptedAt=f.clock.millis()-10000;job.deadline=f.clock.millis()+60000;job.inventoryDelivery=true;
         job.goals=List.of(new QuestCatalog.Goal("timber_OAK_LOG","Kłody dębowe","OAK_LOG",32));

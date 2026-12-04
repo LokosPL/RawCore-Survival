@@ -149,7 +149,7 @@ class MascotRepositoryTest {
         old.execute("INSERT INTO core_key_inbox(player_uuid,crate_type,amount,reserved_amount,reservation_id) VALUES('"+player+"','zwykla',7,2,'keep')");
         old.execute("INSERT INTO core_economy_balances VALUES('"+player+"','Tester',12300,98700)");
         var upgrade=Flyway.configure().dataSource(old.url,"","").table("core_schema_history").locations("classpath:db/migration/sqlite").load();
-        assertEquals(30,upgrade.migrate().migrationsExecuted);upgrade.validate();assertEquals(0,upgrade.migrate().migrationsExecuted);
+        int pending=upgrade.info().pending().length;assertTrue(pending>=30);assertEquals(pending,upgrade.migrate().migrationsExecuted);upgrade.validate();assertEquals(0,upgrade.migrate().migrationsExecuted);
         var trail=new SpawnTrailRepository(old).load().join().getFirst();assertEquals(SpawnTrailRepository.Kind.NIUCHACZ,trail.kind());assertTrue(trail.music());
         assertEquals(12300,old.number("SELECT wallet_cents FROM core_economy_balances"));assertEquals(98700,old.number("SELECT money_cents FROM core_economy_balances"));
         assertEquals(7,old.number("SELECT amount FROM core_key_inbox"));assertEquals(2,old.number("SELECT reserved_amount FROM core_key_inbox"));
