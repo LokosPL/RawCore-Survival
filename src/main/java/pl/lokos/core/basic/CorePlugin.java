@@ -132,6 +132,7 @@ public final class CorePlugin extends JavaPlugin {
     private final pl.lokos.core.persistence.PermanentBackupCadence permanentBackupCadence = new pl.lokos.core.persistence.PermanentBackupCadence();
     public pl.lokos.core.persistence.PersistenceCoordinator persistence(){return persistence;}
     private pl.lokos.core.network.wallet.NetworkWalletClient networkWalletClient;
+    private pl.lokos.core.network.wallet.NetworkStaffSync networkStaffSync;
     private pl.lokos.core.network.wallet.NetworkWalletMirror networkWalletMirror;
     private SurvivalAdmission.Server survivalAdmission;
     private pl.lokos.core.network.wallet.ModeSessions networkModeSessions;
@@ -173,18 +174,6 @@ public final class CorePlugin extends JavaPlugin {
             registerCommand("saldo","Saldo portfela i RawCoins",java.util.List.of("pieniadze","zlotowki","zl"),new pl.lokos.core.commands.player.NetworkBalanceCommand(
                     this,sessionGate::authenticated,networkWalletClient::balance).withRawCoins(networkWalletClient::rawCoins));
         }
-    }
-
-    private void publishLobbyStaffLabels(){
-        var network=networkWalletClient;
-        if(network==null||!network.mode().equals("survival")||rankManager==null||!rankManager.ready())return;
-        var snapshot=rankManager.snapshot();
-        var labels=new java.util.LinkedHashMap<java.util.UUID,String>();
-        snapshot.grants().keySet().stream().sorted().forEach(id->{
-            String role=pl.lokos.core.manager.RankVisualManager.lobbyRole(snapshot.forPlayer(id));
-            if(role!=null&&labels.size()<256)labels.put(id,role);
-        });
-        network.publishStaffLabels(labels);
     }
 
     /** Every 30 s: the event plan to the Lobby, which shows it on the website (bottom of the home page). */
@@ -1201,8 +1190,11 @@ public final class CorePlugin extends JavaPlugin {
             }
             {
                 registerNetworkBalance();
-                if(networkWalletClient!=null&&networkWalletClient.mode().equals("survival"))
-                    getServer().getScheduler().runTaskTimer(this,this::publishLobbyStaffLabels,20L,200L);
+                // Team ranks (media ... właściciel) live only in the Lobby database; Survival reads them from there.
+                if(networkWalletClient!=null&&rankManager!=null){
+                    networkStaffSync=new pl.lokos.core.network.wallet.NetworkStaffSync(this,()->networkWalletClient,rankManager);
+                    networkStaffSync.start();
+                }
             }
             MoneyCommand moneyCommand=new MoneyCommand(this,economy,rankManager,"core.money.admin",
                     player->eventResourcePack!=null&&eventResourcePack.dualHudReady(player));
@@ -2989,6 +2981,7 @@ public final class CorePlugin extends JavaPlugin {
         if (combat != null) combat.shutdown();
         if(walletAnnouncements!=null)walletAnnouncements.close();
         if(survivalAdmission!=null)survivalAdmission.close();
+        if(networkStaffSync!=null)networkStaffSync.close();
         if(networkWalletClient!=null)networkWalletClient.close();
         if(machineProtection!=null)machineProtection.close();
         if(fairPlay!=null)fairPlay.close();
