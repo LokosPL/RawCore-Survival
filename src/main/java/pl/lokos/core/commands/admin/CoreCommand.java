@@ -425,6 +425,8 @@ public final class CoreCommand implements BasicCommand {
                           pl.lokos.core.persistence.PersistenceCoordinator.ResetRequest confirmed,boolean worlds,
                           pl.lokos.core.edition.EditionService.Phase afterRestart){
         resetPreparing=true;
+        // New edition: the whitelist closes the door first, then everyone goes back to the Lobby (the proxy redirects a kick).
+        if(worlds)core.editionWhitelist(true);
         editions.prepareNewEdition(sender.getName()).whenComplete((snapshot,phaseFailure)->respond(()->{
             if(phaseFailure!=null){resetPreparing=false;Messages.error(sender,"Nie zablokowano edycji w SQL; reset nie rozpoczął się.");
                 core.editionPlan().failed("blokada edycji w SQL: "+phaseFailure.getMessage());return;}

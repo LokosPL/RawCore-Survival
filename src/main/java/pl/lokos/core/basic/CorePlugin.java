@@ -343,6 +343,23 @@ public final class CorePlugin extends JavaPlugin {
     public pl.lokos.core.edition.EditionPlan editionPlan(){return editionPlan;}
     public pl.lokos.core.edition.MaintenanceWindow maintenance(){return maintenanceWindow;}
     public void setEditionLauncher(java.util.function.BooleanSupplier launcher){editionLauncher=java.util.Objects.requireNonNull(launcher);}
+    /**
+     * A new edition closes the door with the whitelist (mode "Nowa edycja") before anybody is sent to the Lobby, and the
+     * opening that follows the reset takes it off again. Only that one mode is ever switched off here: a whitelist an
+     * administrator set for another reason is left alone.
+     */
+    public void editionWhitelist(boolean on){
+        var service=whitelistService;
+        if(service==null)return;
+        var state=service.state();
+        boolean ours=state.enabled()&&pl.lokos.core.whitelist.WhitelistMode.NOWA_EDYCJA.name().equals(state.mode());
+        if(on==ours)return;
+        if(!on&&!ours)return;
+        (on?service.enable(pl.lokos.core.whitelist.WhitelistMode.NOWA_EDYCJA):service.disable()).whenComplete((done,error)->{
+            if(error!=null)getLogger().warning("Edycja: whitelista ("+(on?"włączenie":"wyłączenie")+") nie zapisała się: "+error.getMessage());
+            else getLogger().info("Edycja: whitelista "+(on?"włączona (Nowa edycja) — gracze wracają do Lobby.":"wyłączona — Survival otwarty."));
+        });
+    }
     /** Staff from pomocnik up (and operators) may enter during a technical break. */
     public boolean maintenanceStaff(org.bukkit.entity.Player player){
         return maintenanceStaff(player.getUniqueId(),player.isOp());
@@ -426,7 +443,10 @@ public final class CorePlugin extends JavaPlugin {
             if(phase!=null&&phase!=pl.lokos.core.edition.EditionService.Phase.BUILD)
                 editionService.changePhase(phase,"harmonogram").whenComplete((snapshot,error)->{
                     if(error!=null)getLogger().severe("Edycja: reset wykonany, ale nie przełączono trybu na "+phase+": "+error.getMessage()+". Ustaw w Lobby: /lobby survival otworz");
-                    else getLogger().info("Edycja: reset wykonany, tryb "+snapshot.phase().publicLabel()+".");
+                    else{
+                        getLogger().info("Edycja: reset wykonany, tryb "+snapshot.phase().publicLabel()+".");
+                        if(phase==pl.lokos.core.edition.EditionService.Phase.LIVE)editionWhitelist(false);
+                    }
                 });
             return;
         }
