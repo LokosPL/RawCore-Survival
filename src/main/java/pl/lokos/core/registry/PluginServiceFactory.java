@@ -6,6 +6,8 @@ import pl.lokos.core.registry.CommandCatalog;
 import pl.lokos.core.database.*;
 import pl.lokos.core.helpers.PermissionCatalog;
 import pl.lokos.core.manager.*;
+import pl.lokos.core.region.Region;
+import pl.lokos.core.region.SurvivalSpawnRegion;
 
 /**
  * Jawny skład zależności: serwisy mają wyłącznie potrzebne im obiekty.
@@ -62,6 +64,20 @@ public final class PluginServiceFactory {
                     new RegionRepository(services.require(DatabaseExecutor.class)));
             regions = services.register(RegionManager.class,
                     new RegionManager(plugin, regionRepository, ranks, definitions.definitions()));
+            var overworld = plugin.getServer().getWorlds().stream()
+                    .filter(world -> world.getEnvironment() == org.bukkit.World.Environment.NORMAL)
+                    .findFirst().orElseThrow(() -> new IllegalStateException("Brak głównego świata Survivalu."));
+            var worldSpawn = overworld.getSpawnLocation();
+            if (Math.abs((long) worldSpawn.getBlockX()) > SurvivalSpawnRegion.EDGE
+                    || Math.abs((long) worldSpawn.getBlockZ()) > SurvivalSpawnRegion.EDGE) {
+                worldSpawn.setX(.5);
+                worldSpawn.setZ(.5);
+                worldSpawn.setY(overworld.getHighestBlockYAt(0, 0, org.bukkit.HeightMap.MOTION_BLOCKING_NO_LEAVES) + 1);
+            }
+            var worldId = overworld.getUID();
+            var fallback = new Region.Spawn(worldSpawn.getX(), worldSpawn.getY(), worldSpawn.getZ(),
+                    worldSpawn.getYaw(), worldSpawn.getPitch());
+            regions.setStartupRegions(file -> SurvivalSpawnRegion.reconcile(file, worldId, fallback));
             regions.setRegionAdminPermission(definitions.commands().region().permission());
             teleports = services.register(RegionTeleportManager.class,
                     new RegionTeleportManager(plugin, regions, ranks, config.regions()));

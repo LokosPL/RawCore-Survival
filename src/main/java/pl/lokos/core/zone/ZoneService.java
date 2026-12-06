@@ -15,6 +15,7 @@ import pl.lokos.core.helpers.Colors;
 import pl.lokos.core.helpers.Messages;
 import pl.lokos.core.manager.RegionManager;
 import pl.lokos.core.region.Region;
+import pl.lokos.core.region.RegionFlag;
 import pl.lokos.core.plots.PlotPolitics;
 import pl.lokos.core.plots.PlotsManager;
 import pl.lokos.core.plots.PlotsState;
@@ -39,8 +40,8 @@ import java.util.logging.Level;
  * players inside. The holder scores a point every 10 s; every Monday (Warsaw time) the three best plots of the week
  * are rewarded per member. Pacts matter: allied plots fight as one side.
  *
- * <p>Nobody places the zone: it is the circle inscribed in the spawn region (the configured main spawn, otherwise a
- * region named spawn) and follows the region when it changes. Without such a region the war simply waits.
+ * <p>The zone follows the north edge of the configured main spawn (or a region named spawn).
+ * Without such a region the war waits.
  */
 public final class ZoneService {
     private final JavaPlugin plugin;
@@ -107,7 +108,8 @@ public final class ZoneService {
         Location at = player.getLocation();
         if (at.getWorld() == null || !at.getWorld().getUID().equals(zone.world())) return false;
         double dx = at.getX() - zone.x(), dz = at.getZ() - zone.z();
-        return dx * dx + dz * dz <= (double) zone.radius() * zone.radius() && Math.abs(at.getY() - zone.y()) <= 64;
+        return dx * dx + dz * dz <= (double) zone.radius() * zone.radius()
+                && Math.abs(at.getY() - zone.y()) <= 64 && !regions.protectedLocation(at, RegionFlag.PVP);
     }
 
     private void tick() {
@@ -157,7 +159,7 @@ public final class ZoneService {
     public String hud(Player player) {
         return player == null ? null : hud.get(player.getUniqueId());
     }
-    /** "Strefa wojny" while the player stands in the zone: shown next to "Spawn" in the location row. */
+    /** Location label while the player stands in the combat zone. */
     public String place(Player player) {
         return player != null && hud.containsKey(player.getUniqueId()) ? "Strefa wojny" : null;
     }

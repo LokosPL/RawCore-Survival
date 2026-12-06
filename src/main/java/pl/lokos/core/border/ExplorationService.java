@@ -7,9 +7,11 @@ import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.plugin.java.JavaPlugin;
 import pl.lokos.core.database.DatabaseExecutor;
+import pl.lokos.core.region.Region;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 
 /**
  * A sector (256 x 256 blocks = 16 x 16 chunks, {@link Sectors}) is discovered once the player has walked, swum or flown
@@ -62,6 +64,8 @@ public final class ExplorationService implements Listener {
     /** Only the Survival overworld counts: travelling in the Nether, the End, the Abyss or the lobby discovers nothing. */
     private volatile java.util.function.Supplier<World> survival=()->null;
     public void setSurvivalWorld(java.util.function.Supplier<World> world){survival=Objects.requireNonNull(world);}
+    private Supplier<Region> spawn=()->null;
+    public void setSpawnRegion(Supplier<Region> spawn){this.spawn=Objects.requireNonNull(spawn);}
     /** True where sectors can be discovered; when the Survival world is not known yet, the main overworld. */
     public boolean counts(World world){
         if(world==null)return false;
@@ -124,6 +128,7 @@ public final class ExplorationService implements Listener {
     private void visit(Explorer explorer,World world,double x,double z){
         int cx=Math.floorDiv((int)Math.floor(x),16),cz=Math.floorDiv((int)Math.floor(z),16);
         Sector sector=new Sector(world.getUID(),Sectors.ofChunk(cx),Sectors.ofChunk(cz));
+        if(isSpawnSector(spawn.get(),sector))return;
         Survey survey=survey(explorer,sector);
         measure(survey,sector,world);
         int slot=cellSlot(cx,cz);long bit=cellBit(cx,cz);
@@ -148,8 +153,10 @@ public final class ExplorationService implements Listener {
     static int required(int total){return total<=0?0:Math.max(1,(int)Math.ceil(total*SHARE));}
 
     private void writeNext(Player p,Explorer explorer){
+        Region currentSpawn=spawn.get();
         for(var entry:explorer.surveys.entrySet()){
             Sector sector=entry.getKey();Survey survey=entry.getValue();
+            if(isSpawnSector(currentSpawn,sector))continue;
             if(survey.total<0)measure(survey,sector,Bukkit.getWorld(sector.world()));
             if(survey.total<=0||explorer.recorded.containsKey(sector)||survey.visited()<survey.required)continue;
             write(p,explorer,sector);return;
@@ -183,7 +190,7 @@ public final class ExplorationService implements Listener {
     }
     /** True/false once the world's discoveries are loaded; null while unknown (no hint is shown then). */
     private Boolean discovered(UUID id,Explorer explorer,Sector sector){
-        if(explorer.recorded.containsKey(sector))return true;
+        if(isSpawnSector(spawn.get(),sector)||explorer.recorded.containsKey(sector))return true;
         int index=AtlasProjection.index(sector.x(),sector.z());if(index<0)return null;
         BitSet mask=explorer.known.get(sector.world());
         if(mask==null){
@@ -216,6 +223,7 @@ public final class ExplorationService implements Listener {
     public String hud(Player p){
         if(p==null)return null;
         Explorer explorer=explorers.get(p.getUniqueId());if(explorer==null||!counts(p.getWorld()))return null;
+        if(isSpawnSector(spawn.get(),new Sector(p.getWorld().getUID(),Sectors.ofBlock(p.getX()),Sectors.ofBlock(p.getZ()))))return null;
         long now=System.currentTimeMillis();
         if(now<explorer.flashUntil&&explorer.flash!=null)return explorer.flash;
         Sector sector=explorer.here;
@@ -226,6 +234,7 @@ public final class ExplorationService implements Listener {
     }
     /** Live progress for the HUD; null when the player has not been in that sector during this session. */
     public Progress progress(UUID player,Sector sector){
+        if(isSpawnSector(spawn.get(),sector))return new Progress(0,0,0,true);
         Explorer explorer=explorers.get(player);if(explorer==null)return null;
         Survey survey=explorer.surveys.get(sector);
         boolean done=explorer.recorded.containsKey(sector);
@@ -237,7 +246,34 @@ public final class ExplorationService implements Listener {
     public CompletableFuture<Set<Sector>> explored(UUID player,UUID world){return repository.all(player,world);}
     public CompletableFuture<Sector> latest(UUID player,UUID world){return ready.thenCompose(done->repository.latest(player,world));}
     public CompletableFuture<Set<Sector>> exploredInBounds(UUID player,UUID world,int minX,int maxX,int minZ,int maxZ){return repository.within(player,world,minX,maxX,minZ,maxZ);}
-    public CompletableFuture<Set<Sector>> nearby(UUID player,UUID world,int x,int z){return repository.nearby(player,world,x,z);}
+    /** Starter sectors appear on the map independently of personal exploration and rewards. */
+    public CompletableFuture<Set<Sector>> visibleInBounds(UUID player,UUID world,int minX,int maxX,int minZ,int maxZ){
+        Region currentSpawn=spawn.get();
+        return exploredInBounds(player,world,minX,maxX,minZ,maxZ)
+                .thenApply(explored->includeSpawn(explored,currentSpawn,world,minX,maxX,minZ,maxZ));
+    }
+
+    public CompletableFuture<Set<Sector>> nearby(UUID player,UUID world,int x,int z){
+        Region currentSpawn=spawn.get();
+        return repository.nearby(player,world,x,z)
+                .thenApply(explored->includeSpawn(explored,currentSpawn,world,x-2,x+2,z-1,z+1));
+    }
+
+    static boolean isSpawnSector(Region spawn,Sector sector){
+        return spawn!=null&&spawn.world().equals(sector.world())
+                &&sector.x()>=Sectors.ofBlock(spawn.minX())&&sector.x()<=Sectors.ofBlock(spawn.maxX())
+                &&sector.z()>=Sectors.ofBlock(spawn.minZ())&&sector.z()<=Sectors.ofBlock(spawn.maxZ());
+    }
+
+    static Set<Sector> includeSpawn(Set<Sector> explored,Region spawn,UUID world,int minX,int maxX,int minZ,int maxZ){
+        if(spawn==null||!spawn.world().equals(world))return explored;
+        int firstX=Math.max(minX,Sectors.ofBlock(spawn.minX())),lastX=Math.min(maxX,Sectors.ofBlock(spawn.maxX()));
+        int firstZ=Math.max(minZ,Sectors.ofBlock(spawn.minZ())),lastZ=Math.min(maxZ,Sectors.ofBlock(spawn.maxZ()));
+        if(firstX>lastX||firstZ>lastZ)return explored;
+        Set<Sector> visible=new HashSet<>(explored);
+        for(int x=firstX;x<=lastX;x++)for(int z=firstZ;z<=lastZ;z++)visible.add(new Sector(world,x,z));
+        return Set.copyOf(visible);
+    }
     /** Loads stored partial progress; merged with anything visited before the answer arrives. */
     @EventHandler public void join(PlayerJoinEvent event){
         UUID id=event.getPlayer().getUniqueId();
@@ -250,6 +286,7 @@ public final class ExplorationService implements Listener {
                 for(int i=rows.size()-1;i>=0;i--){
                     var row=rows.get(i);var cell=row.sector();
                     Sector sector=new Sector(cell.world(),Sectors.ofCell(cell.x()),Sectors.ofCell(cell.z()));
+                    if(isSpawnSector(spawn.get(),sector))continue;
                     Survey survey=survey(explorer,sector);
                     survey.cells[Math.floorMod(cell.z(),2)*2+Math.floorMod(cell.x(),2)]|=row.chunks();
                 }

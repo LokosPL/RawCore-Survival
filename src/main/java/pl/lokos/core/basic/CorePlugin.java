@@ -2303,6 +2303,7 @@ public final class CorePlugin extends JavaPlugin {
         worldAtlas.setBossBars(bossBars);
         var milestones=new pl.lokos.core.border.ExplorationMilestones(this,database);
         exploration.setSurvivalWorld(worldAtlas::world);
+        if(regionManager!=null)exploration.setSpawnRegion(regionManager::mainSpawn);
         getServer().getScheduler().runTaskTimer(this,()->{var w=worldAtlas.world();if(w!=null)pl.lokos.core.rankings.TopRankingsQuery.explorationWorld(w.getUID());},100L,6000L);
         milestones.setWorld(()->{var w=worldAtlas.world();if(w!=null)pl.lokos.core.rankings.TopRankingsQuery.explorationWorld(w.getUID());return w==null?null:w.getUID();});
         exploration.onRemember((player,sector)->{worldAtlas.remembered(player,sector);milestones.discovered(player);});

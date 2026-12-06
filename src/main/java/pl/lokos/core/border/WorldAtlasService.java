@@ -207,7 +207,7 @@ public final class WorldAtlasService implements Listener,AutoCloseable {
     }
     private void readMask(Viewer v){
         if(cachedWorld==null)return;v.reading=true;long token=generation,request=++v.request;UUID world=cachedWorld;
-        exploration.exploredInBounds(v.session.getUniqueId(),world,AtlasProjection.MIN_SECTOR,AtlasProjection.MIN_SECTOR+AtlasProjection.SIDE-1,
+        exploration.visibleInBounds(v.session.getUniqueId(),world,AtlasProjection.MIN_SECTOR,AtlasProjection.MIN_SECTOR+AtlasProjection.SIDE-1,
                 AtlasProjection.MIN_SECTOR,AtlasProjection.MIN_SECTOR+AtlasProjection.SIDE-1).thenApplyAsync(rows->{
             BitSet mask=new BitSet(AtlasProjection.SIDE*AtlasProjection.SIDE);
             for(var sector:rows){int i=AtlasProjection.index(sector.x(),sector.z());if(i>=0&&sector.world().equals(world))mask.set(i);}
@@ -362,7 +362,7 @@ public final class WorldAtlasService implements Listener,AutoCloseable {
         destinations.put(id,destination);
         markerRetry.remove(id);
         // Is it already on this player's map? Decides between "found" and "explore 30%" on arrival.
-        try{exploration.exploredInBounds(id,w.getUID(),sectorX,sectorX,sectorZ,sectorZ).orTimeout(5,TimeUnit.SECONDS)
+        try{exploration.visibleInBounds(id,w.getUID(),sectorX,sectorX,sectorZ,sectorZ).orTimeout(5,TimeUnit.SECONDS)
                 .whenComplete((rows,error)->main(()->{if(error==null&&destinations.get(id)==destination)destination.known=!rows.isEmpty();}));}
         catch(RuntimeException unavailable){destination.known=null;}
         CoreSounds.play(p,CoreSounds.MAP_TARGET,0.45f,1f);

@@ -73,17 +73,18 @@ class ZoneRulesTest {
         assertFalse(ZoneRules.isSpawnName(null));
     }
 
-    @Test void theZoneIsTheCircleInscribedInTheSpawnRegion() {
+    @Test void theEntireZoneIsBeyondTheNorthEdgeOfSpawn() {
         ZoneRules.Area wide = ZoneRules.areaOf(-100, 99, -30, 29);   // 200 x 60 blocks: limited by the shorter side
         assertEquals(0.0, wide.x(), 1e-9);
-        assertEquals(0.0, wide.z(), 1e-9);
+        assertEquals(-61.0, wide.z(), 1e-9);
         assertEquals(30, wide.radius());
         assertEquals(ZoneRules.MAX_RADIUS, ZoneRules.areaOf(-500, 499, -500, 499).radius());
         assertEquals(ZoneRules.MIN_RADIUS, ZoneRules.areaOf(0, 3, 0, 3).radius());
         ZoneRules.Area shifted = ZoneRules.areaOf(100, 139, 200, 239);
         assertEquals(120.0, shifted.x(), 1e-9);
-        assertEquals(220.0, shifted.z(), 1e-9);
+        assertEquals(199.0, shifted.z() + shifted.radius(), 1e-9);
         assertEquals(20, shifted.radius());
+        assertEquals(new ZoneRules.Area(0.5, -171.0, 60), ZoneRules.areaOf(-110, 110, -110, 110));
     }
 
     @Test void oldStoredZoneFieldsAreSimplyIgnored() {
