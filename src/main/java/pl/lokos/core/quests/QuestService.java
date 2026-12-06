@@ -660,7 +660,21 @@ public final class QuestService implements Listener,AutoCloseable {
             }));
         }
         var night=activeNight(now);String window=night==null?"day":night.id();
-        if(!lastNight.equals(window)){lastNight=window;if(night!=null&&notifications!=null){nightTitle(night,now);notifications.broadcast(NotificationPreferences.Category.EVENTY,Colors.color("&#FFE47ANocne zlecenia &#BBC8D7• "+night.patron().title()+" • &#89E5B0pieniądze ×1,5 &#BBC8D7i &#89E5B0karnet ×"+QuestRules.formatMultiplier(night.multiplier())+" &#BBC8D7za nowe zlecenia."));}}
+        if(!lastNight.equals(window)){
+            lastNight=window;
+            if(night!=null&&notifications!=null){
+                nightTitle(night,now);
+                var until=java.time.format.DateTimeFormatter.ofPattern("HH:mm").withZone(QuestRules.ZONE)
+                        .format(java.time.Instant.ofEpochMilli(night.ends()));
+                String bonuses="Pieniądze ×1,5 • karnet ×"+QuestRules.formatMultiplier(night.multiplier())+".";
+                var card=new pl.lokos.core.chat.AutoAnnouncementCatalog.Notice("NOCNE ZLECENIA",
+                        List.of(night.patron().title()+" przyjmuje zlecenia z bonusem do "+until+".",bonuses),
+                        "/wydarzenia",false,"[noc]");
+                notifications.broadcast(NotificationPreferences.Category.EVENTY,
+                        viewer->pl.lokos.core.chat.AutoAnnouncementCatalog.render(card,viewer),
+                        Colors.color("&#B58AFFNocne zlecenia &#687A8C• &#E8EEF6"+night.patron().title()+" do "+until));
+            }
+        }
     }
     public List<String> nightSchedule(java.time.LocalDate date){
         var lines=new ArrayList<String>();var format=java.time.format.DateTimeFormatter.ofPattern("HH:mm");
