@@ -2325,6 +2325,7 @@ public final class CorePlugin extends JavaPlugin {
             marketService=new MarketService(this,new MarketRepository(database),
                     economy,sessionGate,specialItems);
             marketService.setMonitoring(monitoring);
+            if(networkWalletMirror!=null)marketService.setNetworkPay(networkWalletMirror::transfer);
             if(abyss!=null)marketService.setAbyssItems(abyss.items());
             sharedMarketMenu = new MarketMenu(this,marketService);
             buildingShop=new pl.lokos.core.market.BuildingShopService(this,marketService,economy);
@@ -2361,6 +2362,8 @@ public final class CorePlugin extends JavaPlugin {
                             this,new pl.lokos.core.market.PiggybankRepository(database),
                             economy,regionManager,rankManager,sessionGate,bossBars));
             piggybank.setModelAudience(player->eventResourcePack!=null&&eventResourcePack.modelsReady(player));
+            marketService.onFeeCommitted(piggybank::deposit);
+            coinflipService.onLossCommitted(piggybank::deposit);
             piggybank.setPublicIdentity(id->{
                 Player found=Bukkit.getPlayer(id);
                 return (cosmetics==null||!cosmetics.incognito(id))
@@ -2395,6 +2398,7 @@ public final class CorePlugin extends JavaPlugin {
                         economy,rankManager,crates,sessionGate,database);
                 npcService=new NpcService(this,new NpcRepository(database),
                         npcShop,sessionGate,crafting,crates);
+                npcShop.onPurchaseCommitted(npcService::shopPurchaseCommitted);
                 if(worldAtlas!=null&&borderMapMenu!=null){
                     npcMapBoard=new pl.lokos.core.border.NpcMapBoard(this,npcService,worldAtlas,borderMapMenu::open);
                     if(packetFlyEngine!=null)packetFlyEngine.setPrivateUiEntity(npcMapBoard::ownsPacketEntity);
@@ -2422,7 +2426,8 @@ public final class CorePlugin extends JavaPlugin {
                 voucherService=new pl.lokos.core.vouchers.VoucherService(this,voucherRepository,economy,rankManager);
                 crates.setVouchers(voucherService);
                 var exchangeService=new pl.lokos.core.vouchers.ExchangeService(this,voucherRepository,voucherService,economy);
-                var transferService=new pl.lokos.core.vouchers.MoneyTransferService(this,voucherRepository,economy);
+                var transferService=new pl.lokos.core.vouchers.MoneyTransferService(this,voucherRepository,economy,
+                        networkWalletMirror,id->sessionGate==null||sessionGate.authenticated(id));
                 getServer().getPluginManager().registerEvents(voucherService,this);
                 getServer().getPluginManager().registerEvents(exchangeService,this);
                 npcService.setExchange(exchangeService);

@@ -37,7 +37,7 @@ import java.util.logging.Level;
  * durable balance are authoritative; the GUI, hologram and reel never pay money.
  */
 public final class PiggybankService implements Listener,AutoCloseable {
-    private record Pad(UUID world,int x,int y,int z){
+    private record Pad(UUID world,int x,int y,int z,Float yaw){
         boolean matches(Block block){
             return block!=null&&block.getWorld().getUID().equals(world)
                     &&block.getX()==x&&block.getY()==y&&block.getZ()==z;
@@ -165,7 +165,7 @@ public final class PiggybankService implements Listener,AutoCloseable {
                         .getAsJsonObject();
                 pad=new Pad(UUID.fromString(saved.get("world").getAsString()),
                         saved.get("x").getAsInt(),saved.get("y").getAsInt(),
-                        saved.get("z").getAsInt());
+                        saved.get("z").getAsInt(),saved.has("yaw")?saved.get("yaw").getAsFloat():null);
             }
         }catch(Exception error){
             plugin.getLogger().log(Level.SEVERE,
@@ -249,10 +249,13 @@ public final class PiggybankService implements Listener,AutoCloseable {
         Region spawn=regions.mainSpawn();
         if(!admin(event.getPlayer())||spawn==null||!spawn.contains(
                 block.getWorld().getUID(),block.getX(),block.getZ()))return;
-        Pad next=new Pad(block.getWorld().getUID(),block.getX(),block.getY(),block.getZ());
+        Location viewer=event.getPlayer().getLocation();
+        float yaw=face(viewer.getX()-block.getX()-.5,viewer.getZ()-block.getZ()-.5,viewer.getYaw()+180);
+        Pad next=new Pad(block.getWorld().getUID(),block.getX(),block.getY(),block.getZ(),yaw);
         JsonObject json=new JsonObject();
         json.addProperty("world",next.world().toString());
         json.addProperty("x",next.x());json.addProperty("y",next.y());json.addProperty("z",next.z());
+        json.addProperty("yaw",next.yaw());
         try{
             Files.createDirectories(file.getParent());
             Path tmp=file.resolveSibling(file.getFileName()+".tmp");
@@ -615,14 +618,32 @@ public final class PiggybankService implements Listener,AutoCloseable {
                 renderMenu(entry.getValue(),player);
         }
     }
+    private static float face(double dx,double dz,float fallback){
+        return dx*dx+dz*dz<.01?fallback:(float)Math.toDegrees(Math.atan2(-dx,dz));
+    }
+
+    public void deposit(){
+        if(!closed&&pad!=null){
+            coinShow.deposit();
+            lastRefresh=Math.min(lastRefresh,System.currentTimeMillis()-55_000L);
+        }
+    }
+
     /** One server-local tick per second. SQL reads are throttled to 1/minute. */
     public void tick(){
         if(closed||!plugin.isEnabled())return;
         keepPadChunkReady();
-        if(furniture!=null){Location modelAt=location();if(modelAt==null)furniture.remove(PiggybankCoinShow.KEY);else{
+        if(furniture!=null){Location modelAt=location();if(modelAt==null){furniture.remove(PiggybankCoinShow.KEY);coinShow.clear();}else{
             Location padBlock=modelAt.getBlock().getLocation();
             furniture.show(PiggybankCoinShow.KEY,padBlock,PiggybankCoinShow.PIG_MODEL,
                     PiggybankCoinShow.SCALE,PiggybankCoinShow.lift(PiggybankCoinShow.SCALE));
+            ItemDisplay pig=furniture.display(PiggybankCoinShow.KEY);
+            if(pig!=null){
+                var spawn=regions.mainSpawn();
+                float yaw=pad.yaw()!=null?pad.yaw():spawn==null||spawn.spawn()==null?180f:
+                        face(spawn.spawn().x()-modelAt.getX(),spawn.spawn().z()-modelAt.getZ(),180f);
+                if(pig.getYaw()!=yaw)pig.setRotation(yaw,0);
+            }
             coinShow.tick(furniture,padBlock);
         }}
         long now=System.currentTimeMillis();

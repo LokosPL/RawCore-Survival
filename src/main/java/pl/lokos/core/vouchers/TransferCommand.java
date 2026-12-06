@@ -6,6 +6,7 @@ import java.util.Collection;
 import java.util.List;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
+import pl.lokos.core.economy.TradeCurrency;
 import pl.lokos.core.helpers.Messages;
 
 /** /przelej &lt;nick&gt; &lt;kwota&gt; */
@@ -17,10 +18,13 @@ public final class TransferCommand implements BasicCommand {
         if(!(source.getSender() instanceof Player player)){
             Messages.error(source.getSender(),"Ta komenda działa tylko w grze.");return;
         }
-        if(args.length!=2){Messages.info(player,"Użycie: "+MoneyTransferService.usage());return;}
-        long cents=MoneyTransferService.parseCents(args[1]);
-        if(cents<0){Messages.error(player,"Niepoprawna kwota. Przykład: /przelej Kuba 250");return;}
-        service.transfer(player,args[0],cents);
+        if(args.length<2||args.length>3){Messages.info(player,"Użycie: "+MoneyTransferService.usage());return;}
+        try{
+            TradeCurrency currency=args.length==3?TradeCurrency.parse(args[1]):TradeCurrency.MONEY;
+            long cents=MoneyTransferService.parseCents(args[args.length-1]);
+            if(cents<0)throw new IllegalArgumentException("Niepoprawna kwota. Przykład: /przelej Kuba rawcoins 2,50");
+            service.transfer(player,args[0],currency,cents);
+        }catch(IllegalArgumentException invalid){Messages.error(player,invalid.getMessage());}
     }
     @Override public Collection<String> suggest(CommandSourceStack source,String[] args){
         if(args.length==1){
@@ -28,6 +32,7 @@ public final class TransferCommand implements BasicCommand {
             return Bukkit.getOnlinePlayers().stream().map(Player::getName)
                     .filter(n->n.toLowerCase(java.util.Locale.ROOT).startsWith(p)).limit(30).toList();
         }
-        return args.length==2?List.of("100","500","1000"):List.of();
+        if(args.length==2)return TradeCurrency.options(args[1]);
+        return args.length==3?List.of("1","2,50","10","100"):List.of();
     }
 }

@@ -259,8 +259,15 @@ public final class WeeklyCycleService implements AutoCloseable {
     private void summary(long now) {
         String text = summaryText(now);
         discord.post("🏆 Podsumowanie tygodnia", text.isBlank() ? "Spokojny tydzień na serwerze." : text, color(WeeklyCycle.Beat.SUMMARY));
-        broadcast(WeeklyCycle.Beat.SUMMARY, List.of("&#A8B7C9Podsumowanie tygodnia jest już na Discordzie.",
-                "&#A8B7C9Aktualne oferty i następna rotacja: /market skup."));
+        var card = new pl.lokos.core.chat.AutoAnnouncementCatalog.Notice(
+                "PODSUMOWANIE TYGODNIA",
+                List.of("Sprawdź na Discordzie topki, najlepszy napad i wyniki Wojny o Strefę.",
+                        "Oferty skupu i termin kolejnej rotacji znajdziesz na rynku."),
+                "/market skup", false, "[megafon]");
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            player.sendMessage(pl.lokos.core.chat.AutoAnnouncementCatalog.render(card, player));
+            CoreSounds.play(player, CoreSounds.WEEK_START, 0.8f, 1.0f);
+        }
     }
 
     @Override

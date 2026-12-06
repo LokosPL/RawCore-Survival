@@ -189,7 +189,7 @@ final class BookContent {
                     "> /wystaw | wystaw przedmiot",
                     "> /przelej <nick> <kwota>",
                     "U NPC **Wymiana** kupisz vouchery.",
-                    "Przed zakupem na rynku porównaj ceny kilku ofert, a przelew wymaga tylko nicku gracza i kwoty.",
+                    "Na rynku i przy przelewie wybierz RawCoins, portfel (zł) albo pieniądze Survivalu ($).",
                     "! Pieniądze survival i portfel WWW to dwa osobne światy. Nie mieszaj ich.");
             case 8 -> List.of(
                     "Każdy zaczyna jako **Gracz**. Pomocnik, Admin i Właściciel to obsługa serwera. Rangi mają małą czcionkę, a wyższe ruchomy gradient na liście graczy.",

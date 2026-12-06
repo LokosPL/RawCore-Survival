@@ -4,6 +4,7 @@ import io.papermc.paper.command.brigadier.BasicCommand;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
 import org.bukkit.entity.Player;
 import pl.lokos.core.economy.EconomyManager;
+import pl.lokos.core.economy.TradeCurrency;
 import pl.lokos.core.helpers.Messages;
 import pl.lokos.core.market.MarketPricing;
 import pl.lokos.core.market.MarketService;
@@ -12,7 +13,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
 
-/** /wystaw <ilość> <łączna cena> — native ItemStack escrow. */
+/** /wystaw <ilość> <waluta> <łączna cena>. */
 public final class SellCommand implements BasicCommand {
     private final MarketService service;
     public SellCommand(MarketService service){this.service=service;}
@@ -26,18 +27,19 @@ public final class SellCommand implements BasicCommand {
             return;
         }
         if(!service.allowed(player))return;
-        if(args.length!=2){
-            service.message(player,msg("&#FFE47AUżyj: /{command} <ilość> <cena łączna>"));
+        if(args.length<2||args.length>3){
+            service.message(player,msg("&#FFE47AUżyj: /{command} <ilość> <rawcoins|portfel|pieniadze> <cena łączna>"));
             return;
         }
         try{
             int amount=Integer.parseInt(args[0]);
-            long price=EconomyManager.parseCents(args[1]);
+            TradeCurrency currency=args.length==3?TradeCurrency.parse(args[1]):TradeCurrency.MONEY;
+            long price=EconomyManager.parseCents(args[args.length-1]);
             if(amount<1||amount>64||price<1||price>MarketPricing.MAX_CENTS)
-                throw new IllegalArgumentException("Ilość 1-64; cena od 0,01 $.");
-            service.list(player,amount,price);
+                throw new IllegalArgumentException("Ilość 1-64; cena od 0,01.");
+            service.list(player,amount,currency,price);
         }catch(IllegalArgumentException failure){
-            service.message(player,msg("&#FF727FNieprawidłowe /{command}. Przykład: /{command} 32 1500"));
+            service.message(player,msg("&#FF727FNieprawidłowe /{command}. Przykład: /{command} 32 rawcoins 2,50"));
         }
     }
     public static List<String> suggestions(List<String> choices,String prefix){
@@ -48,7 +50,8 @@ public final class SellCommand implements BasicCommand {
     @Override public Collection<String> suggest(CommandSourceStack source,String[] args){
         if(!(source.getSender() instanceof Player p)||!service.allowed(p))return List.of();
         if(args.length==1)return suggestions(List.of("1","16","32","64"),args[0]);
-        if(args.length==2)return suggestions(List.of("100","500","1000","1500"),args[1]);
+        if(args.length==2)return TradeCurrency.options(args[1]);
+        if(args.length==3)return suggestions(List.of("1","2,50","10","100"),args[2]);
         return List.of();
     }
 }
