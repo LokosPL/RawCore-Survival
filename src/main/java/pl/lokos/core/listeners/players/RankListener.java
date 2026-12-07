@@ -80,7 +80,7 @@ public final class RankListener implements Listener {
         ranks.apply(event.getPlayer());
         ranks.syncJoin(event.getPlayer());
         UUID playerId=event.getPlayer().getUniqueId();
-        RankSnapshot.Rank rank = ranks.snapshot().forPlayer(playerId);
+        RankSnapshot.Rank rank = ranks.snapshot().visibleRank(playerId);
         boolean blocked=loginBlocked.test(playerId);
         String message = rank == null ? null : rank.joinMessage();
         if (blocked || cosmetics!=null&&cosmetics.incognito(playerId)
@@ -130,7 +130,7 @@ public final class RankListener implements Listener {
                 &&loginBlocked.test(player.getUniqueId()));
         // Renderer korzysta z immutable snapshot i nie wywoluje Bukkit API na workerze.
         RankSnapshot snapshot = ranks.snapshot();
-        RankSnapshot.Rank rank = snapshot.forPlayer(event.getPlayer().getUniqueId());
+        RankSnapshot.Rank rank = snapshot.visibleRank(event.getPlayer().getUniqueId());
         String prefix = rank == null ? config.defaultPrefix() : rank.prefix();
         // Public chat shows an optional earned mastery prefix, rank and nick. Pass titles and
         // plot relations belong in TAB/nameplates and must not trail chat names.
