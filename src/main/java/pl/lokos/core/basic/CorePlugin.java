@@ -1105,8 +1105,13 @@ public final class CorePlugin extends JavaPlugin {
                             this::survivalAdmissionFor,()->lobbyModeStatus,id->rankManager.repository().findGrant(id)
                             .thenApply(grant->"premium".equals(pl.lokos.core.auth.DiscordRankDecision.activeRank(grant,System.currentTimeMillis()))));
                     // Discord shows "Premium / Premium Plus / Premium Pro • Survival" from the active grant.
-                    survivalAdmission.tiers(id->rankManager.repository().findGrant(id)
-                            .thenApply(grant->pl.lokos.core.auth.DiscordRankDecision.activeRank(grant,System.currentTimeMillis())));
+                    survivalAdmission.paidRanks(id->rankManager.repository().findGrant(id).thenApply(grant->{
+                        var tier=pl.lokos.core.network.PremiumTier.of(
+                                pl.lokos.core.auth.DiscordRankDecision.activeRank(grant,System.currentTimeMillis()));
+                        return pl.lokos.core.network.PremiumTier.NONE.equals(tier)
+                                ?pl.lokos.core.network.PremiumTier.Grant.EMPTY
+                                :new pl.lokos.core.network.PremiumTier.Grant(tier,grant.expiresAt());
+                    }));
                     survivalAdmission.controls(new pl.lokos.core.moderation.NetworkUnbans(database),id->{
                         var moderation=lobbyModeration;
                         if(moderation!=null)moderation.paidUnbanCommitted(id);
@@ -2587,6 +2592,10 @@ public final class CorePlugin extends JavaPlugin {
             statusBar.setTerritoryOverlay(plots::territoryOverlay);
             statusBar.setTravelOverlay(plots::teleportOverlay);
             statusBar.setHeldItemOverlay(abyss::heldCompassOverlay);
+            statusBar.setAbyssOverlay(player->{
+                var admission=abyss.netherAdmission();
+                return admission==null?null:admission.closingOverlay(player);
+            });
             regionTeleports.setStatusBar(statusBar);
             this.borderPreview=new RegionBorderPreview(this);
             RegionMenuFactory menus=new RegionMenuFactory(regionManager,rankManager,menuKey,config.regions().teleportSeconds());
