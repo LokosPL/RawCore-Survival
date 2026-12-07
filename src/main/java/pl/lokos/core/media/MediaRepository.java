@@ -27,7 +27,7 @@ public final class MediaRepository {
     /** Whether the player holds an active Media rank right now (read in the caller's transaction). */
     static boolean media(Connection c, UUID player, long now) throws SQLException {
         try (PreparedStatement p = c.prepareStatement(
-                "SELECT 1 FROM core_player_ranks WHERE player_uuid=? AND LOWER(rank_name)='media' AND (expires_at IS NULL OR expires_at>?)")) {
+                "SELECT 1 FROM core_effective_rank_grants WHERE player_uuid=? AND LOWER(rank_name)='media' AND (expires_at IS NULL OR expires_at<=0 OR expires_at>?)")) {
             p.setString(1, player.toString());
             p.setLong(2, now);
             try (ResultSet r = p.executeQuery()) { return r.next(); }
