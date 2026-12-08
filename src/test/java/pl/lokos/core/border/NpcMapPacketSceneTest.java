@@ -27,7 +27,7 @@ class NpcMapPacketSceneTest {
     private static final int[] ENTITIES={100,101,102,103,104,105,106,107,108};
     private static final int[] MAPS={200,201,202,203,204,205,206,207,208};
     private static final List<ClientVersion> CLIENTS=List.of(ClientVersion.V_1_21_6,ClientVersion.V_1_21_7,
-            ClientVersion.V_1_21_9,ClientVersion.V_1_21_11,ClientVersion.V_26_1,ClientVersion.V_26_2,ClientVersion.V_26_3);
+            ClientVersion.V_1_21_9,ClientVersion.V_1_21_11,ClientVersion.V_26_1,ClientVersion.V_26_2,ClientVersion.V_26_3,ClientVersion.V_26_4);
     @BeforeAll static void api(){
         previousApi=PacketEvents.getAPI();
         var api=mock(PacketEventsAPI.class);var server=mock(ServerManager.class);
@@ -43,7 +43,7 @@ class NpcMapPacketSceneTest {
     }
 
     @Test void sendsNineInvisibleVanillaFramesWithCorrectMapComponentsForSupportedEndpoints(){
-        assertEquals(List.of(771,772,773,774,775,776,777),CLIENTS.stream().map(ClientVersion::getProtocolVersion).toList());
+        assertEquals(List.of(771,772,773,774,775,776,777,778),CLIENTS.stream().map(ClientVersion::getProtocolVersion).toList());
         for(var version:CLIENTS){
             List<PacketWrapper<?>> out=new ArrayList<>();var scene=scene(out,version,new NpcMapProjection.Facing(0,1));
             scene.pixels(null,(byte)23);assertEquals(27,out.size());

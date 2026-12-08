@@ -935,7 +935,7 @@ public final class CorePlugin extends JavaPlugin {
             return phase!=null&&phase!=pl.lokos.core.edition.EditionService.Phase.LIVE?
                     phase.publicLabel():motdEventTitle;
         });
-        motdListener.setVerifiedTranslation(versionManager::translatorReady);
+        motdListener.setVerifiedMaximumProtocol(versionManager::verifiedMaximumProtocol);
         motdListener.setSeasonType(()->seasonEvents==null?null:seasonEvents.active());
         getServer().getPluginManager().registerEvents(motdListener,this);
         getServer().getScheduler().runTaskTimer(this,()->{

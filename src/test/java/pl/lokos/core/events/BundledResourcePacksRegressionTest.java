@@ -10,11 +10,11 @@ class BundledResourcePacksRegressionTest {
     @Test void genuineReleasesFromJarAllLoadTogether() throws Exception {
         var packs=new BundledResourcePacks(getClass().getClassLoader());
         assertTrue(packs.rejected().isEmpty(),()->"Rejected releases: "+packs.rejected());
-        assertEquals(7,packs.entries().size());
-        assertEquals(7,packs.files().size());
-        assertTrue(packs.entries().stream().anyMatch(e->e.minProtocol()==777));
+        assertEquals(8,packs.entries().size());
+        assertEquals(8,packs.files().size());
+        assertTrue(packs.entries().stream().anyMatch(e->e.minProtocol()==778));
         assertTrue(packs.entries().stream().anyMatch(e->e.minProtocol()==771));
-        assertTrue(packs.entries().stream().allMatch(e->e.minProtocol()>=771&&e.maxProtocol()<=777));
+        assertTrue(packs.entries().stream().allMatch(e->e.minProtocol()>=771&&e.maxProtocol()<=778));
     }
     @Test void invalidHistoricalReleaseDoesNotDisableNativePack() throws Exception {
         ClassLoader damaged=new ClassLoader(getClass().getClassLoader()){
@@ -28,8 +28,8 @@ class BundledResourcePacksRegressionTest {
         var packs=new BundledResourcePacks(damaged);
         assertEquals(1,packs.rejected().size());
         assertEquals(771,packs.rejected().getFirst().protocol());
-        assertEquals(6,packs.entries().size());
-        assertTrue(packs.entries().stream().anyMatch(e->e.minProtocol()==777));
+        assertEquals(7,packs.entries().size());
+        assertTrue(packs.entries().stream().anyMatch(e->e.minProtocol()==778));
         assertFalse(packs.entries().stream().anyMatch(e->e.minProtocol()==771));
     }
     @Test void everyOfficialStableClientSelectsExactlyItsOwnPackFormat() throws Exception {
@@ -39,7 +39,7 @@ class BundledResourcePacksRegressionTest {
                 new Client("1.21.9",773,69,0),new Client("1.21.10",773,69,0),
                 new Client("1.21.11",774,75,0),new Client("26.1",775,84,0),
                 new Client("26.1.1",775,84,0),new Client("26.1.2",775,84,0),
-                new Client("26.2",776,88,0),new Client("26.3",777,97,1));
+                new Client("26.2",776,88,0),new Client("26.3",777,97,1),new Client("26.4",778,104,0));
         var packs=new BundledResourcePacks(getClass().getClassLoader());
         for(var client:clients){
             assertEquals(client.protocol(),pl.lokos.core.versions.ProtocolCatalog.protocol(client.version()));
