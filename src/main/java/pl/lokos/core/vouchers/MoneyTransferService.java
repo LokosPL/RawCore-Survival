@@ -14,6 +14,7 @@ import pl.lokos.core.economy.TradeCurrency;
 import pl.lokos.core.helpers.Messages;
 import pl.lokos.core.network.wallet.NetworkTransfer;
 import pl.lokos.core.network.wallet.NetworkWalletMirror;
+import pl.lokos.core.network.wallet.RawCoinsTracker;
 
 /** Transfers between players, with a durable request in core_transfers. */
 public final class MoneyTransferService {
@@ -91,6 +92,13 @@ public final class MoneyTransferService {
                 if(error!=null){
                     if(sender!=null)Messages.info(sender,"Bank sieci potwierdzi przelew automatycznie po odzyskaniu połączenia.");
                     return;
+                }
+                if(outcome==NetworkTransfer.Outcome.PAID&&t.currency()==TradeCurrency.RAWCOINS){
+                    var rawCoins=Bukkit.getServicesManager().load(RawCoinsTracker.class);
+                    if(rawCoins!=null){
+                        rawCoins.refreshBalance(t.from());
+                        rawCoins.refreshBalance(t.to());
+                    }
                 }
                 String amount=t.currency().format(t.cents());
                 if(sender!=null)switch(outcome){
