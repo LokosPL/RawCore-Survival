@@ -1264,7 +1264,7 @@ public final class CorePlugin extends JavaPlugin {
             commandModules.register(this,"powiadomienia",new NotificationCommand(this,notifications));
             // /mailbox: website news (through the Lobby), daily rewards, market sales and things waiting in /odbierz.
             mailbox=new pl.lokos.core.mailbox.MailboxService(this,new pl.lokos.core.mailbox.MailboxRepository(database),
-                    p->sessionGate!=null&&sessionGate.authenticated(p.getUniqueId()),Player::sendMessage);
+                    p->sessionGate!=null&&sessionGate.authenticated(p.getUniqueId()));
             mailboxMenu=new pl.lokos.core.mailbox.MailboxMenu(this,mailbox.repository());
             getServer().getPluginManager().registerEvents(mailbox,this);
             getServer().getPluginManager().registerEvents(mailboxMenu,this);
