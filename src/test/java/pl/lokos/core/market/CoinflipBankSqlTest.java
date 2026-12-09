@@ -137,6 +137,10 @@ class CoinflipBankSqlTest {
 
     @Test void actualMarketPurchaseAndPiggybankReturnPermanentlyBurnOnlyTwoPercent()throws Exception{
         migration("V13__global_market.sql");migration("V22__market_sale_notices.sql");
+        // The columns player-market currencies added, and the mailbox the sale message goes to.
+        db.execute("ALTER TABLE core_market_offers ADD COLUMN currency VARCHAR(12) NOT NULL DEFAULT 'MONEY'");
+        db.execute("ALTER TABLE core_market_sale_notices ADD COLUMN currency VARCHAR(12) NOT NULL DEFAULT 'MONEY'");
+        migration("V176__mailbox.sql");
         UUID listing=UUID.randomUUID(),seller=UUID.randomUUID();
         long now=System.currentTimeMillis();byte[] item={1,2,3};
         db.query(c->{try(var p=c.prepareStatement("INSERT INTO core_market_offers "+
