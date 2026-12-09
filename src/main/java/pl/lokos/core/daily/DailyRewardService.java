@@ -49,9 +49,35 @@ public final class DailyRewardService implements Listener, AutoCloseable {
         this.plugin = Objects.requireNonNull(plugin); this.repository = Objects.requireNonNull(repository);
         this.economy = Objects.requireNonNull(economy); this.access = Objects.requireNonNull(access);
         ticker = Bukkit.getScheduler().runTaskTimer(plugin, this::tick, 20L, 20L);
+        Bukkit.getScheduler().runTaskTimer(plugin, this::mailboxSweep, 3000L, 36000L);
     }
     public CompletableFuture<Void> ready() { return repository.ready(); }
     public void setInbox(Consumer<Player> inbox) { this.inbox = Objects.requireNonNull(inbox); }
+    private pl.lokos.core.mailbox.MailboxService mailbox;
+    /** The mailbox gets a message when a day's reward is waiting (it stays valid for 24 hours). */
+    public void setMailbox(pl.lokos.core.mailbox.MailboxService mailbox) { this.mailbox = mailbox; }
+    private void remind(Player player, DailyRewardRepository.Snapshot snapshot, int day, boolean loud) {
+        if (mailbox == null) return;
+        long now = System.currentTimeMillis();
+        long closes = DailyRewardRules.opens(snapshot.firstSeen(), snapshot.cycle(), day) + 24L * 3_600_000L;
+        var draft = new pl.lokos.core.mailbox.MailboxEntry.Draft(pl.lokos.core.mailbox.MailboxEntry.Kind.REWARD,
+                "daily:" + snapshot.cycle() + ":" + day, "Nagroda dzienna czeka: dzień " + day,
+                "Codzienna nagroda za dzień " + day + " jest gotowa do odebrania. Masz na to 24 godziny od jej otwarcia, potem przepada. Otwórz kalendarz komendą /codzienne.",
+                "/codzienne", 0, closes > now ? closes : now + 3_600_000L);
+        if (loud) mailbox.notify(player.getUniqueId(), draft); else mailbox.store(player.getUniqueId(), draft);
+    }
+    /** About twice an hour: a reward that opened while the player is online also reaches the mailbox. */
+    private void mailboxSweep() {
+        if (closed || mailbox == null) return;
+        for (Player player : java.util.List.copyOf(Bukkit.getOnlinePlayers())) {
+            if (!allowed(player)) continue;
+            repository.load(player.getUniqueId()).whenComplete((snapshot, error) -> main(() -> {
+                if (error != null || !allowed(player)) return;
+                int day = available(snapshot, System.currentTimeMillis());
+                if (day > 0) remind(player, snapshot, day, true);
+            }));
+        }
+    }
     private boolean allowed(Player p) {
         return !closed && p != null && p.isOnline() && !p.isDead()
                 && Bukkit.getPlayer(p.getUniqueId()) == p && access.test(p);
@@ -64,7 +90,10 @@ public final class DailyRewardService implements Listener, AutoCloseable {
             if (!allowed(player)) return;
             if (error != null) { failure(player, "Nie uruchomiono zegara nagród dziennych.", error); return; }
             int day = available(snapshot, System.currentTimeMillis());
-            if (day > 0) Messages.info(player, "Czeka na Ciebie nagroda za dzień " + day + ". Otwórz /codzienne lub porozmawiaj z NPC.");
+            if (day > 0) {
+                Messages.info(player, "Czeka na Ciebie nagroda za dzień " + day + ". Otwórz /codzienne lub porozmawiaj z NPC.");
+                remind(player, snapshot, day, false);
+            }
         }));
     }
     public void open(Player player) {
@@ -240,6 +269,7 @@ public final class DailyRewardService implements Listener, AutoCloseable {
             if (p.getOpenInventory().getTopInventory().getHolder() == view) {
                 view.snapshot = result.snapshot(); paint(view, System.currentTimeMillis());
             }
+            if (mailbox != null) mailbox.withdraw(player, "daily:" + cycle + ":" + day);
             if (result.changed()) {
                 Messages.success(p, "Odebrano dzień " + day + ". Pieniądze dopisano do salda, przedmioty i klucze czekają w /odbierz.");
                 pl.lokos.core.manager.TeleportTitles.dailyReward(p,day);

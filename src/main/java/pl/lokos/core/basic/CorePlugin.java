@@ -559,6 +559,9 @@ public final class CorePlugin extends JavaPlugin {
     private NpcShop npcShop;
     private pl.lokos.core.homes.HomeService homes;
     private NotificationService notifications;
+    private pl.lokos.core.mailbox.MailboxService mailbox;
+    private pl.lokos.core.mailbox.MailboxMenu mailboxMenu;
+    private pl.lokos.core.pass.InboxReminders mailboxReminders;
     private pl.lokos.core.auth.DiscordRewardNoticeService discordRewardNotices;
     private volatile boolean craftingRecipesReady;
     private SkinService skinService;
@@ -865,7 +868,7 @@ public final class CorePlugin extends JavaPlugin {
             commandModules=configurations.commands();
             // Run before the asynchronous SQL/Flyway bootstrap: a missing
             // command must fail cleanly without tearing down live DB workers.
-            commandModules.requireKnown("tpa", "akceptuje", "zlecenie", "discord", "itemshop", "pieniadze", "powiadomienia", "walka", "premium", "odbierz", "karnet", "karnetadmin", "afk", "dzialka", "buduj", "pomocnik", "przyznaje", "backup", "rtp", "otchlan", "topki", "market", "wystaw", "coinflip", "skarbonka", "mapa", "kod", "przedmioty", "pomoc", "profil", "npc", "whitelist", "napad", "wyscig", "strefa");
+            commandModules.requireKnown("mailbox","tpa", "akceptuje", "zlecenie", "discord", "itemshop", "pieniadze", "powiadomienia", "walka", "premium", "odbierz", "karnet", "karnetadmin", "afk", "dzialka", "buduj", "pomocnik", "przyznaje", "backup", "rtp", "otchlan", "topki", "market", "wystaw", "coinflip", "skarbonka", "mapa", "kod", "przedmioty", "pomoc", "profil", "npc", "whitelist", "napad", "wyscig", "strefa");
             sidebarConfig=new pl.lokos.core.manager.SidebarPanel.Settings();
             config=configurations.core();
             return true;
@@ -1259,6 +1262,21 @@ public final class CorePlugin extends JavaPlugin {
             getServer().getPluginManager().registerEvents(notifications,this);
             getServer().getPluginManager().registerEvents(notifications.menu(),this);
             commandModules.register(this,"powiadomienia",new NotificationCommand(this,notifications));
+            // /mailbox: website news (through the Lobby), daily rewards, market sales and things waiting in /odbierz.
+            mailbox=new pl.lokos.core.mailbox.MailboxService(this,new pl.lokos.core.mailbox.MailboxRepository(database),
+                    p->sessionGate!=null&&sessionGate.authenticated(p.getUniqueId()),Player::sendMessage);
+            mailboxMenu=new pl.lokos.core.mailbox.MailboxMenu(this,mailbox.repository());
+            getServer().getPluginManager().registerEvents(mailbox,this);
+            getServer().getPluginManager().registerEvents(mailboxMenu,this);
+            commandModules.register(this,"mailbox",new pl.lokos.core.mailbox.MailboxCommand(mailboxMenu,
+                    p->sessionGate!=null&&sessionGate.authenticated(p.getUniqueId())));
+            getServer().getScheduler().runTaskTimerAsynchronously(this,()->{
+                var hub=networkWalletClient;
+                if(hub!=null)hub.mailboxNews().thenAccept(mailbox::setNews).exceptionally(unavailable->null);
+            },600L,6000L);
+            getServer().getScheduler().runTaskTimer(this,()->{
+                if(mailboxReminders!=null)mailboxReminders.sweep();
+            },2400L,36000L);
             for(var online:Bukkit.getOnlinePlayers())notifications.load(online.getUniqueId());
         }
         try {
@@ -1542,6 +1560,7 @@ public final class CorePlugin extends JavaPlugin {
                     new pl.lokos.core.daily.DailyRewardRepository(database),economy,
                     p->persistentModulesReady&&sessionGate!=null&&sessionGate.authenticated(p.getUniqueId())
                             &&(staffChecks==null||!staffChecks.restricted(p.getUniqueId())));
+            dailyRewards.setMailbox(mailbox);
             getServer().getPluginManager().registerEvents(dailyRewards,this);
             commandModules.register(this,"codzienne",new io.papermc.paper.command.brigadier.BasicCommand(){
                 @Override public void execute(io.papermc.paper.command.brigadier.CommandSourceStack source,String[] args){
@@ -1954,6 +1973,16 @@ public final class CorePlugin extends JavaPlugin {
                 player->persistentModulesReady&&player.isOnline()&&
                         (sessionGate==null||sessionGate.authenticated(player.getUniqueId())));
         getServer().getPluginManager().registerEvents(rewardsInbox,this);
+        if(mailbox!=null){
+            // What waits in /odbierz for more than 24 h comes back as a message in /mailbox.
+            mailboxReminders=new pl.lokos.core.pass.InboxReminders(mailbox,id->{
+                var keys=inbox.pending(id);
+                var items=battlePass.pendingItems(id);
+                var cash=dailyRewards==null?java.util.concurrent.CompletableFuture.completedFuture(java.util.List.<pl.lokos.core.daily.DailyRewardRepository.Cash>of()):dailyRewards.pendingCash(id);
+                return keys.thenCombine(items,(k,i)->k.stream().mapToInt(pl.lokos.core.rewards.KeyInbox.Pending::amount).sum()+i.size())
+                        .thenCombine(cash,(sum,c)->sum+c.size());
+            },p->persistentModulesReady&&sessionGate!=null&&sessionGate.authenticated(p.getUniqueId()));
+        }
         battlePass.setInboxOpener(player->rewardsInbox.open(player,0));
         rewardsInbox.setDailyRewards(dailyRewards);
         // Disco nick / Disco armor bought with a Premium rank wait here (RankPerks).
@@ -2925,6 +2954,7 @@ public final class CorePlugin extends JavaPlugin {
         if(ghastRaces!=null)ghastRaces.close();
         if(spawnZone!=null)spawnZone.close();
         if(dailyRewards!=null)dailyRewards.close();
+        if(mailbox!=null)mailbox.close();
         if(serverIcon!=null)serverIcon.close();
         if(questVisuals!=null)questVisuals.close();
         if(idleNotice!=null)idleNotice.close();
