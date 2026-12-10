@@ -2380,6 +2380,7 @@ public final class CorePlugin extends JavaPlugin {
                     economy,sessionGate,specialItems);
             marketService.setMonitoring(monitoring);
             if(networkWalletMirror!=null)marketService.setNetworkPay(networkWalletMirror::transfer);
+            if(networkWalletClient!=null)marketService.setDiscord(post->networkWalletClient.publishMarket(post).exceptionally(error->false));
             if(abyss!=null)marketService.setAbyssItems(abyss.items());
             sharedMarketMenu = new MarketMenu(this,marketService);
             buildingShop=new pl.lokos.core.market.BuildingShopService(this,marketService,economy);
