@@ -55,8 +55,6 @@ import java.util.logging.Level;
  * All balance numbers live in {@link RaidRules}; this class is the Bukkit glue (events, sessions, money, items).
  */
 public final class RaidService implements Listener {
-    enum Phase { SHOW, INPUT }
-
     private enum Outcome { WIN, LOSE, CANCEL }
 
     /** One running lock-picking attempt. Touched only on the server thread. */
@@ -68,7 +66,6 @@ public final class RaidService implements Listener {
         final UUID owner;
         final String ownerName;
         final int guard;
-        final int[] sequence;
         final long startedAt;
         final long deadline;
         /** Where the thief stood when the attempt started (the core itself may be buried or hidden). */
@@ -77,8 +74,15 @@ public final class RaidService implements Listener {
         int lives = RaidRules.LIVES;
         int progress;
         int units;
-        int phaseUnits;
-        Phase phase = Phase.SHOW;
+        /** The needle: its slot, the slot it was on one step ago, direction, and the 2-tick units per step. */
+        int needle;
+        int previous;
+        int dir = 1;
+        int interval = 4;
+        int wait;
+        int steps;
+        int zoneStart;
+        int zoneWidth = 1;
         boolean alarmed;
         boolean finished;
         /** Plot member whose hit broke the lockpick (null: the thief failed alone). */
@@ -95,7 +99,6 @@ public final class RaidService implements Listener {
             this.owner = thief;
             this.ownerName = thiefName;
             this.guard = guard;
-            this.sequence = RaidRules.sequence(random, RaidRules.sequenceLength(guard));
             this.startedAt = now;
             this.deadline = now + RaidRules.timeLimitSeconds(guard) * 1000L;
             this.core = core;
@@ -111,7 +114,6 @@ public final class RaidService implements Listener {
             this.owner = UUID.fromString(plot.owner());
             this.ownerName = plot.ownerName();
             this.guard = guard;
-            this.sequence = RaidRules.sequence(random, RaidRules.sequenceLength(guard));
             this.startedAt = now;
             this.deadline = now + RaidRules.timeLimitSeconds(guard) * 1000L;
             this.core = core;
@@ -135,6 +137,7 @@ public final class RaidService implements Listener {
     private volatile BiConsumer<UUID, String> offlineAlarm = (id, text) -> { };
     private volatile pl.lokos.core.notifications.DiscordFeed discord = pl.lokos.core.notifications.DiscordFeed.NONE;
     private final BukkitTask ticker;
+    private final BukkitTask needleTicker;
     private boolean closed;
 
     public RaidService(JavaPlugin plugin, DatabaseExecutor database, PlotsManager plots, EconomyManager economy,
@@ -147,6 +150,7 @@ public final class RaidService implements Listener {
         this.store = new StateFile<>(plugin.getDataFolder().toPath(), "PlotRaidState.json", RaidState.class,
                 RaidState::new, RaidState::validate, database);
         this.ticker = Bukkit.getScheduler().runTaskTimer(plugin, this::tick, 5L, 5L);
+        this.needleTicker = Bukkit.getScheduler().runTaskTimer(plugin, this::needleTick, 2L, 2L);
     }
 
     public CompletableFuture<Void> ready() {
@@ -191,6 +195,7 @@ public final class RaidService implements Listener {
         closed = true;
         for (Session session : new ArrayList<>(byThief.values())) finish(session, Outcome.CANCEL, "Serwer się zatrzymuje.");
         ticker.cancel();
+        needleTicker.cancel();
         store.close();
     }
 
@@ -318,9 +323,10 @@ public final class RaidService implements Listener {
         int level = Math.max(0, Math.min(RaidRules.MAX_GUARD, guard));
         Session session = new Session(id, player.getName(), level, player.getLocation().clone(), System.currentTimeMillis(), random);
         byThief.put(id, session);
+        newPin(session);
         player.showBossBar(session.bar);
         CoreSounds.play(player, CoreSounds.RAID_START, 0.9f, 1.0f);
-        Messages.info(player, "[TEST] Poziom obrony " + level + ": " + session.sequence.length + " kolorów, "
+        Messages.info(player, "[TEST] Poziom obrony " + level + ": " + RaidRules.pins(level) + " zapadek, "
                 + RaidRules.timeLimitSeconds(level) + " s, " + RaidRules.LIVES + " życia. Nic nie tracisz i nic nie zabierasz.");
         RaidLockGui.open(player, session);
     }
@@ -336,11 +342,12 @@ public final class RaidService implements Listener {
                 });
         broadcast("&#FF727F🔓 &f" + session.thiefName + " &7rozpoczął napad na magazyn działki gracza &f" + session.ownerName + "&7!");
         discordPost("🔓 Napad trwa!", "**" + session.thiefName + "** włamuje się do magazynu działki gracza **"
-                + session.ownerName + "**.\nZamek: " + session.sequence.length + " kolorów, " + RaidRules.timeLimitSeconds(guard)
+                + session.ownerName + "**.\nZamek: " + RaidRules.pins(level) + " zapadek, " + RaidRules.timeLimitSeconds(guard)
                 + " s. Obrońcy, wejdźcie na serwer!", 0xFF727F);
+        newPin(session);
         player.showBossBar(session.bar);
         CoreSounds.play(player, CoreSounds.RAID_START, 0.9f, 1.0f);
-        Messages.info(player, "Zamek ma " + session.sequence.length + " kolorów i masz " + RaidRules.timeLimitSeconds(guard)
+        Messages.info(player, "Zamek ma " + RaidRules.pins(guard) + " zapadek i masz " + RaidRules.timeLimitSeconds(guard)
                 + " s. Po " + RaidRules.ALARM_AFTER_SECONDS + " s włączy się alarm u właścicieli.");
         RaidLockGui.open(player, session);
     }
@@ -377,13 +384,11 @@ public final class RaidService implements Listener {
     private void step(Session s) {
         if (s.finished) return;
         s.units++;
-        s.phaseUnits++;
         Player player = Bukkit.getPlayer(s.thief);
         if (player == null || !player.isOnline()) {
             finish(s, Outcome.LOSE, "Wyszedłeś z gry.");
             return;
         }
-        if (s.phase == Phase.SHOW) showStep(s, player);
         if (s.units % 4 != 0) return;
         long now = System.currentTimeMillis();
         if (now >= s.deadline) {
@@ -400,27 +405,52 @@ public final class RaidService implements Listener {
             if (!s.alarmed && now - s.startedAt >= RaidRules.ALARM_AFTER_SECONDS * 1000L) alarm(s);
         }
         s.bar.progress(Math.max(0f, Math.min(1f, (float) (s.deadline - now) / (s.deadline - s.startedAt))));
-        s.bar.name(Colors.color("&#FF727F🔓 Włamanie • " + Math.max(0, (s.deadline - now + 999) / 1000) + " s"));
+        s.bar.name(Colors.color((s.demo ? "&#FFE47A🔓 TEST • " : "&#FF727F🔓 Włamanie • ") + Math.max(0, (s.deadline - now + 999) / 1000) + " s"));
     }
 
-    /** Lead-in of 3 units, then each colour glows for 2 units followed by 1 unit of darkness (a unit is 5 ticks). */
-    private void showStep(Session s, Player player) {
-        int index = (s.phaseUnits - 3) / 3;
-        int offset = (s.phaseUnits - 3) % 3;
-        if (s.phaseUnits >= 3 && index < s.sequence.length) {
-            if (offset == 0) {
-                int color = s.sequence[index];
-                RaidLockGui.render(s, color);
-                CoreSounds.play(player, CoreSounds.RAID_TONE, 0.8f, RaidLockGui.pitch(color));
-            } else if (offset == 2) {
-                RaidLockGui.render(s, -1);
+    /** A fresh pin: random zone, start, direction and speed, so no two pins (or attempts) look alike. */
+    private void newPin(Session s) {
+        s.zoneWidth = RaidRules.zoneWidth(s.guard);
+        s.zoneStart = RaidRules.zoneStart(random, s.guard);
+        int needle;
+        int tries = 0;
+        do {
+            needle = random.nextInt(RaidRules.TRACK);
+            tries++;
+        } while (tries < 8 && Math.abs(needle - (s.zoneStart + s.zoneWidth / 2)) < 3);
+        s.needle = needle;
+        s.previous = needle;
+        s.dir = random.nextBoolean() ? 1 : -1;
+        s.interval = RaidRules.pinInterval(random, s.guard);
+        s.wait = 0;
+        s.steps = 0;
+    }
+
+    /** Every 2 ticks: moves every needle that is due, sometimes turning it round (and, on the best lock, sliding the zone). */
+    private void needleTick() {
+        for (Session s : new ArrayList<>(byThief.values())) {
+            if (s.finished) continue;
+            if (++s.wait < s.interval) continue;
+            s.wait = 0;
+            s.steps++;
+            s.previous = s.needle;
+            int percent = RaidRules.reversePercent(s.guard);
+            if (percent > 0 && random.nextInt(100) < percent) s.dir = -s.dir;
+            int next = s.needle + s.dir;
+            if (next < 0 || next >= RaidRules.TRACK) {
+                s.dir = -s.dir;
+                next = s.needle + s.dir;
             }
-        }
-        if (s.phaseUnits >= 3 + 3 * s.sequence.length) {
-            s.phase = Phase.INPUT;
-            s.progress = 0;
-            RaidLockGui.render(s, -1);
-            CoreSounds.play(player, CoreSounds.RAID_INPUT, 0.8f, 1.0f);
+            s.needle = Math.max(0, Math.min(RaidRules.TRACK - 1, next));
+            if (RaidRules.zoneDrifts(s.guard) && s.steps % 6 == 0) {
+                int moved = s.zoneStart + (random.nextBoolean() ? 1 : -1);
+                s.zoneStart = Math.max(0, Math.min(RaidRules.TRACK - s.zoneWidth, moved));
+            }
+            RaidLockGui.renderTrack(s);
+            if (RaidRules.inZone(s.needle, s.zoneStart, s.zoneWidth) && !RaidRules.inZone(s.previous, s.zoneStart, s.zoneWidth)) {
+                Player player = Bukkit.getPlayer(s.thief);
+                if (player != null) CoreSounds.play(player, CoreSounds.RAID_TONE, 0.25f, 1.9f);
+            }
         }
     }
 
@@ -438,23 +468,20 @@ public final class RaidService implements Listener {
             finish(s, Outcome.LOSE, "Przerwałeś włamanie.");
             return;
         }
-        int color = RaidLockGui.colorAt(slot);
-        if (color < 0 || s.phase != Phase.INPUT) return;
-        press(s, player, color);
+        if (!RaidLockGui.latchSlot(slot)) return;
+        latch(s, player);
     }
 
-    private void press(Session s, Player player, int color) {
-        if (color == s.sequence[s.progress]) {
+    private void latch(Session s, Player player) {
+        if (RaidRules.latched(s.needle, s.previous, s.zoneStart, s.zoneWidth)) {
             s.progress++;
-            CoreSounds.play(player, CoreSounds.RAID_TONE, 0.8f, RaidLockGui.pitch(color));
-            if (s.progress >= s.sequence.length) {
+            CoreSounds.play(player, CoreSounds.RAID_TONE, 0.8f, RaidLockGui.pitch(s.progress, RaidRules.pins(s.guard)));
+            if (s.progress >= RaidRules.pins(s.guard)) {
                 finish(s, Outcome.WIN, "");
                 return;
             }
-            RaidLockGui.render(s, color);
-            Bukkit.getScheduler().runTaskLater(plugin, () -> {
-                if (!s.finished) RaidLockGui.render(s, -1);
-            }, 3L);
+            newPin(s);
+            RaidLockGui.render(s);
             return;
         }
         s.lives--;
@@ -463,11 +490,9 @@ public final class RaidService implements Listener {
             finish(s, Outcome.LOSE, "Zamek się zaciął — skończyły Ci się życia.");
             return;
         }
-        Messages.error(player, "Zła kolejność! Zamek pokaże ją jeszcze raz. Zostały życia: " + s.lives + ".");
-        s.phase = Phase.SHOW;
-        s.phaseUnits = 0;
-        s.progress = 0;
-        RaidLockGui.render(s, -1);
+        Messages.error(player, "Pudło! Zapadka się przestawiła. Zostały życia: " + s.lives + ".");
+        newPin(s);
+        RaidLockGui.render(s);
     }
 
     @EventHandler(priority = EventPriority.HIGHEST)

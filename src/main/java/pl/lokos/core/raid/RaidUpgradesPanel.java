@@ -29,7 +29,7 @@ public final class RaidUpgradesPanel implements PlotsManager.RaidUpgrades {
                 + (owner ? " &7(masz " + raids.count(viewer, "raid_guard_seal") + ")" : "");
         return GuiTheme.action(Material.SHIELD, "&#89E5BESTRAŻNIK ZAMKA: poziom " + guard + "/" + RaidRules.MAX_GUARD,
                 "&7Łup z udanego napadu: &f" + percent(guard) + " &7surowców z magazynu",
-                "&7Zamek złodzieja: &f" + RaidRules.sequenceLength(guard) + " kolorów&7, &f" + RaidRules.timeLimitSeconds(guard) + " s",
+                "&7Zamek złodzieja: &f" + RaidRules.pins(guard) + " zapadek&7, strefa &f" + RaidRules.zoneWidth(guard) + "&7, &f" + RaidRules.timeLimitSeconds(guard) + " s",
                 next,
                 rest(raid, now),
                 owner ? "&#70D6E8» Kliknij, aby wzmocnić zamek." : "&8Wzmacnia go właściciel działki.");

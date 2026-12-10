@@ -64,7 +64,7 @@ public final class RaidMenu implements Listener {
             int start = RaidRules.effectiveStart(raid, now);
             inventory.setItem(GUARD, GuiTheme.action(Material.SHIELD, "&#89E5BEStrażnik: poziom " + guard + "/" + RaidRules.MAX_GUARD,
                     "&7Łup z udanego napadu: &f" + RaidUpgradesPanel.percent(guard) + " &7surowców z magazynu",
-                    "&7Zamek złodzieja: &f" + RaidRules.sequenceLength(guard) + " kolorów&7, &f" + RaidRules.timeLimitSeconds(guard) + " s",
+                    "&7Zamek złodzieja: &f" + RaidRules.pins(guard) + " zapadek&7, strefa &f" + RaidRules.zoneWidth(guard) + "&7, &f" + RaidRules.timeLimitSeconds(guard) + " s",
                     RaidUpgradesPanel.rest(raid, now),
                     "&8Wzmocnisz go w panelu działki.",
                     "&#70D6E8» Kliknij, aby otworzyć Ulepszenia działki."));
@@ -82,7 +82,7 @@ public final class RaidMenu implements Listener {
         }
         inventory.setItem(RULES, GuiTheme.button(Material.WRITABLE_BOOK, "&#70D6E8Jak działa napad?",
                 "&7Stań na terenie &fcudzej&7 działki i kliknij PPM wytrychem.",
-                "&7Zamek pokazuje kolory - powtórz je.",
+                "&7Zatrzaskuj zapadki, gdy wskaźnik jest w zielonej strefie.",
                 "&7Sukces: zabierasz część &fmagazynu&7 (nie bloki!).",
                 "&7Porażka: tracisz kaucję " + EconomyManager.format(RaidRules.BAIL_CENTS) + ".",
                 "&7Okradziona działka odpoczywa " + (RaidRules.PLOT_COOLDOWN / RaidRules.HOUR) + " h.",
