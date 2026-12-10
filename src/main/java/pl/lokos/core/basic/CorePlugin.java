@@ -2873,7 +2873,7 @@ public final class CorePlugin extends JavaPlugin {
         }
         // Planned restart from RAWCRAFT Control: countdown boss bar, purchases paused, no combat-logout deaths.
         new pl.lokos.core.restart.NetworkRestart(this).start();
-        new pl.lokos.core.restart.PanelNotices(this).start();
+        new pl.lokos.core.restart.PanelNotices(this).mailbox(mailbox).start();
         try{com.github.retrooper.packetevents.PacketEvents.getAPI().init();}
         catch(RuntimeException|LinkageError failure){
             getLogger().log(java.util.logging.Level.SEVERE,
