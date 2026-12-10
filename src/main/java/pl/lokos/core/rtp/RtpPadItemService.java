@@ -251,37 +251,60 @@ public final class RtpPadItemService implements Listener {
      * block. No item is returned: old signed creative copies stay unusable.
      */
     /**
-     * Admin repair of a pad whose signature no longer verifies (for example after the signing key was replaced). The pad
-     * is signed again only when its SQL record exists and matches the block exactly, so nothing can be forged from thin air.
+     * Admin repair: turns the pad block being looked at into a working, freshly registered and signed pad, whatever
+     * state it was in (invalid signature, missing or mismatched SQL record). Old records of this pad and any other
+     * record at the same position are retired first. Admin only.
      */
     public void repair(Player admin){
         if(!canAdminPad.test(admin)){Messages.unknown(admin);return;}
         Block block=admin.getTargetBlockExact(8);
-        String raw=block==null?null:signedTile(block);
-        if(raw==null){Messages.error(admin,"Spójrz na postawiony blok losowego teleportu.");return;}
-        if(RtpPadPermit.verify(secret,raw).isPresent()){Messages.info(admin,"Ten teleport ma poprawny podpis, nic nie trzeba naprawiać.");return;}
-        String[] parts=raw.split(":",-1);
-        RtpPadPermit.Token token;
-        try{
-            if(parts.length!=6||!"rtp".equals(parts[0])||!"v1".equals(parts[1]))throw new IllegalArgumentException();
-            token=new RtpPadPermit.Token(UUID.fromString(parts[2]),UUID.fromString(parts[3]),RtpPadRepository.Mode.valueOf(parts[4]));
-        }catch(IllegalArgumentException unreadable){
-            Messages.error(admin,"Tego bloku nie da się naprawić: brak czytelnych danych teleportu. Usuń go i wydaj nowy (/rtp wydaj).");return;
+        if(block==null||!RtpPadMaterial.accepts(block.getType())){
+            Messages.error(admin,"Spójrz na blok losowego teleportu.");return;
         }
-        final RtpPadPermit.Token pad=token;
-        repo.find(pad.id()).whenComplete((existing,error)->onMain(()->{
-            if(!admin.isOnline()||!canAdminPad.test(admin))return;
-            if(error!=null||existing==null||!existing.id().equals(pad.id())
-                    ||!existing.world().equals(block.getWorld().getUID())
-                    ||existing.x()!=block.getX()||existing.y()!=block.getY()||existing.z()!=block.getZ()
-                    ||existing.mode()!=pad.mode()||!existing.owner().equals(pad.issuedTo())){
-                Messages.error(admin,"Dane tego teleportu nie zgadzają się z bazą. Usuń blok i wydaj nowy teleport (/rtp wydaj).");return;
+        String raw=signedTile(block);
+        RtpPadRepository.Mode mode=RtpPadRepository.Mode.SOLO;
+        UUID oldId=null;
+        if(raw!=null){
+            String[] parts=raw.split(":",-1);
+            if(parts.length>=5&&"rtp".equals(parts[0]))try{
+                oldId=UUID.fromString(parts[2]);
+                mode=RtpPadRepository.Mode.valueOf(parts[4]);
+            }catch(IllegalArgumentException ignored){}
+        }
+        final RtpPadRepository.Mode padMode=mode;
+        final UUID stale=oldId;
+        final UUID worldId=block.getWorld().getUID();
+        final int x=block.getX(),y=block.getY(),z=block.getZ();
+        repo.active().thenCompose(pads->{
+            long now=System.currentTimeMillis();
+            CompletableFuture<?> chain=CompletableFuture.completedFuture(null);
+            Set<UUID> retire=new HashSet<>();
+            if(stale!=null)retire.add(stale);
+            for(var pad:pads)
+                if(pad.world().equals(worldId)&&pad.x()==x&&pad.y()==y&&pad.z()==z)retire.add(pad.id());
+            for(UUID id:retire)chain=chain.thenCompose(v->repo.remove(id,now));
+            UUID fresh=UUID.randomUUID();
+            var desired=new RtpPadRepository.Pad(fresh,admin.getUniqueId(),worldId,x,y,z,padMode,now);
+            return chain.thenCompose(v->repo.register(desired)).thenApply(v->desired);
+        }).whenComplete((pad,error)->onMain(()->{
+            if(error!=null||pad==null){
+                plugin.getLogger().log(Level.WARNING,"RTP repair failed",error);
+                if(admin.isOnline())Messages.error(admin,"Nie udało się naprawić teleportu (błąd bazy). Spróbuj ponownie.");
+                return;
             }
-            if(!Objects.equals(raw,signedTile(block))){Messages.error(admin,"Blok zmienił się w międzyczasie. Spróbuj ponownie.");return;}
-            if(RtpPadBlocks.write(block,tokenKey,RtpPadPermit.issue(secret,pad))){
-                plugin.getLogger().warning("RTP pad "+pad.id()+" podpisany ponownie przez "+admin.getName());
-                Messages.success(admin,"Naprawiono podpis teleportu. Możesz go używać.");
-            }else Messages.error(admin,"Nie udało się zapisać podpisu w bloku.");
+            if(!RtpPadMaterial.accepts(block.getType())){
+                repo.remove(pad.id(),System.currentTimeMillis());
+                if(admin.isOnline())Messages.error(admin,"Blok zmienił się w międzyczasie.");
+                return;
+            }
+            var token=new RtpPadPermit.Token(pad.id(),pad.owner(),pad.mode());
+            if(RtpPadBlocks.write(block,tokenKey,RtpPadPermit.issue(secret,token))){
+                plugin.getLogger().warning("RTP pad naprawiony przez "+admin.getName()+": "+pad.id());
+                if(admin.isOnline())Messages.success(admin,"Naprawiono teleport. Działa od razu.");
+            }else{
+                repo.remove(pad.id(),System.currentTimeMillis());
+                if(admin.isOnline())Messages.error(admin,"Nie udało się zapisać podpisu w bloku.");
+            }
         }));
     }
 
