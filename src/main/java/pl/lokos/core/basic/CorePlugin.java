@@ -1274,10 +1274,14 @@ public final class CorePlugin extends JavaPlugin {
                         "Mistrz Oswajania Ghastów czeka na spawnie (/spawn). U niego wykluwasz Ghastusia w inkubatorze, a potem chowasz go w sakiewce. "
                         +"Dbaj o jedzenie i wodę, wybierz poduszkę i zdobywaj poziomy. Róg Przyzwania sprowadza Ghasta z daleka. "
                         +"Przedmioty z inkubatora i zwroty zawsze czekają w /odbierz.",null));
-                tips.add(new pl.lokos.core.mailbox.MailboxEntry.Draft(pl.lokos.core.mailbox.MailboxEntry.Kind.NEWS,"info:msg-offline",
+                tips.add(new pl.lokos.core.mailbox.MailboxEntry.Draft(pl.lokos.core.mailbox.MailboxEntry.Kind.NEWS,"info:msg-offline-2",
                         "Wiadomość do gracza offline",
                         "Napisz /msg <nick> <wiadomość> do kogoś, kogo nie ma na serwerze — wiadomość trafi do jego /mailbox. "
-                        +"Jeden gracz może zostawić Ci najwyżej 5 nieprzeczytanych wiadomości naraz.",null));
+                        +"Jeden gracz może zostawić Ci najwyżej tyle nieprzeczytanych wiadomości naraz, ile pozwala jego ranga: "
+                        +"Gracz "+pl.lokos.core.premium.PremiumTier.NONE.mailboxMessages()
+                        +", Premium "+pl.lokos.core.premium.PremiumTier.PREMIUM.mailboxMessages()
+                        +", Premium Plus "+pl.lokos.core.premium.PremiumTier.PLUS.mailboxMessages()
+                        +", Premium Pro "+pl.lokos.core.premium.PremiumTier.PRO.mailboxMessages()+". Wiadomość wygasa po 30 dniach.",null));
                 tips.add(new pl.lokos.core.mailbox.MailboxEntry.Draft(pl.lokos.core.mailbox.MailboxEntry.Kind.NEWS,"info:zaginione-skarby",
                         "Zaginione Skarby na spawnie",
                         "Przedmioty, których nikt nie odebrał z głowy po śmierci, trafiają do wspólnej skrzyni Zaginionych Skarbów na spawnie. Zajrzeć może każdy — kto pierwszy, ten lepszy. "

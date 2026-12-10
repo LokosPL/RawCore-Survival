@@ -159,8 +159,11 @@ public final class PrivateMessageCommand implements BasicCommand {
         if(target==null){Messages.error(player,text("reply","Brak dostępnego rozmówcy do odpowiedzi."));return;}
         send(player,target,String.join(" ",args));
     }
-    /** Limit of unread messages one player may leave in another player's /mailbox. */
-    static final int MAILBOX_LIMIT=5;
+    /** Limit of unread messages one player may leave in another player's /mailbox: 5 Gracz, 10 Premium, 15 Plus, 25 Pro. */
+    static int mailboxLimit(Player sender,RankManager ranks){
+        try{return pl.lokos.core.premium.PremiumBenefits.tier(sender,ranks).mailboxMessages();}
+        catch(RuntimeException unknown){return pl.lokos.core.premium.PremiumTier.NONE.mailboxMessages();}
+    }
     /** The recipient is offline: the message waits in their /mailbox (the same checks as for a live message). */
     private void leave(Player sender,String name,String message){
         var known=mailbox==null?null:Bukkit.getOfflinePlayerIfCached(name);
@@ -205,10 +208,11 @@ public final class PrivateMessageCommand implements BasicCommand {
             }
             return;
         }
+        final int limit=mailboxLimit(sender,ranks);
         String prefix="msg:"+sender.getUniqueId().toString().replace("-","")+":";
         var repository=mailbox.repository();
         repository.countUnreadWithPrefix(target,prefix).thenCompose(waiting->{
-            if(waiting>=MAILBOX_LIMIT)return CompletableFuture.completedFuture(-1);
+            if(waiting>=limit)return CompletableFuture.completedFuture(-1);
             var draft=new pl.lokos.core.mailbox.MailboxEntry.Draft(pl.lokos.core.mailbox.MailboxEntry.Kind.INFO,
                     prefix+now,"Wiadomość od "+sender.getName(),clean,null,0,now+30L*24*3_600_000L);
             return mailbox.notify(target,draft).thenApply(added->added?waiting+1:-2);
@@ -218,12 +222,12 @@ public final class PrivateMessageCommand implements BasicCommand {
                 if(!sender.isOnline())return;
                 if(error!=null){plugin.getLogger().warning("Nie zapisano wiadomości w skrzynce: "+error);
                     Messages.error(sender,text("msg","Nie udało się zostawić wiadomości. Spróbuj ponownie."));return;}
-                if(count==-1){Messages.error(sender,text("msg","Ten gracz ma już od Ciebie {max} nieprzeczytanych wiadomości w skrzynce. Poczekaj, aż je przeczyta.","max",String.valueOf(MAILBOX_LIMIT)));return;}
+                if(count==-1){Messages.error(sender,text("msg","Ten gracz ma już od Ciebie {max} nieprzeczytanych wiadomości w skrzynce. Poczekaj, aż je przeczyta.","max",String.valueOf(limit)));return;}
                 if(count<0){Messages.error(sender,text("msg","Nie udało się zostawić wiadomości."));return;}
                 messages.delivered(sender.getUniqueId(),target,System.currentTimeMillis());
                 sender.sendMessage(net.kyori.adventure.text.Component.empty());
                 sender.sendMessage(PrivateMessageStyle.sent(CoreSounds.packLoaded(sender),targetName,clean));
-                Messages.info(sender,text("msg","{player} jest offline. Wiadomość czeka w jego /mailbox ({n}/{max}).","player",targetName,"n",String.valueOf(count),"max",String.valueOf(MAILBOX_LIMIT)));
+                Messages.info(sender,text("msg","{player} jest offline. Wiadomość czeka w jego /mailbox ({n}/{max}).","player",targetName,"n",String.valueOf(count),"max",String.valueOf(limit)));
                 sender.sendMessage(net.kyori.adventure.text.Component.empty());
                 chime(sender,CoreSounds.MSG_SEND,0.6f);
             });
