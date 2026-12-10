@@ -2338,6 +2338,10 @@ public final class CorePlugin extends JavaPlugin {
                 monitoring.measured("skrzynie.hologramy",()->{
                     if(persistentModulesReady)crates.tick();
                 }),20L,20L);
+        getServer().getScheduler().runTaskTimer(this,
+                monitoring.measured("skrzynie.particle",()->{
+                    if(persistentModulesReady)crates.particleTick();
+                }),20L,2L);
         getServer().getScheduler().runTaskTimer(this,()->{
             if(persistentModulesReady&&crateBattles!=null)crateBattles.tick();
         },20L,20L);
@@ -2443,6 +2447,7 @@ public final class CorePlugin extends JavaPlugin {
                     new pl.lokos.core.commands.admin.PiggybankCommand(piggybank));
             getServer().getScheduler().runTaskTimer(this,
                     monitoring.measured("rynek.skarbonka",piggybank::tick),60L,20L);
+            getServer().getScheduler().runTaskTimer(this,piggybank::particleTick,60L,2L);
         }
         if(database!=null&&events!=null){
             try{

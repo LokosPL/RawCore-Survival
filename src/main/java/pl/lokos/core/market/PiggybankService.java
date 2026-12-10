@@ -716,7 +716,6 @@ public final class PiggybankService implements Listener,AutoCloseable {
             }));
         }
         render();
-        if(!drawing)emitIdleRing(now);
         if(recoveryBlocked)return; // Fail-closed on malformed/inaccessible journal.
         if(!drawing&&now-lastMenuRefresh>=10_000L){
             lastMenuRefresh=now;
@@ -794,24 +793,28 @@ public final class PiggybankService implements Listener,AutoCloseable {
                     "&#FFE47A• &#BBC8D7Rozpoczęło się losowanie skarbonki. &#FFE47A/spawn"));
     }
     /** Low-cost always-on rings; nearby clients only, no persistent entities. */
-    private void emitIdleRing(long now){
-        if(now/1000L%2!=0)return;
+    private long ringStep;
+    /** Every 2 ticks: a short moving arc of both rings and a glint, so the idle swirl is smooth. */
+    public void particleTick(){
+        if(closed||!plugin.isEnabled()||drawing||recoveryBlocked)return;
         Location center=location();
         if(center==null)return;
-        float phase=(float)(now/1100d);
+        long step=ringStep++;
+        float phase=(float)(step*.11);
         var warm=new Particle.DustOptions(Color.fromRGB(255,204,85),1.35f);
         var cold=new Particle.DustOptions(Color.fromRGB(115,216,246),1.10f);
+        var warmRing=pl.lokos.core.crates.CrateOrbit.circle(24,1.13,.28,phase);
+        var coldRing=pl.lokos.core.crates.CrateOrbit.tilted(18,.86,.72,-phase,Math.PI/3.0);
         for(Player spectator:center.getWorld().getNearbyPlayers(center,30)){
-            for(var point:pl.lokos.core.crates.CrateOrbit.circle(24,1.13,.28,phase))
+            for(int i=(int)(step%4);i<warmRing.size();i+=4){var point=warmRing.get(i);
                 spectator.spawnParticle(Particle.DUST,center.clone().add(
-                        point.x(),point.y(),point.z()),1,0,0,0,0,warm);
-            for(var point:pl.lokos.core.crates.CrateOrbit.tilted(
-                    18,.86,.72,-phase,Math.PI/3.0))
+                        point.x(),point.y(),point.z()),1,0,0,0,0,warm);}
+            for(int i=(int)(step%4);i<coldRing.size();i+=4){var point=coldRing.get(i);
                 spectator.spawnParticle(Particle.DUST,center.clone().add(
-                        point.x(),point.y(),point.z()),1,0,0,0,0,cold);
-            spectator.spawnParticle(Particle.END_ROD,
+                        point.x(),point.y(),point.z()),1,0,0,0,0,cold);}
+            if(step%3==0)spectator.spawnParticle(Particle.END_ROD,
                     center.clone().add(0,1.5+.12*Math.sin(phase),0),
-                    2,.15,.2,.15,.015);
+                    1,.15,.2,.15,.01);
         }
     }
     private void emitEffects(long now){
