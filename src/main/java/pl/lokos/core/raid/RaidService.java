@@ -342,7 +342,7 @@ public final class RaidService implements Listener {
                 });
         broadcast("&#FF727F🔓 &f" + session.thiefName + " &7rozpoczął napad na magazyn działki gracza &f" + session.ownerName + "&7!");
         discordPost("🔓 Napad trwa!", "**" + session.thiefName + "** włamuje się do magazynu działki gracza **"
-                + session.ownerName + "**.\nZamek: " + RaidRules.pins(level) + " zapadek, " + RaidRules.timeLimitSeconds(guard)
+                + session.ownerName + "**.\nZamek: " + RaidRules.pins(guard) + " zapadek, " + RaidRules.timeLimitSeconds(guard)
                 + " s. Obrońcy, wejdźcie na serwer!", 0xFF727F);
         newPin(session);
         player.showBossBar(session.bar);
