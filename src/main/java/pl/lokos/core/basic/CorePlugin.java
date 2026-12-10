@@ -1765,8 +1765,15 @@ public final class CorePlugin extends JavaPlugin {
         if(plots!=null){plots.setRankingEligible(ranked);rankManager.addChangeListener(snapshot->plots.refreshTopCache());}
         if(events!=null)events.setRankingEligible(ranked);
         if(seasonEvents!=null)seasonEvents.setRankingEligible(ranked);
-        if(abyss!=null)abyss.setEventEligible(ranked);
-        if(crateBattles!=null)crateBattles.setEventEligible(ranked);
+        // Staff normally stay out of events, but a staff member who also holds a paid Premium rank on this server may play.
+        java.util.function.Predicate<java.util.UUID> eventRanked=id->{
+            if(ranked.test(id))return true;
+            if(!rankManager.ready())return false;
+            var grant=rankManager.snapshot().visibleGrant(id,System.currentTimeMillis());
+            return grant!=null&&!pl.lokos.core.network.PremiumTier.NONE.equals(pl.lokos.core.network.PremiumTier.of(grant.rank()));
+        };
+        if(abyss!=null)abyss.setEventEligible(eventRanked);
+        if(crateBattles!=null)crateBattles.setEventEligible(eventRanked);
         if(border!=null){rankManager.addChangeListener(snapshot->border.enforceGrowthPause());border.setActivityEligible(ranked);border.setGrowthBlocked(()->!rankManager.ready());}
         if(database!=null){
             // Optional Nether timetable/holograms are not authentication data.

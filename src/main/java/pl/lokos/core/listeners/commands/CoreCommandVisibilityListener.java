@@ -129,7 +129,8 @@ public final class CoreCommandVisibilityListener implements Listener {
     }
 
     private boolean canUse(Player player,String permission){
-        if("core.commands.paczka".equals(permission))return true;
+        // Paczka and the mailbox are open to everyone (the command wrapper already says so); older rank configs lack their nodes.
+        if("core.commands.paczka".equals(permission)||"core.commands.mailbox".equals(permission))return true;
         // MSG jest publiczne domyślnie, a odrębne uprawnienia Core chronią administrację.
         if(modules!=null){
             for(String id:modules.identifiers()){
