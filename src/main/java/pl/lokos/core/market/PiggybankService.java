@@ -812,6 +812,8 @@ public final class PiggybankService implements Listener,AutoCloseable {
             for(int i=(int)(step%4);i<coldRing.size();i+=4){var point=coldRing.get(i);
                 spectator.spawnParticle(Particle.DUST,center.clone().add(
                         point.x(),point.y(),point.z()),1,0,0,0,0,cold);}
+            spectator.spawnParticle(Particle.END_ROD,center.clone().add(Math.cos(step*.57)*.45,.1,Math.sin(step*.57)*.45),
+                    0,0,1,0,0.05);
             if(step%3==0)spectator.spawnParticle(Particle.END_ROD,
                     center.clone().add(0,1.5+.12*Math.sin(phase),0),
                     1,.15,.2,.15,.01);
