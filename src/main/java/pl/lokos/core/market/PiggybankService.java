@@ -442,8 +442,8 @@ public final class PiggybankService implements Listener,AutoCloseable {
                 "&#E8EEF6Zebrano łącznie: "+total,
                 "&#E8EEF6Pula na dziś: "+pool,
                 "&#3FD6C6&lBank serwera: &#FFE47A"+(coinflipBank<0?"brak":EconomyManager.format(coinflipBank)+" $"),
-                "&#687A8CCodziennie +500–5 000 $ • następne za: "+bankNextText(System.currentTimeMillis()),
-                "&#687A8CDokładają się też przegrane i opłaty z rynku. Gra: /coinflip",
+                "&#B8C7D8Codziennie +500–5 000 $ • następne za: "+bankNextText(System.currentTimeMillis()),
+                "&#B8C7D8Dokładają się też przegrane i opłaty z rynku. Gra: /coinflip",
                 "&#E8EEF6Losowanie: &#9CF2FF20:00 &#687A8C• &#FFE47A"+
                         timeToDraw(System.currentTimeMillis()))));
         if(recoveryBlocked){
@@ -644,18 +644,24 @@ public final class PiggybankService implements Listener,AutoCloseable {
                         cached.winners().getFirst().name(),"Anonimowy zwycięzca");
         String bank=coinflipBank<0?"brak":EconomyManager.format(coinflipBank)+" $";
         long clock=System.currentTimeMillis();
-        hologram.text(Colors.color("&#FFD24A&l✦ SKARBONKA SERWERA ✦"+
-                "\n&#A8B7C9Pula do losowania: "+pending+
-                "\n&#A8B7C9Zebrano łącznie: "+all+
+        var gap=net.kyori.adventure.text.Component.text(" ");
+        var pig=pl.lokos.core.manager.SidebarSkin.glyph("bag");
+        var vault=pl.lokos.core.manager.SidebarSkin.glyph("wallet");
+        hologram.text(net.kyori.adventure.text.Component.empty()
+                .append(pig).append(gap).append(Colors.color("&#FFD24A&lSKARBONKA SERWERA")).append(gap).append(pig)
+                .append(Colors.color(
+                "\n&#DCE5F0Pula do losowania: "+pending+
+                "\n&#DCE5F0Zebrano łącznie: "+all+
                 "\n"+status+
-                "\n&#A8B7C9Ostatni zwycięzca: &#FFE47A"+last+
-                "\n&#3A4452&m                              "+
-                "\n&#3FD6C6&l❖ BANK SERWERA ❖"+
-                "\n&#A8B7C9Saldo: &#3FD6C6&l"+bank+
-                "\n&#A8B7C9Zasilanie: &#89E5B0codziennie +500–5 000 $"+
-                "\n&#A8B7C9Następne za: "+bankNextText(clock)+
-                "\n&#687A8CZasila gry: &#9CF2FF/coinflip"+
-                "\n\n&#6FE3CFKliknij prawym, aby &notworzyć"));
+                "\n&#DCE5F0Ostatni zwycięzca: &#FFE47A"+last+"\n "))
+                .append(net.kyori.adventure.text.Component.newline())
+                .append(vault).append(gap).append(Colors.color("&#3FD6C6&lBANK SERWERA")).append(gap).append(vault)
+                .append(Colors.color(
+                "\n&#DCE5F0Saldo: &#3FD6C6&l"+bank+
+                "\n&#DCE5F0Zasilanie: &#89E5B0codziennie +500–5 000 $"+
+                "\n&#DCE5F0Następne za: "+bankNextText(clock)+
+                "\n&#B8C7D8Zasila grę: &#9CF2FF/coinflip"+
+                "\n\n&#6FE3CFKliknij prawym, aby &notworzyć")));
     }
     /** Refresh only players who are still watching their original GUI. */
     private void refreshViewers(){
