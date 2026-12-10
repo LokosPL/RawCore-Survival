@@ -250,6 +250,41 @@ public final class RtpPadItemService implements Listener {
      * Owner-only removal. Revoke the durable ACTIVE SQL row before mutating the
      * block. No item is returned: old signed creative copies stay unusable.
      */
+    /**
+     * Admin repair of a pad whose signature no longer verifies (for example after the signing key was replaced). The pad
+     * is signed again only when its SQL record exists and matches the block exactly, so nothing can be forged from thin air.
+     */
+    public void repair(Player admin){
+        if(!canAdminPad.test(admin)){Messages.unknown(admin);return;}
+        Block block=admin.getTargetBlockExact(8);
+        String raw=block==null?null:signedTile(block);
+        if(raw==null){Messages.error(admin,"Spójrz na postawiony blok losowego teleportu.");return;}
+        if(RtpPadPermit.verify(secret,raw).isPresent()){Messages.info(admin,"Ten teleport ma poprawny podpis, nic nie trzeba naprawiać.");return;}
+        String[] parts=raw.split(":",-1);
+        RtpPadPermit.Token token;
+        try{
+            if(parts.length!=6||!"rtp".equals(parts[0])||!"v1".equals(parts[1]))throw new IllegalArgumentException();
+            token=new RtpPadPermit.Token(UUID.fromString(parts[2]),UUID.fromString(parts[3]),RtpPadRepository.Mode.valueOf(parts[4]));
+        }catch(IllegalArgumentException unreadable){
+            Messages.error(admin,"Tego bloku nie da się naprawić: brak czytelnych danych teleportu. Usuń go i wydaj nowy (/rtp wydaj).");return;
+        }
+        final RtpPadPermit.Token pad=token;
+        repo.find(pad.id()).whenComplete((existing,error)->onMain(()->{
+            if(!admin.isOnline()||!canAdminPad.test(admin))return;
+            if(error!=null||existing==null||!existing.id().equals(pad.id())
+                    ||!existing.world().equals(block.getWorld().getUID())
+                    ||existing.x()!=block.getX()||existing.y()!=block.getY()||existing.z()!=block.getZ()
+                    ||existing.mode()!=pad.mode()||!existing.owner().equals(pad.issuedTo())){
+                Messages.error(admin,"Dane tego teleportu nie zgadzają się z bazą. Usuń blok i wydaj nowy teleport (/rtp wydaj).");return;
+            }
+            if(!Objects.equals(raw,signedTile(block))){Messages.error(admin,"Blok zmienił się w międzyczasie. Spróbuj ponownie.");return;}
+            if(RtpPadBlocks.write(block,tokenKey,RtpPadPermit.issue(secret,pad))){
+                plugin.getLogger().warning("RTP pad "+pad.id()+" podpisany ponownie przez "+admin.getName());
+                Messages.success(admin,"Naprawiono podpis teleportu. Możesz go używać.");
+            }else Messages.error(admin,"Nie udało się zapisać podpisu w bloku.");
+        }));
+    }
+
     public void remove(Player owner){
         if(!canAdminPad.test(owner)){
             Messages.unknown(owner);return;

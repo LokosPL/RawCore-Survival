@@ -33,6 +33,11 @@ public final class RtpAdminCommand implements BasicCommand {
             else items.remove(player);
             return;
         }
+        if(args.length==1&&args[0].equalsIgnoreCase("napraw")){
+            if(items==null)Messages.error(player,"Podpis RTP jest niedostepny.");
+            else items.repair(player);
+            return;
+        }
         if(args.length==2&&args[0].equalsIgnoreCase("wydaj")){
             if(items==null){
                 Messages.error(player,"Wydawanie RTP jest wyłączone: brak klucza podpisu.");
@@ -46,11 +51,11 @@ public final class RtpAdminCommand implements BasicCommand {
             items.issue(player,mode);
             return;
         }
-        Messages.usage(player,"/rtp [gui|lista|wydaj solo|grupa|usun]");
+        Messages.usage(player,"/rtp [gui|lista|wydaj solo|grupa|usun|napraw]");
     }
     @Override public Collection<String> suggest(CommandSourceStack source,String[] args){
         if(!canUse(source.getSender()))return List.of();
-        if(args.length==1)return List.of("gui","lista","wydaj","usun");
+        if(args.length==1)return List.of("gui","lista","wydaj","usun","napraw");
         if(args.length==2&&args[0].equalsIgnoreCase("wydaj"))
             return List.of("solo","grupa");
         return List.of();
