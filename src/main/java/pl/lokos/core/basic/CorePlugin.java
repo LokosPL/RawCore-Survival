@@ -2741,7 +2741,7 @@ public final class CorePlugin extends JavaPlugin {
             getServer().getScheduler().runTaskTimer(this,
                     monitoring.measured("rangi.synchronizacja", rankManager::syncOnline), 200L, 200L);
             // Last 24 h of a timed rank: boss bar with the countdown on this mode.
-            rankExpiryBar=new pl.lokos.core.premium.RankExpiryBar(rankManager,"Survival");
+            rankExpiryBar=new pl.lokos.core.premium.RankExpiryBar(rankManager,"Survival").mailbox((id,draft)->{if(mailbox!=null)mailbox.notify(id,draft);});
             getServer().getPluginManager().registerEvents(rankExpiryBar,this);
             getServer().getScheduler().runTaskTimer(this,
                     monitoring.measured("rangi.wygasa-pasek", rankExpiryBar::tick), 40L, 20L);
