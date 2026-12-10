@@ -114,6 +114,51 @@ public final class PiggybankService implements Listener,AutoCloseable {
     private String startedDay="";
     /** Coinflip bank (cents) as last read from SQL; -1 until the first read. */
     private volatile long coinflipBank=-1;
+    private volatile long bankNextTopUp=-1;
+    private volatile boolean bankTopUpRunning;
+    private volatile pl.lokos.core.notifications.DiscordFeed discord=pl.lokos.core.notifications.DiscordFeed.NONE;
+    public void setDiscordFeed(pl.lokos.core.notifications.DiscordFeed feed){
+        discord=feed==null?pl.lokos.core.notifications.DiscordFeed.NONE:feed;
+    }
+    private java.nio.file.Path bankFile(){return plugin.getDataFolder().toPath().resolve("Bank-serwera-doladowanie.txt");}
+    /** Once a day the server itself tops up the Coinflip bank with a random 500-5000 $ and announces it. */
+    private void dailyBankTopUp(long now){
+        if(bankTopUpRunning)return;
+        if(bankNextTopUp<0){
+            try{
+                var file=bankFile();
+                bankNextTopUp=java.nio.file.Files.exists(file)?Long.parseLong(java.nio.file.Files.readString(file).trim()):0L;
+            }catch(Exception unreadable){bankNextTopUp=0L;}
+        }
+        if(now<bankNextTopUp)return;
+        bankTopUpRunning=true;
+        long dollars=java.util.concurrent.ThreadLocalRandom.current().nextLong(500,5001);
+        economy.coinflipTopUp(dollars*100L).whenComplete((balance,error)->{
+            try{
+                if(error!=null){
+                    plugin.getLogger().log(Level.WARNING,"Bank serwera: nie udało się doładować",error);
+                    return;
+                }
+                long next=now+24L*3_600_000L;
+                try{java.nio.file.Files.writeString(bankFile(),Long.toString(next));}
+                catch(java.io.IOException failure){plugin.getLogger().log(Level.WARNING,"Bank serwera: nie zapisano terminu",failure);}
+                bankNextTopUp=next;coinflipBank=balance;
+                String amount=EconomyManager.format(dollars*100L);
+                String total=EconomyManager.format(balance);
+                discord.post("Bank serwera zasilony",
+                        "Skarbiec serwera dorzucił **"+amount+" $** do Banku Coinflipa.\n\nSaldo banku: **"+total+" $**\n"
+                        +"Zagraj w `/coinflip` i spróbuj szczęścia! Kolejne zasilenie za 24 godziny.",0x3FD6C6);
+                main(()->Bukkit.broadcast(Colors.color("&#3FD6C6&l✦ BANK SERWERA &#E8EEF6zasilony o &#FFE47A"+amount
+                        +" $ &#687A8C• &#E8EEF6saldo: &#FFE47A"+total+" $ &#687A8C• &#9CF2FF/coinflip")));
+            }finally{bankTopUpRunning=false;}
+        });
+    }
+    private String bankNextText(long now){
+        long t=bankNextTopUp;
+        if(t<0)return "&#FFE47Aza chwilę";
+        long m=Math.max(0,(t-now+59_999L)/60_000L);
+        return "&#FFE47A"+(m>=60?(m/60)+" godz. "+(m%60)+" min":Math.max(1,m)+" min");
+    }
     private long lastRefresh,endsAt,lastSpin,lastDailyCheck,lastMenuRefresh,lastReelSound;
     private org.bukkit.scheduler.BukkitTask acceleratedReel;
     private boolean drawing,cracked,closed,recoveryBlocked,selectingWinner;
@@ -396,8 +441,9 @@ public final class PiggybankService implements Listener,AutoCloseable {
                 "&#FFE47A&lSKARBONKA SERWERA",
                 "&#E8EEF6Zebrano łącznie: "+total,
                 "&#E8EEF6Pula na dziś: "+pool,
-                "&#9CF2FFBank Coinflipa: &#FFE47A"+(coinflipBank<0?"brak":EconomyManager.format(coinflipBank)+" $"),
-                "&#687A8CZasilają go przegrane i 1% z rynku. Gra: /coinflip",
+                "&#3FD6C6&lBank serwera: &#FFE47A"+(coinflipBank<0?"brak":EconomyManager.format(coinflipBank)+" $"),
+                "&#687A8CCodziennie +500–5 000 $ • następne za: "+bankNextText(System.currentTimeMillis()),
+                "&#687A8CDokładają się też przegrane i opłaty z rynku. Gra: /coinflip",
                 "&#E8EEF6Losowanie: &#9CF2FF20:00 &#687A8C• &#FFE47A"+
                         timeToDraw(System.currentTimeMillis()))));
         if(recoveryBlocked){
@@ -597,12 +643,18 @@ public final class PiggybankService implements Listener,AutoCloseable {
                 publicName(cached.winners().getFirst().id(),
                         cached.winners().getFirst().name(),"Anonimowy zwycięzca");
         String bank=coinflipBank<0?"brak":EconomyManager.format(coinflipBank)+" $";
-        hologram.text(Colors.color("&#FFE47A&l✦ SKARBONKA SERWERA ✦"+
-                "\n&#E8EEF6Pula do losowania: "+pending+
+        long clock=System.currentTimeMillis();
+        hologram.text(Colors.color("&#FFD24A&l✦ SKARBONKA SERWERA ✦"+
+                "\n&#A8B7C9Pula do losowania: "+pending+
                 "\n&#A8B7C9Zebrano łącznie: "+all+
-                "\n&#9CF2FFBank Coinflipa: &#FFE47A"+bank+
                 "\n"+status+
                 "\n&#A8B7C9Ostatni zwycięzca: &#FFE47A"+last+
+                "\n&#3A4452&m                              "+
+                "\n&#3FD6C6&l❖ BANK SERWERA ❖"+
+                "\n&#A8B7C9Saldo: &#3FD6C6&l"+bank+
+                "\n&#A8B7C9Zasilanie: &#89E5B0codziennie +500–5 000 $"+
+                "\n&#A8B7C9Następne za: "+bankNextText(clock)+
+                "\n&#687A8CZasila gry: &#9CF2FF/coinflip"+
                 "\n\n&#6FE3CFKliknij prawym, aby &notworzyć"));
     }
     /** Refresh only players who are still watching their original GUI. */
@@ -647,6 +699,7 @@ public final class PiggybankService implements Listener,AutoCloseable {
         long now=System.currentTimeMillis();
         if(now-lastRefresh>=60_000L){
             lastRefresh=now;
+            dailyBankTopUp(now);
             economy.coinflipBankBalance().whenComplete((bank,bankError)->{if(bankError==null&&bank!=null)coinflipBank=bank;});
             repository.summary().whenComplete((value,error)->main(()->{
                 if(error!=null){

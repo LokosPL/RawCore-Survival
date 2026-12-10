@@ -2429,6 +2429,7 @@ public final class CorePlugin extends JavaPlugin {
                     new pl.lokos.core.market.PiggybankService(
                             this,new pl.lokos.core.market.PiggybankRepository(database),
                             economy,regionManager,rankManager,sessionGate,bossBars));
+            piggybank.setDiscordFeed(this::publishDiscordGameEvent);
             piggybank.setModelAudience(player->eventResourcePack!=null&&eventResourcePack.modelsReady(player));
             marketService.onFeeCommitted(piggybank::deposit);
             coinflipService.onLossCommitted(piggybank::deposit);
