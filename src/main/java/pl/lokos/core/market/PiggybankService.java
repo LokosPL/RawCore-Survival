@@ -112,6 +112,8 @@ public final class PiggybankService implements Listener,AutoCloseable {
     private final Map<UUID,ItemStack> reelHeads=new HashMap<>();
     private PiggybankRepository.Summary cached;
     private String startedDay="";
+    /** Coinflip bank (cents) as last read from SQL; -1 until the first read. */
+    private volatile long coinflipBank=-1;
     private long lastRefresh,endsAt,lastSpin,lastDailyCheck,lastMenuRefresh,lastReelSound;
     private org.bukkit.scheduler.BukkitTask acceleratedReel;
     private boolean drawing,cracked,closed,recoveryBlocked,selectingWinner;
@@ -394,10 +396,8 @@ public final class PiggybankService implements Listener,AutoCloseable {
                 "&#FFE47A&lSKARBONKA SERWERA",
                 "&#E8EEF6Zebrano łącznie: "+total,
                 "&#E8EEF6Pula na dziś: "+pool,
-                "&#E8EEF6Rynek: &#FFE47A"+
-                        (sum==null?"brak":EconomyManager.format(sum.marketAvailableCents())+" $")+
-                        " &#687A8C• &#A8B7C9Archiwum coinflip: &#FFE47A"+
-                        (sum==null?"brak":EconomyManager.format(sum.coinflipAvailableCents())+" $"),
+                "&#9CF2FFBank Coinflipa: &#FFE47A"+(coinflipBank<0?"brak":EconomyManager.format(coinflipBank)+" $"),
+                "&#687A8CZasilają go przegrane i 1% z rynku. Gra: /coinflip",
                 "&#E8EEF6Losowanie: &#9CF2FF20:00 &#687A8C• &#FFE47A"+
                         timeToDraw(System.currentTimeMillis()))));
         if(recoveryBlocked){
@@ -596,15 +596,11 @@ public final class PiggybankService implements Listener,AutoCloseable {
         String last=cached==null||cached.winners().isEmpty()?"brak":
                 publicName(cached.winners().getFirst().id(),
                         cached.winners().getFirst().name(),"Anonimowy zwycięzca");
-        String market=cached==null?"brak":
-                EconomyManager.format(cached.marketAvailableCents())+" $";
-        String coinflip=cached==null?"brak":
-                EconomyManager.format(cached.coinflipAvailableCents())+" $";
-        hologram.text(Colors.color("&#FFE47A&lSKARBONKA SERWERA"+
-                "\n&#A8B7C9Zebrano od początku: "+all+
-                "\n&#A8B7C9Pula do losowania: "+pending+
-                "\n&#A8B7C9Rynek: &#FFE47A"+market+
-                " &#687A8C• &#A8B7C9Dawny coinflip: &#FFE47A"+coinflip+
+        String bank=coinflipBank<0?"brak":EconomyManager.format(coinflipBank)+" $";
+        hologram.text(Colors.color("&#FFE47A&l✦ SKARBONKA SERWERA ✦"+
+                "\n&#E8EEF6Pula do losowania: "+pending+
+                "\n&#A8B7C9Zebrano łącznie: "+all+
+                "\n&#9CF2FFBank Coinflipa: &#FFE47A"+bank+
                 "\n"+status+
                 "\n&#A8B7C9Ostatni zwycięzca: &#FFE47A"+last+
                 "\n\n&#6FE3CFKliknij prawym, aby &notworzyć"));
@@ -651,6 +647,7 @@ public final class PiggybankService implements Listener,AutoCloseable {
         long now=System.currentTimeMillis();
         if(now-lastRefresh>=60_000L){
             lastRefresh=now;
+            economy.coinflipBankBalance().whenComplete((bank,bankError)->{if(bankError==null&&bank!=null)coinflipBank=bank;});
             repository.summary().whenComplete((value,error)->main(()->{
                 if(error!=null){
                     plugin.getLogger().log(Level.WARNING,"Skarbonka: nie odczytano salda SQL",error);

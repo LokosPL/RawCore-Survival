@@ -40,6 +40,19 @@ public final class PrivateMessageStyle {
         return line(icon(pack, false), sender, name(sender), Component.text("Ty", SELF), message, false);
     }
 
+    /** Second line under the sent message when the recipient is offline: where it went and how full the box is. */
+    public static Component offlineNote(String target, int count, int max) {
+        TextColor counter = count >= max ? TextColor.color(0xFF727F) : TextColor.color(0x89E5B0);
+        return Component.empty()
+                .append(Component.text("   ↳ ", SEPARATOR))
+                .append(name(target))
+                .append(Component.text(" jest offline ", SELF))
+                .append(Component.text("• ", SEPARATOR))
+                .append(Component.text("wiadomość czeka w jego skrzynce ", SELF))
+                .append(Component.text("(" + count + "/" + max + ")", counter))
+                .hoverEvent(HoverEvent.showText(Component.text("Gracz zobaczy ją w /mailbox po wejściu na serwer.", NamedTextColor.GRAY)));
+    }
+
     private static Component line(Component icon, String other, Component from, Component to, String message, boolean sent) {
         HoverEvent<Component> hover = HoverEvent.showText(Component.text("Kliknij, aby napisać do ", NamedTextColor.GRAY)
                 .append(Component.text(other, NAME)));

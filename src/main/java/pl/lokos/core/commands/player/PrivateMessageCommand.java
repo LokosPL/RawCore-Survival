@@ -225,10 +225,8 @@ public final class PrivateMessageCommand implements BasicCommand {
                 if(count==-1){Messages.error(sender,text("msg","Ten gracz ma już od Ciebie {max} nieprzeczytanych wiadomości w skrzynce. Poczekaj, aż je przeczyta.","max",String.valueOf(limit)));return;}
                 if(count<0){Messages.error(sender,text("msg","Nie udało się zostawić wiadomości."));return;}
                 messages.delivered(sender.getUniqueId(),target,System.currentTimeMillis());
-                sender.sendMessage(net.kyori.adventure.text.Component.empty());
                 sender.sendMessage(PrivateMessageStyle.sent(CoreSounds.packLoaded(sender),targetName,clean));
-                Messages.info(sender,text("msg","{player} jest offline. Wiadomość czeka w jego /mailbox ({n}/{max}).","player",targetName,"n",String.valueOf(count),"max",String.valueOf(limit)));
-                sender.sendMessage(net.kyori.adventure.text.Component.empty());
+                sender.sendMessage(PrivateMessageStyle.offlineNote(targetName,count,limit));
                 chime(sender,CoreSounds.MSG_SEND,0.6f);
             });
         });
