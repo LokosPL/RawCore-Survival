@@ -355,12 +355,12 @@ public final class LostFoundService implements Listener,AutoCloseable {
             Location loc=new Location(world,site.x()+.5,site.y()+1.8,site.z()+.5);
             if(!onSpawn(loc)||world.getBlockAt(site.x(),site.y(),site.z()).getType()!=Material.ENDER_CHEST)continue;
             valid.add(site.id());TextDisplay display=holograms.get(site.id());
-            if(display==null||!display.isValid()){display=world.spawn(loc,TextDisplay.class,d->{d.setPersistent(false);d.setBillboard(Display.Billboard.CENTER);d.setShadowed(true);d.setViewRange(.75f);d.setLineWidth(320);});holograms.put(site.id(),display);}
+            if(display==null||!display.isValid()){display=world.spawn(loc,TextDisplay.class,d->{d.setPersistent(false);d.setDefaultBackground(false);d.setBackgroundColor(org.bukkit.Color.fromARGB(0,0,0,0));d.setBillboard(Display.Billboard.CENTER);d.setShadowed(true);d.setViewRange(.75f);d.setLineWidth(320);});holograms.put(site.id(),display);}
             // Siblings of an empty root: a child of the chest would inherit its font (core:treasure) and turn the
             // whole text into missing-glyph boxes.
             display.text(net.kyori.adventure.text.Component.text().append(chest()).append(Colors.color(" &#FFE47AZaginione Skarby Spawna ")).append(chest())
                     .append(Colors.color("\n&#BBC8D7Czeka: &#89E5B0"+stats.items()+" przedmiotów &#BBC8D7• następne za &#70D6E8"+String.format(Locale.ROOT,"%d:%02d",seconds/60,seconds%60)
-                            +"\n&#A8B7C9Kliknij, aby zajrzeć • kto pierwszy, ten lepszy!\n&#687A8CKażdy przedmiot znika po "+EXPIRY_HOURS+" h")).build());
+                            +"\n&#E8EDF2Kliknij, aby zajrzeć • &#FFE47Akto pierwszy, ten lepszy!\n&#FF9E7AKażdy przedmiot znika po "+EXPIRY_HOURS+" h")).build());
         }
         for(UUID id:new HashSet<>(holograms.keySet()))if(!valid.contains(id)){holograms.remove(id).remove();}
     }

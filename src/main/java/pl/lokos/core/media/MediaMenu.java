@@ -80,6 +80,22 @@ public final class MediaMenu implements Listener {
         };
     }
 
+    /** Paragraphs wrapped to the tooltip width, each line in the given colour. */
+    static String[] lines(String color, String... paragraphs) {
+        List<String> out = new ArrayList<>();
+        for (String paragraph : paragraphs) {
+            if (paragraph.startsWith("&#")) { out.add(paragraph); continue; }
+            StringBuilder line = new StringBuilder();
+            for (String word : paragraph.split(" ")) {
+                if (line.length() > 0 && line.length() + 1 + word.length() > 38) { out.add(color + line); line.setLength(0); }
+                if (line.length() > 0) line.append(' ');
+                line.append(word);
+            }
+            if (line.length() > 0) out.add(color + line);
+        }
+        return out.toArray(String[]::new);
+    }
+
     private void main(Runnable task) {
         if (Bukkit.isPrimaryThread()) task.run();
         else Bukkit.getScheduler().runTask(plugin, task);
@@ -110,19 +126,24 @@ public final class MediaMenu implements Listener {
         m.inv = Bukkit.createInventory(m, 54, Colors.guiTitle(GuiTheme.title(MediaInfo.TITLE)));
         ProfileGuiStyle.fill(m.inv);
         put(m, 4, GuiTheme.button(Material.SPYGLASS, "&#FF6EC7&lRANGA MEDIA",
-                "&#BBC8D7" + MediaInfo.INTRO,
-                pool != null ? "&#89E5B0✔ Masz rangę Media." : "&#A8B7C9Rangę przyznaje administracja po zgłoszeniu."), null);
-        put(m, 11, GuiTheme.button(Material.WRITABLE_BOOK, "&#FFE47A&lWYMAGANIA",
-                "&#BBC8D7TikTok: " + MediaInfo.plain(MediaInfo.TIKTOK),
-                "&#BBC8D7YouTube: " + MediaInfo.plain(MediaInfo.YOUTUBE),
-                "&#A8B7C9" + MediaInfo.plain(MediaInfo.BEFORE),
-                "&#A8B7C9" + MediaInfo.plain(MediaInfo.NEXT)), null);
-        List<String> perks = new ArrayList<>();
-        for (String perk : MediaInfo.PERKS) perks.add("&#BBC8D7" + MediaInfo.plain(perk));
-        put(m, 15, GuiTheme.button(Material.NETHER_STAR, "&#C78BFA&lKORZYŚCI", perks.toArray(String[]::new)), null);
+                lines("&#BBC8D7", MediaInfo.INTRO, pool != null ? "&#89E5B0✔ Masz rangę Media." : "&#A8B7C9Rangę przyznaje administracja po zgłoszeniu.")), null);
+        // Requirements side by side (for everyone without the rank); the rank's owner sees the perks there instead.
         if (pool == null) {
-            put(m, 31, GuiTheme.action(Material.BELL, "&#70D6E8Zgłoszenie na Discordzie",
+            put(m, 10, GuiTheme.button(Material.NOTE_BLOCK, "&#FF6EC7&lTIKTOK", lines("&#BBC8D7", MediaInfo.plain(MediaInfo.TIKTOK))), null);
+            put(m, 12, GuiTheme.button(Material.JUKEBOX, "&#FF727F&lYOUTUBE", lines("&#BBC8D7", MediaInfo.plain(MediaInfo.YOUTUBE))), null);
+            put(m, 14, GuiTheme.button(Material.WRITABLE_BOOK, "&#FFE47A&lPRZED ZGŁOSZENIEM", lines("&#BBC8D7", MediaInfo.plain(MediaInfo.BEFORE))), null);
+            put(m, 16, GuiTheme.button(Material.BELL, "&#70D6E8&lJAK SIĘ ZGŁOSIĆ", lines("&#BBC8D7", MediaInfo.plain(MediaInfo.NEXT))), null);
+        }
+        // What the rank gives: one card per benefit, the same width as the rows of /rangi.
+        int[] perkSlots = pool == null ? new int[] {28, 30, 32, 34} : new int[] {10, 12, 14, 16};
+        Material[] perkIcons = {Material.NETHER_STAR, Material.NAME_TAG, Material.CHEST, Material.SHIELD};
+        String[] perkTitles = {"&#C78BFA&lWSZYSTKO Z PREMIUM PLUS", "&#FFE47A&lLINKI NA CZACIE", "&#89E5B0&lPAKIET DLA WIDZÓW", "&#FF9E7A&lTYLKO DLA INNYCH"};
+        for (int i = 0; i < MediaInfo.PERKS.size() && i < perkSlots.length; i++)
+            put(m, perkSlots[i], GuiTheme.button(perkIcons[i], perkTitles[i], lines("&#BBC8D7", MediaInfo.plain(MediaInfo.PERKS.get(i)))), null);
+        if (pool == null) {
+            put(m, 49, GuiTheme.action(Material.EMERALD, "&#89E5B0&lZGŁOŚ SIĘ NA DISCORDZIE",
                     "&#BBC8D7Te same wymagania są na kanale 🎥・wymagania.",
+                    "&#A8B7C9Otwórz Centrum pomocy i wybierz „Media”.",
                     "&#D4AF37▶ Kliknij, aby otworzyć centrum Discord."), () -> { p.closeInventory(); p.performCommand("discord"); });
         } else if (!pool.claimed()) {
             put(m, 31, GuiTheme.action(Material.CHEST, "&#89E5B0&lODBIERZ PAKIET EDYCJI",

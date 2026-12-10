@@ -186,7 +186,7 @@ public final class QuestTrophyService implements Listener,AutoCloseable {
         TextDisplay label=labels.get(row.identity());
         if(label==null||!label.isValid()){
             label=block.getWorld().spawn(block.getLocation().add(.5,1.15,.5),TextDisplay.class,d->{
-                d.setPersistent(false);d.setVisibleByDefault(false);d.setGravity(false);d.setInvulnerable(true);
+                d.setPersistent(false);d.setDefaultBackground(false);d.setBackgroundColor(org.bukkit.Color.fromARGB(0,0,0,0));d.setVisibleByDefault(false);d.setGravity(false);d.setInvulnerable(true);
                 d.setBillboard(Display.Billboard.CENTER);d.setSeeThrough(false);d.setShadowed(true);d.setLineWidth(260);
                 d.setBrightness(new Display.Brightness(15,15));d.setViewRange(1f);
                 d.text(Colors.color("&#FFE47AMISTRZ • "+row.patron().title().toUpperCase(java.util.Locale.ROOT)+

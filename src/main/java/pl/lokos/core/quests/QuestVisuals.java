@@ -19,7 +19,7 @@ public final class QuestVisuals implements AutoCloseable {
   var display=store.get(target.getUniqueId());
   if(display==null||!display.isValid()||display.getWorld()!=target.getWorld()){
    if(display!=null)display.remove();
-   display=target.getWorld().spawn(target.getLocation().add(0,2.65,0),TextDisplay.class,d->{d.setPersistent(false);d.setVisibleByDefault(false);d.setBillboard(Display.Billboard.CENTER);d.setShadowed(true);d.setSeeThrough(false);d.setViewRange(0.7f);d.setLineWidth(260);d.setDefaultBackground(false);d.setTeleportDuration(2);});
+   display=target.getWorld().spawn(target.getLocation().add(0,2.65,0),TextDisplay.class,d->{d.setPersistent(false);d.setVisibleByDefault(false);d.setBillboard(Display.Billboard.CENTER);d.setShadowed(true);d.setSeeThrough(false);d.setViewRange(0.7f);d.setLineWidth(260);d.setDefaultBackground(false);d.setBackgroundColor(org.bukkit.Color.fromARGB(0,0,0,0));d.setTeleportDuration(2);});
    store.put(target.getUniqueId(),display);
   }
   return display;

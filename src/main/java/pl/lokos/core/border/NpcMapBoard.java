@@ -364,7 +364,7 @@ public final class NpcMapBoard implements Listener,AutoCloseable {
             label=board.world.spawn(at,TextDisplay.class,e->{
                 e.setPersistent(false);e.setVisibleByDefault(false);e.setInvulnerable(true);e.setGravity(false);
                 e.setBillboard(Display.Billboard.CENTER);e.setSeeThrough(false);e.setShadowed(true);
-                e.setDefaultBackground(false);e.setLineWidth(420);e.setBrightness(new Display.Brightness(15,15));
+                e.setDefaultBackground(false);e.setBackgroundColor(org.bukkit.Color.fromARGB(0,0,0,0));e.setLineWidth(420);e.setBrightness(new Display.Brightness(15,15));
                 e.setTransformation(new org.bukkit.util.Transformation(new org.joml.Vector3f(),new org.joml.Quaternionf(),new org.joml.Vector3f(.55f),new org.joml.Quaternionf()));
             });
             session.caption=label;player.showEntity(plugin,label);

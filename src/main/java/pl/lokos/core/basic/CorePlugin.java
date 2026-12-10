@@ -1266,7 +1266,8 @@ public final class CorePlugin extends JavaPlugin {
             mailbox=new pl.lokos.core.mailbox.MailboxService(this,new pl.lokos.core.mailbox.MailboxRepository(database),
                     p->sessionGate!=null&&sessionGate.authenticated(p.getUniqueId()));
             mailboxMenu=new pl.lokos.core.mailbox.MailboxMenu(this,mailbox.repository());
-            mailboxMenu.onChange(mailbox::refreshBar);
+            mailboxMenu.onChange(mailbox::changed);
+            if(networkWalletClient!=null)mailbox.shared(networkWalletClient.mailboxShared());
             getServer().getPluginManager().registerEvents(mailbox,this);
             getServer().getPluginManager().registerEvents(mailboxMenu,this);
             commandModules.register(this,"mailbox",new pl.lokos.core.mailbox.MailboxCommand(mailboxMenu,

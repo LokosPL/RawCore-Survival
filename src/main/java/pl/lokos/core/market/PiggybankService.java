@@ -580,7 +580,7 @@ public final class PiggybankService implements Listener,AutoCloseable {
                 display.setGravity(false);
                 display.setBillboard(Display.Billboard.CENTER);
                 display.setShadowed(true);
-                display.setDefaultBackground(false);
+                display.setDefaultBackground(false);display.setBackgroundColor(org.bukkit.Color.fromARGB(0,0,0,0));
             });
         }
         String all=cached==null?"&#FF727FBrak odczytu SQL":
