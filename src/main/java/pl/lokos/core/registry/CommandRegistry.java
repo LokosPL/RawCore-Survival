@@ -78,6 +78,8 @@ public final class CommandRegistry {
     public CommandRegistry withRotation(EventRotation rotation){
         eventRotation=rotation;return this;
     }
+    private pl.lokos.core.mailbox.MailboxService mailbox;
+    public CommandRegistry withMailbox(pl.lokos.core.mailbox.MailboxService mailbox){this.mailbox=mailbox;return this;}
     public CommandRegistry(JavaPlugin plugin){this.plugin=plugin;}
     public CommandRegistry withCosmetics(pl.lokos.core.skins.PlayerCosmetics prefs){
         this.cosmetics=prefs;return this;
@@ -110,6 +112,7 @@ public final class CommandRegistry {
             PrivateMessageCommand msg=new PrivateMessageCommand(plugin,privateMessages,
                     chats,ranks,adminNodes,config.chat().permission(),config.msg().permission());
             msg.setCosmetics(cosmetics);
+            msg.setMailbox(mailbox);
             if(config.msg().enabled())
                 registerCommand("msg",config.msg().description(),config.msg().aliases(),msg);
             if(config.reply().enabled()){

@@ -1266,6 +1266,24 @@ public final class CorePlugin extends JavaPlugin {
             mailbox=new pl.lokos.core.mailbox.MailboxService(this,new pl.lokos.core.mailbox.MailboxRepository(database),
                     p->sessionGate!=null&&sessionGate.authenticated(p.getUniqueId()));
             mailboxMenu=new pl.lokos.core.mailbox.MailboxMenu(this,mailbox.repository());
+            // Permanent hints for every player (kind NEWS: "wyczyść przeczytane" leaves them alone, so they do not come back).
+            {
+                var tips=new java.util.ArrayList<pl.lokos.core.mailbox.MailboxEntry.Draft>();
+                tips.add(new pl.lokos.core.mailbox.MailboxEntry.Draft(pl.lokos.core.mailbox.MailboxEntry.Kind.NEWS,"info:ghasty",
+                        "Ghasty — własny latający przyjaciel",
+                        "Mistrz Oswajania Ghastów czeka na spawnie (/spawn). U niego wykluwasz Ghastusia w inkubatorze, a potem chowasz go w sakiewce. "
+                        +"Dbaj o jedzenie i wodę, wybierz poduszkę i zdobywaj poziomy. Róg Przyzwania sprowadza Ghasta z daleka. "
+                        +"Przedmioty z inkubatora i zwroty zawsze czekają w /odbierz.",null));
+                tips.add(new pl.lokos.core.mailbox.MailboxEntry.Draft(pl.lokos.core.mailbox.MailboxEntry.Kind.NEWS,"info:msg-offline",
+                        "Wiadomość do gracza offline",
+                        "Napisz /msg <nick> <wiadomość> do kogoś, kogo nie ma na serwerze — wiadomość trafi do jego /mailbox. "
+                        +"Jeden gracz może zostawić Ci najwyżej 5 nieprzeczytanych wiadomości naraz.",null));
+                tips.add(new pl.lokos.core.mailbox.MailboxEntry.Draft(pl.lokos.core.mailbox.MailboxEntry.Kind.NEWS,"info:zaginione-skarby",
+                        "Zaginione Skarby na spawnie",
+                        "Przedmioty, których nikt nie odebrał z głowy po śmierci, trafiają do wspólnej skrzyni Zaginionych Skarbów na spawnie. Zajrzeć może każdy — kto pierwszy, ten lepszy. "
+                        +"Każdy przedmiot znika po "+pl.lokos.core.lostfound.LostFoundService.EXPIRY_HOURS+" godzinach.",null));
+                mailbox.setBulletins("survival-info",tips);
+            }
             mailboxMenu.onChange(mailbox::changed);
             if(networkWalletClient!=null)mailbox.shared(networkWalletClient.mailboxShared());
             getServer().getPluginManager().registerEvents(mailbox,this);
@@ -2347,7 +2365,7 @@ public final class CorePlugin extends JavaPlugin {
         if(rtpTransferService!=null)rtpTransferService.setExploration(exploration);
         cushionSeats=new pl.lokos.core.region.CushionSeats(this,regionManager,id->sessionGate==null||sessionGate.locked(id));
         getServer().getPluginManager().registerEvents(cushionSeats,this);
-        new CommandRegistry(this).withCosmetics(cosmetics).withRotation(rotation).withQuests(quests)
+        new CommandRegistry(this).withMailbox(mailbox).withCosmetics(cosmetics).withRotation(rotation).withQuests(quests)
                 .withDiagnostics(runtimeGovernor,performanceDiagnosticSimulation,consoleLogControl)
                 .withVersions(versionManager).withSidebar(rankVisuals).withCareer(playerCareer)
                 .withEdition(editionService)

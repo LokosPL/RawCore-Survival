@@ -27,6 +27,8 @@ public final class PrivateMessageCommand implements BasicCommand {
     private final String chatAdminPermission;
     private final String usePermission;
     private pl.lokos.core.skins.PlayerCosmetics cosmetics;
+    private pl.lokos.core.mailbox.MailboxService mailbox;
+    public void setMailbox(pl.lokos.core.mailbox.MailboxService mailbox){this.mailbox=mailbox;}
     public void setCosmetics(pl.lokos.core.skins.PlayerCosmetics cosmetics){this.cosmetics=cosmetics;}
 
     public PrivateMessageCommand(JavaPlugin plugin,PrivateMessageManager messages,
@@ -134,8 +136,9 @@ public final class PrivateMessageCommand implements BasicCommand {
             default -> {
                 if(args.length<2){Messages.usage(player,text("msg","/{command} <nick> <wiadomość>"));return;}
                 Player target=Bukkit.getPlayerExact(args[0]);
-                if(target==null){Messages.error(player,text("msg","Ten gracz nie jest online."));return;}
-                send(player,target,String.join(" ",Arrays.copyOfRange(args,1,args.length)));
+                String text=String.join(" ",Arrays.copyOfRange(args,1,args.length));
+                if(target==null||(cosmetics!=null&&cosmetics.hiddenFrom(player,target))){leave(player,args[0],text);return;}
+                send(player,target,text);
             }
         }
     }
@@ -155,6 +158,76 @@ public final class PrivateMessageCommand implements BasicCommand {
         Player target=partner==null?null:Bukkit.getPlayer(partner);
         if(target==null){Messages.error(player,text("reply","Brak dostępnego rozmówcy do odpowiedzi."));return;}
         send(player,target,String.join(" ",args));
+    }
+    /** Limit of unread messages one player may leave in another player's /mailbox. */
+    static final int MAILBOX_LIMIT=5;
+    /** The recipient is offline: the message waits in their /mailbox (the same checks as for a live message). */
+    private void leave(Player sender,String name,String message){
+        var known=mailbox==null?null:Bukkit.getOfflinePlayerIfCached(name);
+        if(known==null||(!known.hasPlayedBefore()&&!known.isOnline())){
+            Messages.error(sender,text("msg","Ten gracz nie jest online, a nie znam go z serwera."));return;
+        }
+        UUID target=known.getUniqueId();
+        String targetName=known.getName()==null?name:known.getName();
+        var cfg=messages.config();
+        String clean=message.replace('\n',' ').replace('\r',' ').strip();
+        if(clean.isBlank()||clean.length()>cfg.maxLength()){
+            Messages.error(sender,text("msg","Wiadomość musi mieć od 1 do {max} znaków.","max",String.valueOf(cfg.maxLength())));return;
+        }
+        if(messages.staffChecking(sender.getUniqueId())){
+            Messages.info(sender,"Podczas sprawdzania możesz napisać tylko do pomocnika przez /helpop.");return;
+        }
+        long now=System.currentTimeMillis();
+        RankSnapshot snapshot=ranks==null?RankSnapshot.empty():ranks.snapshot();
+        if(ranks!=null&&snapshot.ranks().isEmpty()){
+            Messages.error(sender,text("msg","Trwa wczytywanie uprawnień. Spróbuj ponownie."));return;
+        }
+        boolean senderOp=sender.isOp();
+        boolean staffAccess=CoreAccess.allowed(senderOp,snapshot,sender.getUniqueId(),"core.msg.staff",false)
+                ||PrivateMessagePolicy.isStaff(snapshot,sender.getUniqueId(),senderOp,administrativeNodes);
+        var mute=chat.mute(sender.getUniqueId());
+        boolean muted=mute!=null&&mute.active(now)&&!CoreAccess.allowed(senderOp,snapshot,sender.getUniqueId(),"core.chat.bypass.mute",false);
+        var result=PrivateMessagePolicy.check(cfg,messages.state(),sender.getUniqueId(),target,staffAccess,
+                PrivateMessagePolicy.isStaff(snapshot,target,false,administrativeNodes),muted,now,
+                CoreAccess.allowed(senderOp,snapshot,sender.getUniqueId(),"core.msg.bypass.cooldown",false)
+                        ?0L:messages.lastSent(sender.getUniqueId()));
+        if(result!=PrivateMessagePolicy.Result.ALLOW){
+            switch(result){
+                case SELF -> Messages.error(sender,text("msg","Nie możesz pisać prywatnych wiadomości do siebie."));
+                case DISABLED_GLOBALLY -> Messages.error(sender,text("msg","Prywatne wiadomości zostały wyłączone na serwerze."));
+                case DISABLED_SENDER -> Messages.error(sender,text("msg","Masz wyłączone prywatne wiadomości. Użyj /msg wlacz."));
+                case DISABLED_TARGET, IGNORED -> Messages.error(sender,text("msg","Ten gracz nie przyjmuje od Ciebie prywatnych wiadomości."));
+                case STAFF_PROTECTED -> Messages.error(sender,text("msg","Nie możesz wysyłać prywatnych wiadomości do administracji."));
+                case MUTED -> Messages.error(sender,text("msg","Masz wyciszony czat i nie możesz wysyłać wiadomości."));
+                case COOLDOWN -> pl.lokos.core.helpers.WaitTime.tell(sender,"wyślesz kolejną prywatną wiadomość",
+                        Math.max(1,cfg.cooldownMillis()-(now-messages.lastSent(sender.getUniqueId()))));
+                default -> {}
+            }
+            return;
+        }
+        String prefix="msg:"+sender.getUniqueId().toString().replace("-","")+":";
+        var repository=mailbox.repository();
+        repository.countUnreadWithPrefix(target,prefix).thenCompose(waiting->{
+            if(waiting>=MAILBOX_LIMIT)return CompletableFuture.completedFuture(-1);
+            var draft=new pl.lokos.core.mailbox.MailboxEntry.Draft(pl.lokos.core.mailbox.MailboxEntry.Kind.INFO,
+                    prefix+now,"Wiadomość od "+sender.getName(),clean,null,0,now+30L*24*3_600_000L);
+            return mailbox.notify(target,draft).thenApply(added->added?waiting+1:-2);
+        }).whenComplete((count,error)->{
+            if(!plugin.isEnabled())return;
+            plugin.getServer().getScheduler().runTask(plugin,()->{
+                if(!sender.isOnline())return;
+                if(error!=null){plugin.getLogger().warning("Nie zapisano wiadomości w skrzynce: "+error);
+                    Messages.error(sender,text("msg","Nie udało się zostawić wiadomości. Spróbuj ponownie."));return;}
+                if(count==-1){Messages.error(sender,text("msg","Ten gracz ma już od Ciebie {max} nieprzeczytanych wiadomości w skrzynce. Poczekaj, aż je przeczyta.","max",String.valueOf(MAILBOX_LIMIT)));return;}
+                if(count<0){Messages.error(sender,text("msg","Nie udało się zostawić wiadomości."));return;}
+                messages.delivered(sender.getUniqueId(),target,System.currentTimeMillis());
+                sender.sendMessage(net.kyori.adventure.text.Component.empty());
+                sender.sendMessage(PrivateMessageStyle.sent(CoreSounds.packLoaded(sender),targetName,clean));
+                Messages.info(sender,text("msg","{player} jest offline. Wiadomość czeka w jego /mailbox ({n}/{max}).","player",targetName,"n",String.valueOf(count),"max",String.valueOf(MAILBOX_LIMIT)));
+                sender.sendMessage(net.kyori.adventure.text.Component.empty());
+                chime(sender,CoreSounds.MSG_SEND,0.6f);
+            });
+        });
     }
     private void send(Player sender,Player target,String message){
         if(messages.staffChecking(target.getUniqueId())){

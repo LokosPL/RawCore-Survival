@@ -642,7 +642,9 @@ public final class PiggybankService implements Listener,AutoCloseable {
                 var spawn=regions.mainSpawn();
                 float yaw=pad.yaw()!=null?pad.yaw():spawn==null||spawn.spawn()==null?180f:
                         face(spawn.spawn().x()-modelAt.getX(),spawn.spawn().z()-modelAt.getZ(),180f);
-                if(pig.getYaw()!=yaw)pig.setRotation(yaw,0);
+                // Model front is the display's -Z side, so turn it half a circle to face the viewer.
+                float shown=yaw+180f;shown=((shown+180f)%360f+360f)%360f-180f;
+                if(Math.abs(pig.getYaw()-shown)>.01f)pig.setRotation(shown,0);
             }
             coinShow.tick(furniture,padBlock);
         }}
