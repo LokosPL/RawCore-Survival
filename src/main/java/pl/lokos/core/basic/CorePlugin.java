@@ -1596,7 +1596,7 @@ public final class CorePlugin extends JavaPlugin {
             plots.setRaidUpgrades(new pl.lokos.core.raid.RaidUpgradesPanel(raids));
             getServer().getPluginManager().registerEvents(raids,this);
             getServer().getPluginManager().registerEvents(raidMenu,this);
-            commandModules.register(this,"napad",new pl.lokos.core.raid.RaidCommand(raidMenu));
+            commandModules.register(this,"napad",new pl.lokos.core.raid.RaidCommand(raidMenu,raids));
             ghastRaces=new pl.lokos.core.race.GhastRaceService(this,database,
                     p->persistentModulesReady&&sessionGate!=null&&sessionGate.authenticated(p.getUniqueId())
                             &&(staffChecks==null||!staffChecks.restricted(p.getUniqueId())));

@@ -85,6 +85,24 @@ public final class RaidService implements Listener {
         UUID catcher;
         String catcherName = "";
         RaidLockGui.Holder gui;
+        /** Test run of the mini-game: no plot, deposit, loot or record. */
+        final boolean demo;
+
+        Session(UUID thief, String thiefName, int guard, Location core, long now, Random random) {
+            this.thief = thief;
+            this.thiefName = thiefName;
+            this.plotId = "demo:" + thief;
+            this.owner = thief;
+            this.ownerName = thiefName;
+            this.guard = guard;
+            this.sequence = RaidRules.sequence(random, RaidRules.sequenceLength(guard));
+            this.startedAt = now;
+            this.deadline = now + RaidRules.timeLimitSeconds(guard) * 1000L;
+            this.core = core;
+            this.demo = true;
+            this.bar = BossBar.bossBar(Colors.color("&#FFE47A🔓 TEST • " + RaidRules.timeLimitSeconds(guard) + " s"), 1f,
+                    BossBar.Color.YELLOW, BossBar.Overlay.PROGRESS);
+        }
 
         Session(UUID thief, String thiefName, PlotsState.Plot plot, int guard, Location core, long now, Random random) {
             this.thief = thief;
@@ -97,6 +115,7 @@ public final class RaidService implements Listener {
             this.startedAt = now;
             this.deadline = now + RaidRules.timeLimitSeconds(guard) * 1000L;
             this.core = core;
+            this.demo = false;
             this.bar = BossBar.bossBar(Colors.color("&#FF727F🔓 Włamanie • " + RaidRules.timeLimitSeconds(guard) + " s"), 1f,
                     BossBar.Color.RED, BossBar.Overlay.PROGRESS);
         }
@@ -289,6 +308,23 @@ public final class RaidService implements Listener {
         }));
     }
 
+    /** Test run for admins (/napad test [poziom]): the same lock and timing, but no plot, deposit, loot or records. */
+    public void demo(Player player, int guard) {
+        UUID id = player.getUniqueId();
+        if (closed || byThief.containsKey(id) || starting.contains(id)) {
+            Messages.error(player, "Już otwierasz jeden zamek.");
+            return;
+        }
+        int level = Math.max(0, Math.min(RaidRules.MAX_GUARD, guard));
+        Session session = new Session(id, player.getName(), level, player.getLocation().clone(), System.currentTimeMillis(), random);
+        byThief.put(id, session);
+        player.showBossBar(session.bar);
+        CoreSounds.play(player, CoreSounds.RAID_START, 0.9f, 1.0f);
+        Messages.info(player, "[TEST] Poziom obrony " + level + ": " + session.sequence.length + " kolorów, "
+                + RaidRules.timeLimitSeconds(level) + " s, " + RaidRules.LIVES + " życia. Nic nie tracisz i nic nie zabierasz.");
+        RaidLockGui.open(player, session);
+    }
+
     private void begin(Player player, PlotsState.Plot plot, Location core, int guard, long now) {
         Session session = new Session(player.getUniqueId(), player.getName(), plot, guard, core, now, random);
         byPlot.put(session.plotId, session);
@@ -354,13 +390,15 @@ public final class RaidService implements Listener {
             finish(s, Outcome.LOSE, "Czas minął.");
             return;
         }
-        PlotsState.Plot target = plots.state().plots().get(s.plotId);
-        if (target == null || !player.getWorld().equals(s.core.getWorld())
-                || !RaidRules.nearTerrain(target.box(), player.getLocation().getX(), player.getLocation().getZ())) {
-            finish(s, Outcome.LOSE, "Opuściłeś teren działki.");
-            return;
+        if (!s.demo) {
+            PlotsState.Plot target = plots.state().plots().get(s.plotId);
+            if (target == null || !player.getWorld().equals(s.core.getWorld())
+                    || !RaidRules.nearTerrain(target.box(), player.getLocation().getX(), player.getLocation().getZ())) {
+                finish(s, Outcome.LOSE, "Opuściłeś teren działki.");
+                return;
+            }
+            if (!s.alarmed && now - s.startedAt >= RaidRules.ALARM_AFTER_SECONDS * 1000L) alarm(s);
         }
-        if (!s.alarmed && now - s.startedAt >= RaidRules.ALARM_AFTER_SECONDS * 1000L) alarm(s);
         s.bar.progress(Math.max(0f, Math.min(1f, (float) (s.deadline - now) / (s.deadline - s.startedAt))));
         s.bar.name(Colors.color("&#FF727F🔓 Włamanie • " + Math.max(0, (s.deadline - now + 999) / 1000) + " s"));
     }
@@ -488,6 +526,17 @@ public final class RaidService implements Listener {
         if (player != null) {
             player.hideBossBar(s.bar);
             if (player.getOpenInventory().getTopInventory().getHolder() instanceof RaidLockGui.Holder) player.closeInventory();
+        }
+        if (s.demo) {
+            if (player != null) {
+                if (outcome == Outcome.WIN) {
+                    CoreSounds.play(player, CoreSounds.RAID_START, 0.9f, 1.2f);
+                    Messages.success(player, "[TEST] Zamek otwarty! W prawdziwym napadzie zabrałbyś teraz część magazynu (" + Math.round(RaidRules.rate(s.guard) * 100) + "%).");
+                } else {
+                    Messages.info(player, "[TEST] " + (reason == null || reason.isBlank() ? "Koniec." : reason) + " To był tylko test, nic nie straciłeś.");
+                }
+            }
+            return;
         }
         switch (outcome) {
             case WIN -> win(s, player);
