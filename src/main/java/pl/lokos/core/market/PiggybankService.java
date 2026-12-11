@@ -168,11 +168,61 @@ public final class PiggybankService implements Listener,AutoCloseable {
                     discord.post("Bank serwera zasilony",
                             "Skarbiec serwera dorzucił **"+amount+" $** do Banku Coinflipa.\n\nSaldo banku: **"+total+" $** (cel: "+goal+" $)\n"
                             +"Bank sam pilnuje, by starczyło na największe stawki graczy. Zagraj w `/coinflip`!",0x3FD6C6);
-                    main(()->Bukkit.broadcast(Colors.color("&#3FD6C6&l✦ BANK SERWERA &#E8EEF6zasilony o &#FFE47A"+amount
-                            +" $ &#687A8C• &#E8EEF6saldo: &#FFE47A"+total+" $ &#687A8C• &#9CF2FF/coinflip")));
+                    main(()->announceBankTopUp(amount,total,goal));
                 }finally{bankTopUpRunning=false;}
             });
         });
+    }
+    private BossBar bankBar;
+    private org.bukkit.scheduler.BukkitTask bankBarTask;
+    /** Vault sound, a 12 s boss bar for everyone and a framed chat message with the pack icons. */
+    private void announceBankTopUp(String amount,String total,String goal){
+        var gap=Component.text(" ");
+        var bag=pl.lokos.core.manager.SidebarSkin.glyph("bag");
+        var wallet=pl.lokos.core.manager.SidebarSkin.glyph("wallet");
+        var star=pl.lokos.core.manager.SidebarSkin.glyph("star");
+        String line="&#3FD6C6━━━━━━━━━━━━━ &#FFB84D✦ &#3FD6C6━━━━━━━━━━━━━";
+        Bukkit.broadcast(Component.empty()
+                .append(Colors.color(line)).append(Component.newline())
+                .append(gap).append(bag).append(gap).append(Colors.color("&#3FD6C6&lBANK SERWERA &#FFB84D&l✦ &#E8EEF6&lZASILONY")).append(gap).append(bag).append(Component.newline())
+                .append(gap).append(wallet).append(gap).append(Colors.color("&#DCE5F0Skarbiec dorzucił &#FFE47A&l+"+amount+" $ &#DCE5F0do banku Coinflipa")).append(Component.newline())
+                .append(gap).append(star).append(gap).append(Colors.color("&#DCE5F0Saldo: &#FFE47A"+total+" $ &#687A8C• &#DCE5F0cel: &#FFE47A"+goal+" $")).append(Component.newline())
+                .append(gap).append(star).append(gap).append(Colors.color("&#DCE5F0Postaw na szczęście: &#9CF2FF&l/coinflip")).append(Component.newline())
+                .append(Colors.color(line)));
+        for(Player online:Bukkit.getOnlinePlayers()){
+            online.playSound(online.getLocation(),Sound.BLOCK_IRON_DOOR_OPEN,.55f,.55f);
+            online.playSound(online.getLocation(),Sound.BLOCK_VAULT_OPEN_SHUTTER,.9f,.9f);
+        }
+        long[] delays={6L,9L,12L,15L,18L};
+        for(int i=0;i<delays.length;i++){
+            float pitch=1.1f+i*.12f;
+            Bukkit.getScheduler().runTaskLater(plugin,()->{
+                for(Player online:Bukkit.getOnlinePlayers()){
+                    online.playSound(online.getLocation(),Sound.ENTITY_EXPERIENCE_ORB_PICKUP,.5f,pitch);
+                    online.playSound(online.getLocation(),Sound.BLOCK_AMETHYST_BLOCK_CHIME,.35f,pitch);
+                }
+            },delays[i]);
+        }
+        Bukkit.getScheduler().runTaskLater(plugin,()->{
+            for(Player online:Bukkit.getOnlinePlayers())online.playSound(online.getLocation(),Sound.BLOCK_CHEST_CLOSE,.7f,.7f);
+        },30L);
+        if(bankBarTask!=null)bankBarTask.cancel();
+        bankBar=BossBar.bossBar(Component.empty()
+                .append(bag).append(gap)
+                .append(Colors.color("&#3FD6C6&lBANK SERWERA &#E8EEF6zasilony o &#FFE47A&l"+amount+" $ &#687A8C• &#E8EEF6saldo &#FFE47A"+total+" $"))
+                .append(gap).append(bag),
+                1f,BossBar.Color.GREEN,BossBar.Overlay.NOTCHED_10);
+        bars.setGlobal(BossBarHub.Slot.BANK,bankBar,null);
+        long started=System.currentTimeMillis();
+        bankBarTask=Bukkit.getScheduler().runTaskTimer(plugin,task->{
+            double left=1.0-(System.currentTimeMillis()-started)/12_000.0;
+            if(left<=0||closed){
+                task.cancel();bankBarTask=null;bankBar=null;
+                bars.setGlobal(BossBarHub.Slot.BANK,null,null);
+                return;
+            }
+            bankBar.progress((float)left);
+        },4L,4L);
     }
     private void scheduleNextBankTopUp(long now){
         long next=now+24L*3_600_000L;
@@ -1112,6 +1162,7 @@ public final class PiggybankService implements Listener,AutoCloseable {
     }
     @Override public void close(){
         closed=true;
+        if(bankBarTask!=null){bankBarTask.cancel();bankBarTask=null;bars.setGlobal(BossBarHub.Slot.BANK,null,null);}
         if(furniture!=null)furniture.close();
         if(acceleratedReel!=null){acceleratedReel.cancel();acceleratedReel=null;}
         bars.setGlobal(BossBarHub.Slot.PIGGYBANK,null,null);
