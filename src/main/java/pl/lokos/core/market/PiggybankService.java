@@ -214,15 +214,17 @@ public final class PiggybankService implements Listener,AutoCloseable {
                 1f,BossBar.Color.GREEN,BossBar.Overlay.NOTCHED_10);
         bars.setGlobal(BossBarHub.Slot.BANK,bankBar,null);
         long started=System.currentTimeMillis();
-        bankBarTask=Bukkit.getScheduler().runTaskTimer(plugin,task->{
-            double left=1.0-(System.currentTimeMillis()-started)/12_000.0;
-            if(left<=0||closed){
-                task.cancel();bankBarTask=null;bankBar=null;
-                bars.setGlobal(BossBarHub.Slot.BANK,null,null);
-                return;
+        bankBarTask=new org.bukkit.scheduler.BukkitRunnable(){
+            @Override public void run(){
+                double left=1.0-(System.currentTimeMillis()-started)/12_000.0;
+                if(left<=0||closed){
+                    cancel();bankBarTask=null;bankBar=null;
+                    bars.setGlobal(BossBarHub.Slot.BANK,null,null);
+                    return;
+                }
+                bankBar.progress((float)left);
             }
-            bankBar.progress((float)left);
-        },4L,4L);
+        }.runTaskTimer(plugin,4L,4L);
     }
     private void scheduleNextBankTopUp(long now){
         long next=now+24L*3_600_000L;
