@@ -89,7 +89,6 @@ public final class CosmeticService implements Listener {
     public void setBackOpener(java.util.function.Consumer<Player> opener){backOpener=opener;}
     private BukkitTask task;
     private final CosmeticEffects fx;
-    private final CosmeticEffects fx;
     private Runnable onChange=()->{};
     /** Wywoływane po zmianie założonych kosmetyków (np. odświeżenie nameplate Disco). */
     /**
