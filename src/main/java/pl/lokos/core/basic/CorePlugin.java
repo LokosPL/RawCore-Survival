@@ -227,6 +227,15 @@ public final class CorePlugin extends JavaPlugin {
                     type,beat.title,about,start,start+length,now>=start&&now<start+length));
         }
         long horizon=now+7L*86_400_000L;
+        // The server tops up the Coinflip bank at a random time every few days; the website lists it like any other event.
+        var safe=bankSafe;
+        if(safe!=null){
+            long topUp=safe.nextTopUpAt();
+            if(topUp>now&&topUp<horizon)
+                out.add(new pl.lokos.core.events.EventFeedSnapshot.Extra("bank:"+topUp,"bank","Zasilenie banku serwera",
+                        "Serwer dokłada od 500 do 10 000 $ do banku Coinflipa. Historię przychodów i wydatków zobaczysz przy sejfie.",
+                        topUp,topUp+3_600_000L,false));
+        }
         // Nights of contracts: one patron pays more for a few hours (the multiplier is fixed when a contract is taken).
         var questService=quests;
         if(questService!=null)for(var night:questService.nights()){

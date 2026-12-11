@@ -439,6 +439,9 @@ public final class BankSafeService implements Listener,AutoCloseable {
     // ---- statement: incomes and expenses of the bank, for every player ----
     private static final int[] ENTRY_SLOTS={10,11,12,13,14,15,16,19,20,21,22,23,24,25,28,29,30,31,32,33,34,37,38,39,40,41,42,43};
 
+    /** When the next scheduled top-up happens (0 when none is planned). */
+    public synchronized long nextTopUpAt(){return nextAt;}
+
     public void statement(Player viewer,int page,BankLedger.Filter filter){
         Screen screen=new Screen(viewer.getUniqueId(),true);
         var list=ledger.list(filter);
