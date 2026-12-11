@@ -179,13 +179,12 @@ public final class PiggybankService implements Listener,AutoCloseable {
     private void announceBankTopUp(String amount,String total,String goal){
         var gap=Component.text(" ");
         var bag=pl.lokos.core.manager.SidebarSkin.glyph("bag");
-        // Same layout as the other server notices (title, two lines, a gap, the command), without frames or icons in the text.
-        Bukkit.broadcast(Component.empty()
-                .append(Colors.color("&#3FD6C6&lBANK SERWERA • ZASILENIE")).append(Component.newline())
-                .append(Colors.color("&#E8EEF6Skarbiec serwera dorzucił &#FFE47A+"+amount+" $ &#E8EEF6do banku Coinflipa.")).append(Component.newline())
-                .append(Colors.color("&#E8EEF6Saldo banku: &#FFE47A"+total+" $ &#E8EEF6• cel: &#FFE47A"+goal+" $")).append(Component.newline())
-                .append(Component.text(" ")).append(Component.newline())
-                .append(Colors.color("&8➜ &#FFE47A/coinflip")));
+        // The common server notice card (pack icon, green title, two lines, clickable command), the same as the Abyss notice.
+        var notice=new pl.lokos.core.chat.AutoAnnouncementCatalog.Notice("BANK SERWERA • ZASILENIE",
+                java.util.List.of("Skarbiec serwera dorzucił +"+amount+" $ do banku Coinflipa.",
+                        "Saldo banku: "+total+" $ • cel: "+goal+" $"),"/coinflip",false,"[moneta]");
+        for(Player online:Bukkit.getOnlinePlayers())
+            online.sendMessage(pl.lokos.core.chat.AutoAnnouncementCatalog.render(notice,online));
         for(Player online:Bukkit.getOnlinePlayers()){
             online.playSound(online.getLocation(),Sound.BLOCK_IRON_DOOR_OPEN,.55f,.55f);
             online.playSound(online.getLocation(),Sound.BLOCK_VAULT_OPEN_SHUTTER,.9f,.9f);
