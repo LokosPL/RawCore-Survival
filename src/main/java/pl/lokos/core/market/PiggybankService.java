@@ -179,16 +179,13 @@ public final class PiggybankService implements Listener,AutoCloseable {
     private void announceBankTopUp(String amount,String total,String goal){
         var gap=Component.text(" ");
         var bag=pl.lokos.core.manager.SidebarSkin.glyph("bag");
-        var wallet=pl.lokos.core.manager.SidebarSkin.glyph("wallet");
-        var star=pl.lokos.core.manager.SidebarSkin.glyph("star");
-        String line="&#3FD6C6━━━━━━━━━━━━━ &#FFB84D✦ &#3FD6C6━━━━━━━━━━━━━";
+        // Same layout as the other server notices (title, two lines, a gap, the command), without frames or icons in the text.
         Bukkit.broadcast(Component.empty()
-                .append(Colors.color(line)).append(Component.newline())
-                .append(gap).append(bag).append(gap).append(Colors.color("&#3FD6C6&lBANK SERWERA &#FFB84D&l✦ &#E8EEF6&lZASILONY")).append(gap).append(bag).append(Component.newline())
-                .append(gap).append(wallet).append(gap).append(Colors.color("&#DCE5F0Skarbiec dorzucił &#FFE47A&l+"+amount+" $ &#DCE5F0do banku Coinflipa")).append(Component.newline())
-                .append(gap).append(star).append(gap).append(Colors.color("&#DCE5F0Saldo: &#FFE47A"+total+" $ &#687A8C• &#DCE5F0cel: &#FFE47A"+goal+" $")).append(Component.newline())
-                .append(gap).append(star).append(gap).append(Colors.color("&#DCE5F0Postaw na szczęście: &#9CF2FF&l/coinflip")).append(Component.newline())
-                .append(Colors.color(line)));
+                .append(Colors.color("&#3FD6C6&lBANK SERWERA • ZASILENIE")).append(Component.newline())
+                .append(Colors.color("&#E8EEF6Skarbiec serwera dorzucił &#FFE47A+"+amount+" $ &#E8EEF6do banku Coinflipa.")).append(Component.newline())
+                .append(Colors.color("&#E8EEF6Saldo banku: &#FFE47A"+total+" $ &#E8EEF6• cel: &#FFE47A"+goal+" $")).append(Component.newline())
+                .append(Component.text(" ")).append(Component.newline())
+                .append(Colors.color("&8➜ &#FFE47A/coinflip")));
         for(Player online:Bukkit.getOnlinePlayers()){
             online.playSound(online.getLocation(),Sound.BLOCK_IRON_DOOR_OPEN,.55f,.55f);
             online.playSound(online.getLocation(),Sound.BLOCK_VAULT_OPEN_SHUTTER,.9f,.9f);
@@ -209,7 +206,7 @@ public final class PiggybankService implements Listener,AutoCloseable {
         if(bankBarTask!=null)bankBarTask.cancel();
         bankBar=BossBar.bossBar(Component.empty()
                 .append(bag).append(gap)
-                .append(Colors.color("&#3FD6C6&lBANK SERWERA &#E8EEF6zasilony o &#FFE47A&l"+amount+" $ &#687A8C• &#E8EEF6saldo &#FFE47A"+total+" $"))
+                .append(Colors.color("&#3FD6C6&lBANK SERWERA &#687A8C• &#E8EEF6zasilony o &#FFE47A+"+amount+" $ &#687A8C• &#E8EEF6saldo &#FFE47A"+total+" $"))
                 .append(gap).append(bag),
                 1f,BossBar.Color.GREEN,BossBar.Overlay.NOTCHED_10);
         bars.setGlobal(BossBarHub.Slot.BANK,bankBar,null);
