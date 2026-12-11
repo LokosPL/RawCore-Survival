@@ -130,7 +130,7 @@ public final class CosmeticService implements Listener {
         this.plugin=plugin;this.repo=repo;
         displayKey=new NamespacedKey(plugin,"cosmetic_display");
         selfViewKey=new NamespacedKey(plugin,"cosmetic_self_view");
-        fx=new CosmeticEffects(plugin,this::selfView);
+        fx=new CosmeticEffects(plugin);
     }
     /** Czy paczka z modelami kosmetyków (assets/core/items/cosmetic_*.json) jest już wgrana. Config: cosmetics.models-ready (domyślnie tak). */
     private boolean modelsReady(){return plugin.getConfig().getBoolean("cosmetics.models-ready",true);}
@@ -143,7 +143,6 @@ public final class CosmeticService implements Listener {
     }
     public void close(){
         if(task!=null)task.cancel();
-        fx.close();
         for(UUID id:new ArrayList<>(displays.keySet()))removeDisplays(id);
         for(Player p:Bukkit.getOnlinePlayers())restoreArmor(p);
     }
@@ -247,7 +246,7 @@ public final class CosmeticService implements Listener {
     // ---- wyświetlacze (czapka, skrzydła) ----
     private ItemStack iconItem(Cosmetic c){return CosmeticIcons.base(c,modelsReady(),tick/48.0);}
     private void removeDisplays(UUID id){
-        fx.remove(id);
+        fx.forget(id);
         hatHidden.remove(id);
         liquidHidden.remove(id);
         List<ItemDisplay> list=displays.remove(id);
@@ -296,13 +295,11 @@ public final class CosmeticService implements Listener {
             }catch(RuntimeException ex){plugin.getLogger().log(Level.WARNING,"Cosmetic display failed",ex);}
         }
         if(!list.isEmpty())displays.put(id,list);
-        fx.sync(p,CosmeticCatalog.get(state.get(Slot.AURA)));
         if(!state.containsKey(Slot.DISCO_ARMOR))restoreArmor(p);
     }
     // ---- cykliczne: skrzydła podążają za ciałem, Disco zmienia kolory ----
     private void tick(){
         tick+=1;
-        fx.tick(tick,pl->hiddenByVanish.contains(pl.getUniqueId()));
         // Vanish on/off: checked every 5 ticks, without touching anyone who has no cosmetics.
         if(tick%5==0)for(Player p:Bukkit.getOnlinePlayers()){
             UUID id=p.getUniqueId();
@@ -629,7 +626,7 @@ public final class CosmeticService implements Listener {
     private static final int BACK_SLOT=45,PREV_SLOT=48,INFO_SLOT=49,NEXT_SLOT=50,CLEAR_SLOT=53,SELF_SLOT=52;
     private static final int[] ITEM_SLOTS={10,11,12,13,14,15,16,19,20,21,22,23,24,25,28,29,30,31,32,33,34,37,38,39,40,41,42,43};
     private static final int[] TAB_SLOTS={3,4,5,6};
-    private static final Slot[][] TABS={{Slot.HAT},{Slot.WINGS},{Slot.DISCO_ARMOR,Slot.DISCO_NICK},{Slot.AURA,Slot.KILL_FX,Slot.JOIN_FX}};
+    private static final Slot[][] TABS={{Slot.HAT},{Slot.WINGS},{Slot.DISCO_ARMOR,Slot.DISCO_NICK},{Slot.KILL_FX,Slot.JOIN_FX}};
     private static final String[] TAB_TITLES={"Czapki","Skrzydła","Disco","Efekty"};
     private static final Material[] TAB_ICONS={Material.GOLDEN_HELMET,Material.ELYTRA,Material.NOTE_BLOCK,Material.FIREWORK_STAR};
 

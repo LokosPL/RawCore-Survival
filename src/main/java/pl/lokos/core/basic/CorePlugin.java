@@ -556,6 +556,7 @@ public final class CorePlugin extends JavaPlugin {
     private pl.lokos.core.gui.guide.HelpMenu helpMenu;
     private pl.lokos.core.rtp.RtpTransferService rtpTransferService;
     private pl.lokos.core.market.CoinflipService coinflipService;
+    private pl.lokos.core.market.BankSafeService bankSafe;
     private NpcShop npcShop;
     private pl.lokos.core.homes.HomeService homes;
     private NotificationService notifications;
@@ -868,7 +869,7 @@ public final class CorePlugin extends JavaPlugin {
             commandModules=configurations.commands();
             // Run before the asynchronous SQL/Flyway bootstrap: a missing
             // command must fail cleanly without tearing down live DB workers.
-            commandModules.requireKnown("mailbox","tpa", "akceptuje", "zlecenie", "discord", "itemshop", "pieniadze", "powiadomienia", "walka", "premium", "odbierz", "karnet", "karnetadmin", "afk", "dzialka", "buduj", "pomocnik", "przyznaje", "backup", "rtp", "otchlan", "topki", "market", "wystaw", "coinflip", "skarbonka", "mapa", "kod", "przedmioty", "pomoc", "profil", "npc", "whitelist", "napad", "wyscig", "strefa");
+            commandModules.requireKnown("mailbox","tpa", "akceptuje", "zlecenie", "discord", "itemshop", "pieniadze", "powiadomienia", "walka", "premium", "odbierz", "karnet", "karnetadmin", "afk", "dzialka", "buduj", "pomocnik", "przyznaje", "backup", "rtp", "otchlan", "topki", "market", "wystaw", "coinflip", "skarbonka", "bank", "mapa", "kod", "przedmioty", "pomoc", "profil", "npc", "whitelist", "napad", "wyscig", "strefa");
             sidebarConfig=new pl.lokos.core.manager.SidebarPanel.Settings();
             config=configurations.core();
             return true;
@@ -2341,7 +2342,7 @@ public final class CorePlugin extends JavaPlugin {
         getServer().getScheduler().runTaskTimer(this,
                 monitoring.measured("skrzynie.particle",()->{
                     if(persistentModulesReady)crates.particleTick();
-                }),20L,2L);
+                }),20L,4L);
         getServer().getScheduler().runTaskTimer(this,()->{
             if(persistentModulesReady&&crateBattles!=null)crateBattles.tick();
         },20L,20L);
@@ -2447,7 +2448,14 @@ public final class CorePlugin extends JavaPlugin {
                     new pl.lokos.core.commands.admin.PiggybankCommand(piggybank));
             getServer().getScheduler().runTaskTimer(this,
                     monitoring.measured("rynek.skarbonka",piggybank::tick),60L,20L);
-            getServer().getScheduler().runTaskTimer(this,piggybank::particleTick,60L,2L);
+            getServer().getScheduler().runTaskTimer(this,piggybank::particleTick,60L,4L);
+            // The bank of the server: a safe with the balance above it, scheduled top-ups every 2-5 days, /bank for admins.
+            bankSafe=new pl.lokos.core.market.BankSafeService(this,economy,coinflipService,piggybank::admin);
+            bankSafe.setDiscordFeed(this::publishDiscordGameEvent);
+            coinflipService.onSettled(bankSafe::refreshSoon);
+            getServer().getPluginManager().registerEvents(bankSafe,this);
+            commandModules.register(this,"bank",
+                    new pl.lokos.core.commands.admin.BankCommand(bankSafe,piggybank::admin));
         }
         if(database!=null&&events!=null){
             try{
@@ -2456,6 +2464,7 @@ public final class CorePlugin extends JavaPlugin {
                 weeklyCycle.setSources(()->economy,()->spawnZone,()->plots,()->raids,()->marketOrders);
                 var hub=new pl.lokos.core.events.EventsHubMenu(this,events,weeklyCycle);
                 eventHubMenu=hub;
+                if(bankSafe!=null)hub.setBank(bankSafe::nowLines,bankSafe::dayLines);
                 if(sharedMarketMenu!=null&&sharedMarketMenu.orders()!=null){
                     var ordersMenu=sharedMarketMenu.orders();
                     hub.setDemand(ordersMenu::openDemand);
@@ -3062,6 +3071,7 @@ public final class CorePlugin extends JavaPlugin {
         if(borderPreview!=null) borderPreview.shutdown();
         if(regionManager!=null) regionManager.shutdown();
         if (rankManager != null) rankManager.stop();
+        if(bankSafe!=null)bankSafe.close();
         if(coinflipService!=null)coinflipService.close();
         if(weeklyCycle!=null)weeklyCycle.close();
         if(helpMenu!=null)helpMenu.close();

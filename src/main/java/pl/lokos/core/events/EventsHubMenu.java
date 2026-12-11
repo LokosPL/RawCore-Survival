@@ -61,10 +61,17 @@ public final class EventsHubMenu implements Listener, AutoCloseable {
     private final EventManager events;
     private final WeeklyCycleService cycle;
     private final BukkitTask refresh;
+    private java.util.function.Supplier<List<String>> bankNow=List::of;
+    private java.util.function.Function<LocalDate,List<String>> bankDay=day->List.of();
 
     public EventsHubMenu(JavaPlugin plugin,EventManager events,WeeklyCycleService cycle){
         this.plugin=plugin;this.events=events;this.cycle=cycle;
         refresh=Bukkit.getScheduler().runTaskTimer(plugin,this::refreshViews,20L,20L);
+    }
+
+    /** The scheduled top-ups of the server bank appear in the calendar next to the other events. */
+    public void setBank(java.util.function.Supplier<List<String>> now,java.util.function.Function<LocalDate,List<String>> day){
+        bankNow=now==null?List::of:now;bankDay=day==null?d->List.of():day;
     }
 
     /** Compatibility with startup wiring; the calendar never executes a market shortcut. */
@@ -105,8 +112,10 @@ public final class EventsHubMenu implements Listener, AutoCloseable {
                 TEXT+"Rząd II: nocne zlecenia NPC.",
                 TEXT+"Rząd III: Nether i rytm tygodnia.",
                 MUTED+"Każdy dzień ma komplet opisów na kartach."));
+        var currentLines=new ArrayList<>(events.currentProgramme(now));
+        currentLines.addAll(bankNow.get());
         inv.setItem(CURRENT,GuiTheme.button(Material.CLOCK,HEAD+"&lTERAZ NA RAWCRAFT",
-                events.currentProgramme(now).toArray(String[]::new)));
+                currentLines.toArray(String[]::new)));
         inv.setItem(8,GuiTheme.action(Material.BOOK,HEAD+"Aktywności świata",
                 TEXT+"Kampania, kontrakty, projekty osad i warsztat."));
         holder.actions.put(8,events::openWorldActivities);
@@ -131,6 +140,11 @@ public final class EventsHubMenu implements Listener, AutoCloseable {
                 world.add(" ");world.add(HEAD+"&l"+beat.title);
                 for(String line:cycle.details(beat,day.atTime(12,0).atZone(SeasonCalendar.ZONE).toInstant().toEpochMilli()))
                     world.add(line.replaceAll("&#[0-9a-fA-F]{6}",TEXT));
+            }
+            var bank=bankDay.apply(day);
+            if(!bank.isEmpty()){
+                world.add(" ");
+                world.addAll(bank);
             }
             var marketDay=pl.lokos.core.market.MarketDemandNotices.day(day);
             if(!marketDay.isEmpty()){

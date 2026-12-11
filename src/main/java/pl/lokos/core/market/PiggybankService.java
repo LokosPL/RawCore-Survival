@@ -112,127 +112,9 @@ public final class PiggybankService implements Listener,AutoCloseable {
     private final Map<UUID,ItemStack> reelHeads=new HashMap<>();
     private PiggybankRepository.Summary cached;
     private String startedDay="";
-    /** Coinflip bank (cents) as last read from SQL; -1 until the first read. */
-    private volatile long coinflipBank=-1;
-    private volatile long bankNextTopUp=-1;
-    private volatile boolean bankTopUpRunning;
     private volatile pl.lokos.core.notifications.DiscordFeed discord=pl.lokos.core.notifications.DiscordFeed.NONE;
     public void setDiscordFeed(pl.lokos.core.notifications.DiscordFeed feed){
         discord=feed==null?pl.lokos.core.notifications.DiscordFeed.NONE:feed;
-    }
-    private java.nio.file.Path bankFile(){return plugin.getDataFolder().toPath().resolve("Bank-serwera-doladowanie.txt");}
-    /**
-     * The server manages the Coinflip bank itself: once a day it reads the balance and the biggest stake played in the
-     * last 7 days, and tops up only what is missing to the target ({@link pl.lokos.core.market.CoinflipBankPolicy}).
-     * A full bank gets nothing; a nearly empty one may be topped up again 6 h after the last top-up.
-     */
-    private void dailyBankTopUp(long now){
-        if(bankTopUpRunning)return;
-        if(bankNextTopUp<0){
-            try{
-                var file=bankFile();
-                bankNextTopUp=java.nio.file.Files.exists(file)?Long.parseLong(java.nio.file.Files.readString(file).trim()):0L;
-            }catch(Exception unreadable){bankNextTopUp=0L;}
-        }
-        boolean due=now>=bankNextTopUp;
-        boolean emergency=!due&&bankNextTopUp-now<=18L*3_600_000L&&coinflipBank>=0
-                &&pl.lokos.core.market.CoinflipBankPolicy.emergency(coinflipBank);
-        if(!due&&!emergency)return;
-        bankTopUpRunning=true;
-        economy.coinflipSnapshot(now-7L*86_400_000L).whenComplete((snapshot,readError)->{
-            if(readError!=null){
-                bankTopUpRunning=false;
-                plugin.getLogger().log(Level.WARNING,"Bank serwera: nie odczytano stanu banku",readError);
-                return;
-            }
-            coinflipBank=snapshot[0];
-            long cents=pl.lokos.core.market.CoinflipBankPolicy.topUp(snapshot[0],snapshot[1],
-                    java.util.concurrent.ThreadLocalRandom.current().nextDouble());
-            if(cents<1){
-                scheduleNextBankTopUp(now);
-                bankTopUpRunning=false;
-                return;
-            }
-            economy.coinflipTopUp(cents).whenComplete((balance,error)->{
-                try{
-                    if(error!=null){
-                        plugin.getLogger().log(Level.WARNING,"Bank serwera: nie udało się doładować",error);
-                        return;
-                    }
-                    scheduleNextBankTopUp(now);
-                    coinflipBank=balance;
-                    String amount=EconomyManager.format(cents);
-                    String total=EconomyManager.format(balance);
-                    long target=pl.lokos.core.market.CoinflipBankPolicy.target(snapshot[1]);
-                    String goal=EconomyManager.format(target);
-                    discord.post("Bank serwera zasilony",
-                            "Skarbiec serwera dorzucił **"+amount+" $** do Banku Coinflipa.\n\nSaldo banku: **"+total+" $** (cel: "+goal+" $)\n"
-                            +"Bank sam pilnuje, by starczyło na największe stawki graczy. Zagraj w `/coinflip`!",0x3FD6C6);
-                    main(()->announceBankTopUp(amount,total,goal));
-                }finally{bankTopUpRunning=false;}
-            });
-        });
-    }
-    private BossBar bankBar;
-    private org.bukkit.scheduler.BukkitTask bankBarTask;
-    /** Vault sound, a 12 s boss bar for everyone and a framed chat message with the pack icons. */
-    private void announceBankTopUp(String amount,String total,String goal){
-        var gap=Component.text(" ");
-        var bag=pl.lokos.core.manager.SidebarSkin.glyph("bag");
-        // The common server notice card (pack icon, green title, two lines, clickable command), the same as the Abyss notice.
-        var notice=new pl.lokos.core.chat.AutoAnnouncementCatalog.Notice("BANK SERWERA • ZASILENIE",
-                java.util.List.of("Skarbiec serwera dorzucił +"+amount+" $ do banku Coinflipa.",
-                        "Saldo banku: "+total+" $ • cel: "+goal+" $"),"/coinflip",false,"[moneta]");
-        for(Player online:Bukkit.getOnlinePlayers())
-            online.sendMessage(pl.lokos.core.chat.AutoAnnouncementCatalog.render(notice,online));
-        for(Player online:Bukkit.getOnlinePlayers()){
-            online.playSound(online.getLocation(),Sound.BLOCK_IRON_DOOR_OPEN,.55f,.55f);
-            online.playSound(online.getLocation(),Sound.BLOCK_VAULT_OPEN_SHUTTER,.9f,.9f);
-        }
-        long[] delays={6L,9L,12L,15L,18L};
-        for(int i=0;i<delays.length;i++){
-            float pitch=1.1f+i*.12f;
-            Bukkit.getScheduler().runTaskLater(plugin,()->{
-                for(Player online:Bukkit.getOnlinePlayers()){
-                    online.playSound(online.getLocation(),Sound.ENTITY_EXPERIENCE_ORB_PICKUP,.5f,pitch);
-                    online.playSound(online.getLocation(),Sound.BLOCK_AMETHYST_BLOCK_CHIME,.35f,pitch);
-                }
-            },delays[i]);
-        }
-        Bukkit.getScheduler().runTaskLater(plugin,()->{
-            for(Player online:Bukkit.getOnlinePlayers())online.playSound(online.getLocation(),Sound.BLOCK_CHEST_CLOSE,.7f,.7f);
-        },30L);
-        if(bankBarTask!=null)bankBarTask.cancel();
-        bankBar=BossBar.bossBar(Component.empty()
-                .append(bag).append(gap)
-                .append(Colors.color("&#3FD6C6&lBANK SERWERA &#687A8C• &#E8EEF6zasilony o &#FFE47A+"+amount+" $ &#687A8C• &#E8EEF6saldo &#FFE47A"+total+" $"))
-                .append(gap).append(bag),
-                1f,BossBar.Color.GREEN,BossBar.Overlay.NOTCHED_10);
-        bars.setGlobal(BossBarHub.Slot.BANK,bankBar,null);
-        long started=System.currentTimeMillis();
-        bankBarTask=new org.bukkit.scheduler.BukkitRunnable(){
-            @Override public void run(){
-                double left=1.0-(System.currentTimeMillis()-started)/12_000.0;
-                if(left<=0||closed){
-                    cancel();bankBarTask=null;bankBar=null;
-                    bars.setGlobal(BossBarHub.Slot.BANK,null,null);
-                    return;
-                }
-                bankBar.progress((float)left);
-            }
-        }.runTaskTimer(plugin,4L,4L);
-    }
-    private void scheduleNextBankTopUp(long now){
-        long next=now+24L*3_600_000L;
-        try{java.nio.file.Files.writeString(bankFile(),Long.toString(next));}
-        catch(java.io.IOException failure){plugin.getLogger().log(Level.WARNING,"Bank serwera: nie zapisano terminu",failure);}
-        bankNextTopUp=next;
-    }
-    private String bankNextText(long now){
-        long t=bankNextTopUp;
-        if(t<0)return "&#FFE47Aza chwilę";
-        long m=Math.max(0,(t-now+59_999L)/60_000L);
-        return "&#FFE47A"+(m>=60?(m/60)+" godz. "+(m%60)+" min":Math.max(1,m)+" min");
     }
     private long lastRefresh,endsAt,lastSpin,lastDailyCheck,lastMenuRefresh,lastReelSound;
     private org.bukkit.scheduler.BukkitTask acceleratedReel;
@@ -516,9 +398,6 @@ public final class PiggybankService implements Listener,AutoCloseable {
                 "&#FFE47A&lSKARBONKA SERWERA",
                 "&#E8EEF6Zebrano łącznie: "+total,
                 "&#E8EEF6Pula na dziś: "+pool,
-                "&#3FD6C6&lBank serwera: &#FFE47A"+(coinflipBank<0?"brak":EconomyManager.format(coinflipBank)+" $"),
-                "&#B8C7D8Codziennie +500–5 000 $ • następne za: "+bankNextText(System.currentTimeMillis()),
-                "&#B8C7D8Dokładają się też przegrane i opłaty z rynku. Gra: /coinflip",
                 "&#E8EEF6Losowanie: &#9CF2FF20:00 &#687A8C• &#FFE47A"+
                         timeToDraw(System.currentTimeMillis()))));
         if(recoveryBlocked){
@@ -717,25 +596,15 @@ public final class PiggybankService implements Listener,AutoCloseable {
         String last=cached==null||cached.winners().isEmpty()?"brak":
                 publicName(cached.winners().getFirst().id(),
                         cached.winners().getFirst().name(),"Anonimowy zwycięzca");
-        String bank=coinflipBank<0?"brak":EconomyManager.format(coinflipBank)+" $";
-        long clock=System.currentTimeMillis();
         var gap=net.kyori.adventure.text.Component.text(" ");
         var pig=pl.lokos.core.manager.SidebarSkin.glyph("bag");
-        var vault=pl.lokos.core.manager.SidebarSkin.glyph("wallet");
         hologram.text(net.kyori.adventure.text.Component.empty()
                 .append(pig).append(gap).append(Colors.color("&#FFD24A&lSKARBONKA SERWERA")).append(gap).append(pig)
                 .append(Colors.color(
                 "\n&#DCE5F0Pula do losowania: "+pending+
                 "\n&#DCE5F0Zebrano łącznie: "+all+
                 "\n"+status+
-                "\n&#DCE5F0Ostatni zwycięzca: &#FFE47A"+last+"\n "))
-                .append(net.kyori.adventure.text.Component.newline())
-                .append(vault).append(gap).append(Colors.color("&#3FD6C6&lBANK SERWERA")).append(gap).append(vault)
-                .append(Colors.color(
-                "\n&#DCE5F0Saldo: &#3FD6C6&l"+bank+
-                "\n&#DCE5F0Zasilanie: &#89E5B0codziennie +500–5 000 $"+
-                "\n&#DCE5F0Następne za: "+bankNextText(clock)+
-                "\n&#B8C7D8Zasila grę: &#9CF2FF/coinflip"+
+                "\n&#DCE5F0Ostatni zwycięzca: &#FFE47A"+last+
                 "\n\n&#6FE3CFKliknij prawym, aby &notworzyć")));
     }
     /** Refresh only players who are still watching their original GUI. */
@@ -780,8 +649,6 @@ public final class PiggybankService implements Listener,AutoCloseable {
         long now=System.currentTimeMillis();
         if(now-lastRefresh>=60_000L){
             lastRefresh=now;
-            dailyBankTopUp(now);
-            economy.coinflipBankBalance().whenComplete((bank,bankError)->{if(bankError==null&&bank!=null)coinflipBank=bank;});
             repository.summary().whenComplete((value,error)->main(()->{
                 if(error!=null){
                     plugin.getLogger().log(Level.WARNING,"Skarbonka: nie odczytano salda SQL",error);
@@ -869,29 +736,37 @@ public final class PiggybankService implements Listener,AutoCloseable {
     }
     /** Low-cost always-on rings; nearby clients only, no persistent entities. */
     private long ringStep;
-    /** Every 2 ticks: a short moving arc of both rings and a glint, so the idle swirl is smooth. */
+    /**
+     * Every 4 ticks: a short moving arc of both rings and a glint. The motion runs in 2-tick units, so it looks as before
+     * with half the packets; only players within 22 blocks get them and nothing is sent while the server is slow.
+     */
     public void particleTick(){
         if(closed||!plugin.isEnabled()||drawing||recoveryBlocked)return;
         Location center=location();
         if(center==null)return;
-        long step=ringStep++;
+        long step=ringStep;
+        ringStep+=2;
+        try{
+            double[] tps=Bukkit.getTPS();
+            if(tps!=null&&tps.length>0&&tps[0]<18.0)return;
+        }catch(RuntimeException|LinkageError unavailable){
+            // Without TPS information the glow simply keeps running.
+        }
+        int offset=(int)((step/2)%4);
         float phase=(float)(step*.11);
         var warm=new Particle.DustOptions(Color.fromRGB(255,204,85),1.35f);
         var cold=new Particle.DustOptions(Color.fromRGB(115,216,246),1.10f);
         var warmRing=pl.lokos.core.crates.CrateOrbit.circle(24,1.13,.28,phase);
         var coldRing=pl.lokos.core.crates.CrateOrbit.tilted(18,.86,.72,-phase,Math.PI/3.0);
-        for(Player spectator:center.getWorld().getNearbyPlayers(center,30)){
-            for(int i=(int)(step%4);i<warmRing.size();i+=4){var point=warmRing.get(i);
+        for(Player spectator:center.getWorld().getNearbyPlayers(center,22)){
+            for(int i=offset;i<warmRing.size();i+=4){var point=warmRing.get(i);
                 spectator.spawnParticle(Particle.DUST,center.clone().add(
                         point.x(),point.y(),point.z()),1,0,0,0,0,warm);}
-            for(int i=(int)(step%4);i<coldRing.size();i+=4){var point=coldRing.get(i);
+            for(int i=offset;i<coldRing.size();i+=4){var point=coldRing.get(i);
                 spectator.spawnParticle(Particle.DUST,center.clone().add(
                         point.x(),point.y(),point.z()),1,0,0,0,0,cold);}
             spectator.spawnParticle(Particle.END_ROD,center.clone().add(Math.cos(step*.57)*.45,.1,Math.sin(step*.57)*.45),
                     0,0,1,0,0.05);
-            if(step%3==0)spectator.spawnParticle(Particle.END_ROD,
-                    center.clone().add(0,1.5+.12*Math.sin(phase),0),
-                    1,.15,.2,.15,.01);
         }
     }
     private void emitEffects(long now){
@@ -1160,7 +1035,6 @@ public final class PiggybankService implements Listener,AutoCloseable {
     }
     @Override public void close(){
         closed=true;
-        if(bankBarTask!=null){bankBarTask.cancel();bankBarTask=null;bars.setGlobal(BossBarHub.Slot.BANK,null,null);}
         if(furniture!=null)furniture.close();
         if(acceleratedReel!=null){acceleratedReel.cancel();acceleratedReel=null;}
         bars.setGlobal(BossBarHub.Slot.PIGGYBANK,null,null);
