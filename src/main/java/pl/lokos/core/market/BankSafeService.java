@@ -6,6 +6,8 @@ import com.google.gson.JsonParser;
 import net.kyori.adventure.text.Component;
 import org.bukkit.*;
 import org.bukkit.block.Block;
+import org.bukkit.block.BlockFace;
+import org.bukkit.entity.BlockDisplay;
 import org.bukkit.entity.Display;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.TextDisplay;
@@ -39,13 +41,13 @@ import java.util.function.Predicate;
 import java.util.logging.Level;
 
 /**
- * The bank of the server: a safe (vault block) with a hologram that shows the balance of the Coinflip bank, and the
+ * The bank of the server: a safe (iron block with a door) with a hologram that shows the balance of the Coinflip bank, and the
  * schedule that tops the bank up every 2–5 days with 500–10 000 $ (it is part of the /eventy calendar).
  * An administrator creates the safe with {@code /bank stworz}. The balance itself lives in the SQL Coinflip bank;
  * this class only reads it, shows it and adds the scheduled top-ups.
  */
 public final class BankSafeService implements Listener,AutoCloseable {
-    private record Pad(UUID world,int x,int y,int z){
+    private record Pad(UUID world,int x,int y,int z,BlockFace face){
         boolean matches(Block block){
             return block!=null&&block.getWorld().getUID().equals(world)
                     &&block.getX()==x&&block.getY()==y&&block.getZ()==z;
@@ -54,8 +56,10 @@ public final class BankSafeService implements Listener,AutoCloseable {
     private static final class Screen implements InventoryHolder {
         final UUID viewer;
         final Map<Integer,Runnable> actions=new HashMap<>();
+        /** The statement is open to every player; the safe panel is for administrators. */
+        final boolean everyone;
         Inventory inventory;
-        Screen(UUID viewer){this.viewer=viewer;}
+        Screen(UUID viewer,boolean everyone){this.viewer=viewer;this.everyone=everyone;}
         @Override public Inventory getInventory(){return inventory;}
     }
     private final JavaPlugin plugin;
@@ -68,6 +72,8 @@ public final class BankSafeService implements Listener,AutoCloseable {
     private volatile DiscordFeed discord=DiscordFeed.NONE;
     private Pad pad;
     private TextDisplay hologram;
+    private BlockDisplay door;
+    private final BankLedger ledger;
     private String hologramText="";
     private volatile long bank=-1;
     private long bankReadAt;
@@ -95,6 +101,11 @@ public final class BankSafeService implements Listener,AutoCloseable {
             schedule=root.resolve("Bank-serwera-harmonogram.json");
         }
         padFile=pads;scheduleFile=schedule;
+        Path book;
+        try{book=pl.lokos.core.config.CoreFileLayout.internal(root,"Bank-serwera-ksiega.json");}
+        catch(java.io.IOException unusable){book=root.resolve("Bank-serwera-ksiega.json");}
+        ledger=new BankLedger(book);
+        coinflip.onBankMove(move->ledger.add(new BankLedger.Entry(move.at(),move.text(),move.cents(),move.income())));
         loadPad();
         loadSchedule();
         ticker=Bukkit.getScheduler().runTaskTimer(plugin,this::tick,40L,20L);
@@ -107,7 +118,8 @@ public final class BankSafeService implements Listener,AutoCloseable {
             if(!Files.exists(padFile))return;
             JsonObject json=JsonParser.parseString(Files.readString(padFile,StandardCharsets.UTF_8)).getAsJsonObject();
             pad=new Pad(UUID.fromString(json.get("world").getAsString()),json.get("x").getAsInt(),
-                    json.get("y").getAsInt(),json.get("z").getAsInt());
+                    json.get("y").getAsInt(),json.get("z").getAsInt(),
+                    json.has("face")?BlockFace.valueOf(json.get("face").getAsString()):BlockFace.SOUTH);
         }catch(Exception damaged){
             plugin.getLogger().log(Level.WARNING,"Bank serwera: nieprawidłowy plik sejfu, sejf nieaktywny",damaged);
         }
@@ -116,6 +128,7 @@ public final class BankSafeService implements Listener,AutoCloseable {
         JsonObject json=new JsonObject();
         json.addProperty("world",pad.world().toString());
         json.addProperty("x",pad.x());json.addProperty("y",pad.y());json.addProperty("z",pad.z());
+        json.addProperty("face",pad.face().name());
         write(padFile,json.toString());
     }
     private void loadSchedule(){
@@ -183,11 +196,11 @@ public final class BankSafeService implements Listener,AutoCloseable {
                 if(error==null&&value!=null)bank=value;
             }));
         }
-        if(!topUpRunning&&now>=nextAt&&now>=retryAt)topUp(now,0L,false);
+        if(!topUpRunning&&now>=nextAt&&now>=retryAt)topUp(now,0L,false,"Zasilenie serwera");
         render();
     }
     /** {@code fixedCents} 0 draws the amount; manual top-ups of an admin do not move the schedule. */
-    private void topUp(long now,long fixedCents,boolean manual){
+    private void topUp(long now,long fixedCents,boolean manual,String label){
         topUpRunning=true;
         long cents=fixedCents>0?fixedCents:BankSchedule.amountCents(random.nextInt(9_501));
         economy.coinflipTopUp(cents).whenComplete((balance,error)->main(()->{
@@ -200,6 +213,7 @@ public final class BankSafeService implements Listener,AutoCloseable {
             bank=balance;bankReadAt=System.currentTimeMillis();
             long done=System.currentTimeMillis();
             history.add(new BankSchedule.Top(done,cents));
+            ledger.add(new BankLedger.Entry(done,label,cents,true));
             while(history.size()>20)history.remove(0);
             if(!manual)nextAt=BankSchedule.planNext(done,BankSchedule.daysFor(random.nextInt(1000)));
             saveSchedule();
@@ -212,8 +226,18 @@ public final class BankSafeService implements Listener,AutoCloseable {
         var card=new pl.lokos.core.chat.AutoAnnouncementCatalog.Notice("BANK SERWERA • ZASILENIE",
                 List.of("Serwer dorzucił +"+amount+" $ do banku Coinflipa.","Saldo banku: "+total+" $ • zagraj: /coinflip"),
                 "/coinflip",false,"[moneta]");
-        for(Player online:Bukkit.getOnlinePlayers())
+        for(Player online:Bukkit.getOnlinePlayers()){
             online.sendMessage(pl.lokos.core.chat.AutoAnnouncementCatalog.render(card,online));
+            // A short coin chime and a line above the hotbar, so the top-up is noticed without a bossbar.
+            online.playSound(online,Sound.ENTITY_EXPERIENCE_ORB_PICKUP,.8f,1.3f);
+            Bukkit.getScheduler().runTaskLater(plugin,()->{
+                if(online.isOnline())online.playSound(online,Sound.BLOCK_NOTE_BLOCK_CHIME,.8f,1.6f);
+            },4L);
+            Bukkit.getScheduler().runTaskLater(plugin,()->{
+                if(online.isOnline())online.playSound(online,Sound.BLOCK_NOTE_BLOCK_CHIME,.8f,2.0f);
+            },8L);
+            online.sendActionBar(Colors.color("&#3FD6C6&lBANK SERWERA &#687A8C• &#89E5B0+"+amount+" $ &#E8EEF6do banku Coinflipa"));
+        }
         discord.post("Bank serwera zasilony",
                 "Serwer dorzucił **"+amount+" $** do banku Coinflipa.\n\nSaldo banku: **"+total+" $**\n"
                         +"Następne zasilenie: "+BankSchedule.at(nextAt)+" (co 2–5 dni, 500–10 000 $). Zagraj w `/coinflip`!",0x3FD6C6);
@@ -224,7 +248,7 @@ public final class BankSafeService implements Listener,AutoCloseable {
         if(cents<100L||cents>100_000_00L){Messages.error(who,"Kwota od 1 do 100 000 $.");return;}
         if(topUpRunning){Messages.info(who,"Trwa zasilanie banku. Spróbuj za chwilę.");return;}
         plugin.getLogger().info("Bank serwera: "+who.getName()+" zasila bank ręcznie kwotą "+EconomyManager.format(cents)+" $.");
-        topUp(System.currentTimeMillis(),cents,true);
+        topUp(System.currentTimeMillis(),cents,true,"Zasilenie ręczne • "+who.getName());
         Messages.success(who,"Zasilono bank kwotą "+EconomyManager.format(cents)+" $.");
     }
 
@@ -237,10 +261,11 @@ public final class BankSafeService implements Listener,AutoCloseable {
         World world=Bukkit.getWorld(pad.world());
         if(world==null||!world.isChunkLoaded(pad.x()>>4,pad.z()>>4))return null;
         Block block=world.getBlockAt(pad.x(),pad.y(),pad.z());
-        return block.getType()==Material.VAULT?block.getLocation().add(.5,.5,.5):null;
+        if(block.getType()==Material.VAULT)block.setType(Material.IRON_BLOCK,false); // older safe looked like a spawner
+        return block.getType()==Material.IRON_BLOCK?block.getLocation().add(.5,.5,.5):null;
     }
     private ItemStack placementItem(Player who){
-        ItemStack item=new ItemStack(Material.VAULT);
+        ItemStack item=new ItemStack(Material.IRON_BLOCK);
         var meta=item.getItemMeta();
         meta.displayName(ItemStyle.itemName("&#3FD6C6&lSEJF BANKU SERWERA"));
         meta.lore(ItemStyle.lore(GuiTheme.lore(
@@ -252,7 +277,7 @@ public final class BankSafeService implements Listener,AutoCloseable {
         return item;
     }
     private boolean marked(ItemStack item){
-        return item!=null&&item.getType()==Material.VAULT&&item.hasItemMeta()
+        return item!=null&&item.getType()==Material.IRON_BLOCK&&item.hasItemMeta()
                 &&item.getItemMeta().getPersistentDataContainer().has(placementKey,PersistentDataType.STRING);
     }
     @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true)
@@ -269,7 +294,10 @@ public final class BankSafeService implements Listener,AutoCloseable {
     public void placed(BlockPlaceEvent event){
         if(!marked(event.getItemInHand())||pad!=null||!admin.test(event.getPlayer()))return;
         Block block=event.getBlockPlaced();
-        Pad next=new Pad(block.getWorld().getUID(),block.getX(),block.getY(),block.getZ());
+        float yaw=event.getPlayer().getLocation().getYaw();
+        BlockFace[] looking={BlockFace.SOUTH,BlockFace.WEST,BlockFace.NORTH,BlockFace.EAST};
+        BlockFace front=looking[Math.floorMod(Math.round(yaw/90f),4)].getOppositeFace(); // the door faces the builder
+        Pad next=new Pad(block.getWorld().getUID(),block.getX(),block.getY(),block.getZ(),front);
         Pad before=pad;
         pad=next;
         try{
@@ -295,7 +323,7 @@ public final class BankSafeService implements Listener,AutoCloseable {
             World world=Bukkit.getWorld(existing.world());
             if(world!=null&&world.isChunkLoaded(existing.x()>>4,existing.z()>>4)){
                 Block block=world.getBlockAt(existing.x(),existing.y(),existing.z());
-                if(block.getType()==Material.VAULT)block.setType(Material.AIR,false);
+                if(block.getType()==Material.IRON_BLOCK||block.getType()==Material.VAULT)block.setType(Material.AIR,false);
             }
             Messages.success(who,"Sejf banku usunięty. Nowy odbierzesz przez /bank stworz.");
         }catch(java.io.IOException failure){
@@ -309,7 +337,7 @@ public final class BankSafeService implements Listener,AutoCloseable {
         Block block=event.getClickedBlock();
         if(block==null||!pad.matches(block))return;
         event.setCancelled(true);
-        coinflip.open(event.getPlayer());
+        statement(event.getPlayer(),0,BankLedger.Filter.ALL);
     }
     @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true)
     public void breakBlock(BlockBreakEvent event){
@@ -327,6 +355,7 @@ public final class BankSafeService implements Listener,AutoCloseable {
     // ---- hologram ----
     private void removeHologram(){
         if(hologram!=null){hologram.remove();hologram=null;}
+        if(door!=null){door.remove();door=null;}
         hologramText="";
     }
     private static String gradient(String text,int from,int to,boolean bold){
@@ -356,6 +385,7 @@ public final class BankSafeService implements Listener,AutoCloseable {
                 display.setBackgroundColor(Color.fromARGB(0,0,0,0));
             });
         }
+        ensureDoor(at);
         long now=System.currentTimeMillis();
         String balance=bank<0?"&#A8B7C9sprawdzam…":"&#FFE47A&l"+EconomyManager.format(bank)+" $";
         var status=coinflip.status();
@@ -364,7 +394,7 @@ public final class BankSafeService implements Listener,AutoCloseable {
         String body="\n&#E8EEF6Aktualny status banku: "+balance+
                 "\n&#E8EEF6Bankier: "+banker+queue+
                 "\n&#B8C7D8Następne zasilenie: &#FFE47A"+BankSchedule.left(nextAt-now)+
-                "\n\n&#6FE3CFKliknij prawym, aby zagrać w Coinflip";
+                "\n\n&#6FE3CFKliknij prawym, aby &#6FE3CF&nzobaczyć przychody i wydatki";
         if(!body.equals(hologramText)){
             var gap=Component.text(" ");
             var wallet=pl.lokos.core.manager.SidebarSkin.glyph("wallet");
@@ -377,10 +407,106 @@ public final class BankSafeService implements Listener,AutoCloseable {
         }
     }
 
+    /**
+     * The door of the safe: a closed iron trapdoor stood upright on the face that looks at the builder (a block display,
+     * nothing is saved in the world). The rotation is built around the centre of the block, then moved out by the thickness
+     * of the trapdoor so it sits on the outside of the iron block.
+     */
+    private void ensureDoor(Location centre){
+        if(door!=null&&door.isValid()&&door.getWorld()==centre.getWorld())return;
+        if(door!=null)door.remove();
+        BlockFace face=pad.face();
+        float turn=0f;
+        for(int quarter=0;quarter<4;quarter++){
+            org.joml.Vector3f probe=new org.joml.Vector3f(0,0,-1).rotateY(quarter*(float)(Math.PI/2));
+            if(Math.abs(probe.x-face.getModX())<.01f&&Math.abs(probe.z-face.getModZ())<.01f){turn=quarter*(float)(Math.PI/2);break;}
+        }
+        org.joml.Quaternionf spin=new org.joml.Quaternionf().rotateY(turn);
+        org.joml.Quaternionf lay=new org.joml.Quaternionf().rotateY(turn).rotateX((float)(Math.PI/2));
+        org.joml.Vector3f middle=new org.joml.Vector3f(.5f,.5f,.5f);
+        org.joml.Vector3f moved=lay.transform(new org.joml.Vector3f(middle));
+        org.joml.Vector3f outward=spin.transform(new org.joml.Vector3f(0,0,-0.1895f));
+        org.joml.Vector3f shift=new org.joml.Vector3f(middle).add(outward).sub(moved);
+        Location corner=centre.clone().add(-.5,-.5,-.5);
+        door=centre.getWorld().spawn(corner,BlockDisplay.class,display->{
+            display.setPersistent(false);
+            display.setBlock(Material.IRON_TRAPDOOR.createBlockData("[half=bottom,open=false,facing=north]"));
+            display.setTransformation(new org.bukkit.util.Transformation(shift,lay,new org.joml.Vector3f(1,1,1),new org.joml.Quaternionf()));
+            display.setViewRange(.6f);
+        });
+    }
+
+    // ---- statement: incomes and expenses of the bank, for every player ----
+    private static final int[] ENTRY_SLOTS={10,11,12,13,14,15,16,19,20,21,22,23,24,25,28,29,30,31,32,33,34,37,38,39,40,41,42,43};
+
+    public void statement(Player viewer,int page,BankLedger.Filter filter){
+        Screen screen=new Screen(viewer.getUniqueId(),true);
+        var list=ledger.list(filter);
+        int pages=BankLedger.pages(list.size(),ENTRY_SLOTS.length);
+        int shown=Math.max(0,Math.min(page,pages-1));
+        Inventory inv=Bukkit.createInventory(screen,54,Colors.guiTitle(GuiTheme.title("BANK SERWERA • HISTORIA")));
+        screen.inventory=inv;
+        ProfileGuiStyle.fill(inv);
+        long now=System.currentTimeMillis();
+        String balance=bank<0?"&#A8B7C9sprawdzam…":"&#FFE47A"+EconomyManager.format(bank)+" $";
+        inv.setItem(4,GuiTheme.button(Material.NETHER_STAR,"&#3FD6C6&lBANK SERWERA",
+                "&#E8EEF6Aktualny status banku: "+balance,
+                "&#E8EEF6Następne zasilenie: &#FFE47A"+BankSchedule.left(nextAt-now),
+                "&#E8EEF6Przychody łącznie: &#89E5B0+"+EconomyManager.format(ledger.total(true))+" $",
+                "&#E8EEF6Wydatki łącznie: &#FF727F-"+EconomyManager.format(ledger.total(false))+" $"));
+        String[] names={"WSZYSTKIE WPISY","PRZYCHODY BANKU","WYDATKI BANKU"};
+        String[] hints={"Wszystkie ruchy banku od najnowszego.","Zasilenia, przegrane stawki i przepadłe kaucje.","Wygrane graczy wypłacane z banku."};
+        Material[] icons={Material.PAPER,Material.EMERALD,Material.REDSTONE};
+        for(int i=0;i<3;i++){
+            var target=BankLedger.Filter.values()[i];
+            boolean on=target==filter;
+            inv.setItem(1+i,GuiTheme.button(icons[i],(on?"&#89E5B0✔ &l":"&#9CF2FF&l")+names[i],
+                    "&#A8B7C9"+hints[i],on?"&#E8EEF6Wybrane.":"&#89E5B0Kliknij, aby pokazać."));
+            if(!on)screen.actions.put(1+i,()->statement(viewer,0,target));
+        }
+        inv.setItem(7,GuiTheme.button(Material.GOLD_INGOT,"&#FFE47A&lZAGRAJ W COINFLIP",
+                "&#A8B7C9Jedna gra z Bankierem raz na 3 godziny.",
+                "&#89E5B0Kliknij, aby zagrać."));
+        screen.actions.put(7,()->coinflip.open(viewer));
+        inv.setItem(8,GuiTheme.button(Material.KNOWLEDGE_BOOK,"&#FFE47A&lJAK TO DZIAŁA?",
+                "&#E8EEF6Przychody: &#A8B7C9zasilenia serwera (co 2–5 dni),",
+                "&#A8B7C9przegrane stawki i przepadłe kaucje.",
+                "&#E8EEF6Wydatki: &#A8B7C9wygrane graczy z banku.",
+                "&#687A8CPokazujemy ostatnie "+BankLedger.MAX+" wpisów."));
+        if(list.isEmpty()){
+            inv.setItem(22,GuiTheme.button(Material.PAPER,"&#A8B7C9Brak wpisów",
+                    "&#A8B7C9Pierwsze pojawią się po zasileniu lub grze."));
+        }
+        for(int i=0;i<ENTRY_SLOTS.length;i++){
+            int index=shown*ENTRY_SLOTS.length+i;
+            if(index>=list.size())break;
+            var entry=list.get(index);
+            String amount=EconomyManager.format(entry.cents());
+            inv.setItem(ENTRY_SLOTS[i],GuiTheme.button(entry.income()?Material.EMERALD:Material.REDSTONE,
+                    entry.income()?"&#89E5B0&l+"+amount+" $":"&#FF727F&l-"+amount+" $",
+                    "&#E8EEF6"+entry.text(),"&#A8B7C9"+BankLedger.date(entry.at())));
+        }
+        if(shown>0){
+            inv.setItem(45,GuiTheme.action(Material.ARROW,"&#9CF2FF← Poprzednia strona"));
+            screen.actions.put(45,()->statement(viewer,shown-1,filter));
+        }
+        inv.setItem(48,GuiTheme.button(Material.BOOK,"&#FFE47AStrona "+(shown+1)+"/"+pages,
+                "&#A8B7C9Wpisy: "+list.size()));
+        inv.setItem(49,GuiTheme.action(Material.BARRIER,"&#FF727FZamknij"));
+        screen.actions.put(49,viewer::closeInventory);
+        if(shown+1<pages){
+            inv.setItem(53,GuiTheme.action(Material.ARROW,"&#9CF2FFNastępna strona →"));
+            screen.actions.put(53,()->statement(viewer,shown+1,filter));
+        }
+        viewer.openInventory(inv);
+        pl.lokos.core.gui.GuiSoundService.play(viewer,pl.lokos.core.gui.GuiSoundService.Cue.OPEN);
+        bankReadAt=0L;
+    }
+
     // ---- /bank stworz ----
     public void open(Player viewer){
         if(!admin.test(viewer)){Messages.unknown(viewer);return;}
-        Screen screen=new Screen(viewer.getUniqueId());
+        Screen screen=new Screen(viewer.getUniqueId(),false);
         Inventory inv=Bukkit.createInventory(screen,27,Colors.guiTitle(GuiTheme.title("BANK SERWERA • SEJF")));
         screen.inventory=inv;
         ProfileGuiStyle.fill(inv);
@@ -392,7 +518,7 @@ public final class BankSafeService implements Listener,AutoCloseable {
                 "&#A8B7C9Kwota: losowo &#FFE47A500–10 000 $&#A8B7C9, co 2–5 dni.",
                 "&#A8B7C9Z banku Coinflipa korzystają gracze (/coinflip)."));
         if(pad==null){
-            inv.setItem(11,GuiTheme.button(Material.VAULT,"&#FFE47A&lODBIERZ SEJF",
+            inv.setItem(11,GuiTheme.button(Material.IRON_BLOCK,"&#FFE47A&lODBIERZ SEJF",
                     "&#A8B7C9Postaw sejf w wybranym miejscu.",
                     "&#A8B7C9Nad nim pojawi się informacja o stanie banku.",
                     "&#89E5B0Kliknij, aby otrzymać sejf."));
@@ -438,7 +564,7 @@ public final class BankSafeService implements Listener,AutoCloseable {
                 ||!GuiInteractionPolicy.action(event.getRawSlot(),screen.inventory.getSize(),event.getClick(),
                         event.getCursor()==null||event.getCursor().getType().isAir()))return;
         Runnable action=screen.actions.get(event.getRawSlot());
-        if(action==null||!admin.test(player))return;
+        if(action==null||!screen.everyone&&!admin.test(player))return;
         Bukkit.getScheduler().runTask(plugin,()->{
             if(player.isOnline()&&player.getOpenInventory().getTopInventory()==screen.inventory)action.run();
         });

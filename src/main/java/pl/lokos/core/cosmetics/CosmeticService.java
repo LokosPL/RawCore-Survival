@@ -206,12 +206,21 @@ public final class CosmeticService implements Listener {
     @EventHandler public void onJoin(PlayerJoinEvent e){
         Bukkit.getScheduler().runTaskLater(plugin,()->load(e.getPlayer()),40L);
         Player joined=e.getPlayer();
-        // efekt wejścia po wczytaniu kosmetyków (wczytanie idzie asynchronicznie z bazy)
-        Bukkit.getScheduler().runTaskLater(plugin,()->{
-            if(!joined.isOnline()||concealed(joined))return;
-            Cosmetic c=CosmeticCatalog.get(equipped.getOrDefault(joined.getUniqueId(),Map.of()).get(Slot.JOIN_FX));
-            if(c!=null)fx.join(c,joined);
-        },100L);
+        // Efekt wejścia: czekamy, aż kosmetyki gracza wczytają się z bazy (do 15 s), potem gramy go raz.
+        new org.bukkit.scheduler.BukkitRunnable(){
+            int waited=0;
+            @Override public void run(){
+                waited+=10;
+                if(!joined.isOnline()){cancel();return;}
+                if(waited<60)return;
+                var state=equipped.get(joined.getUniqueId());
+                if(state==null&&waited<300)return;
+                cancel();
+                if(state==null||concealed(joined))return;
+                Cosmetic c=CosmeticCatalog.get(state.get(Slot.JOIN_FX));
+                if(c!=null)fx.join(c,joined);
+            }
+        }.runTaskTimer(plugin,10L,10L);
     }
     @EventHandler(ignoreCancelled=true) public void onKill(org.bukkit.event.entity.EntityDeathEvent e){
         Player killer=e.getEntity().getKiller();

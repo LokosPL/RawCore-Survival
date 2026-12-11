@@ -29,7 +29,7 @@ public final class ItemCatalogCommand implements BasicCommand {
                 args.length==1?SpecialItemCategory.parse(args[0]):null;
         if(filter==null){
             Messages.usage(player,
-                    "/przedmioty [wszystkie|dzialki|eventy|wyprawy|rzadkie|otchlan] lub /przedmioty pokaz <id>");
+                    "/przedmioty [wszystkie|dzialki|eventy|wyprawy|rzadkie|otchlan|kosmetyki] lub /przedmioty pokaz <id>");
             return;
         }
         gui.open(player,filter,0);

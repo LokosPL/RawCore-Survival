@@ -50,20 +50,24 @@ public final class BankSchedule {
         return DATE_TIME.format(Instant.ofEpochMilli(millis).atZone(ZONE));
     }
 
+    /** Same shape as the other cards of /eventy: a coloured heading, then short lines "Label: value." */
+    private static final String HEADING="&#3FD6C6&lBank serwera";
+
     /** Lines for the day card of /eventy: the planned top-up and the finished ones of that day. */
     public static List<String> dayLines(long nextAt,List<Top> history,LocalDate day,long now){
         List<String> lines=new ArrayList<>();
         if(nextAt>0&&Instant.ofEpochMilli(nextAt).atZone(ZONE).toLocalDate().equals(day)){
             boolean past=nextAt<=now;
-            lines.add("&#3FD6C6&lBank serwera");
-            lines.add("&#E8EEF6"+(past?"Zasilenie dziś o ":"Zasilenie o ")+"&#FFE47A"+TIME.format(Instant.ofEpochMilli(nextAt).atZone(ZONE)));
-            lines.add("&#E8EEF6Serwer dokłada &#FFE47A500–10 000 $ &#E8EEF6do banku Coinflipa.");
+            lines.add(HEADING);
+            lines.add("&#E8EEF6"+(past?"Zasilenie banku dziś o ":"Zasilenie banku o ")+"&#FFE47A"+TIME.format(Instant.ofEpochMilli(nextAt).atZone(ZONE)));
+            lines.add("&#E8EEF6Kwota: losowa, &#FFE47A500–10 000 $");
+            lines.add("&#E8EEF6Gra: &#FFE47A/coinflip");
         }
         for(Top top:history){
             if(!Instant.ofEpochMilli(top.at()).atZone(ZONE).toLocalDate().equals(day))continue;
-            if(lines.isEmpty())lines.add("&#3FD6C6&lBank serwera");
-            lines.add("&#89E5B0Zasilono o &#FFE47A"+TIME.format(Instant.ofEpochMilli(top.at()).atZone(ZONE))
-                    +"&#89E5B0: &#FFE47A+"+pl.lokos.core.economy.EconomyManager.format(top.cents())+" $");
+            if(lines.isEmpty())lines.add(HEADING);
+            lines.add("&#E8EEF6Zasilono o &#FFE47A"+TIME.format(Instant.ofEpochMilli(top.at()).atZone(ZONE))
+                    +"&#E8EEF6: &#89E5B0+"+pl.lokos.core.economy.EconomyManager.format(top.cents())+" $");
         }
         return lines;
     }
@@ -71,8 +75,10 @@ public final class BankSchedule {
     public static List<String> nowLines(long nextAt,long bankCents,long now){
         List<String> lines=new ArrayList<>();
         lines.add(" ");
-        lines.add("&#E8EEF6Bank serwera: &#FFE47A"+(bankCents<0?"…":pl.lokos.core.economy.EconomyManager.format(bankCents)+" $"));
+        lines.add(HEADING);
+        lines.add("&#E8EEF6Stan banku: &#FFE47A"+(bankCents<0?"…":pl.lokos.core.economy.EconomyManager.format(bankCents)+" $"));
         lines.add("&#E8EEF6Następne zasilenie: &#FFE47A"+(nextAt<=0?"wkrótce":left(nextAt-now)));
+        lines.add("&#E8EEF6Historia: &#FFE47Asejf banku, /coinflip");
         return lines;
     }
 }
