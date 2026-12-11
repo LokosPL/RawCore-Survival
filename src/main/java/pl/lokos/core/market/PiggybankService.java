@@ -121,7 +121,11 @@ public final class PiggybankService implements Listener,AutoCloseable {
         discord=feed==null?pl.lokos.core.notifications.DiscordFeed.NONE:feed;
     }
     private java.nio.file.Path bankFile(){return plugin.getDataFolder().toPath().resolve("Bank-serwera-doladowanie.txt");}
-    /** Once a day the server itself tops up the Coinflip bank with a random 500-5000 $ and announces it. */
+    /**
+     * The server manages the Coinflip bank itself: once a day it reads the balance and the biggest stake played in the
+     * last 7 days, and tops up only what is missing to the target ({@link pl.lokos.core.market.CoinflipBankPolicy}).
+     * A full bank gets nothing; a nearly empty one may be topped up again 6 h after the last top-up.
+     */
     private void dailyBankTopUp(long now){
         if(bankTopUpRunning)return;
         if(bankNextTopUp<0){
@@ -130,28 +134,51 @@ public final class PiggybankService implements Listener,AutoCloseable {
                 bankNextTopUp=java.nio.file.Files.exists(file)?Long.parseLong(java.nio.file.Files.readString(file).trim()):0L;
             }catch(Exception unreadable){bankNextTopUp=0L;}
         }
-        if(now<bankNextTopUp)return;
+        boolean due=now>=bankNextTopUp;
+        boolean emergency=!due&&bankNextTopUp-now<=18L*3_600_000L&&coinflipBank>=0
+                &&pl.lokos.core.market.CoinflipBankPolicy.emergency(coinflipBank);
+        if(!due&&!emergency)return;
         bankTopUpRunning=true;
-        long dollars=java.util.concurrent.ThreadLocalRandom.current().nextLong(500,5001);
-        economy.coinflipTopUp(dollars*100L).whenComplete((balance,error)->{
-            try{
-                if(error!=null){
-                    plugin.getLogger().log(Level.WARNING,"Bank serwera: nie udało się doładować",error);
-                    return;
-                }
-                long next=now+24L*3_600_000L;
-                try{java.nio.file.Files.writeString(bankFile(),Long.toString(next));}
-                catch(java.io.IOException failure){plugin.getLogger().log(Level.WARNING,"Bank serwera: nie zapisano terminu",failure);}
-                bankNextTopUp=next;coinflipBank=balance;
-                String amount=EconomyManager.format(dollars*100L);
-                String total=EconomyManager.format(balance);
-                discord.post("Bank serwera zasilony",
-                        "Skarbiec serwera dorzucił **"+amount+" $** do Banku Coinflipa.\n\nSaldo banku: **"+total+" $**\n"
-                        +"Zagraj w `/coinflip` i spróbuj szczęścia! Kolejne zasilenie za 24 godziny.",0x3FD6C6);
-                main(()->Bukkit.broadcast(Colors.color("&#3FD6C6&l✦ BANK SERWERA &#E8EEF6zasilony o &#FFE47A"+amount
-                        +" $ &#687A8C• &#E8EEF6saldo: &#FFE47A"+total+" $ &#687A8C• &#9CF2FF/coinflip")));
-            }finally{bankTopUpRunning=false;}
+        economy.coinflipSnapshot(now-7L*86_400_000L).whenComplete((snapshot,readError)->{
+            if(readError!=null){
+                bankTopUpRunning=false;
+                plugin.getLogger().log(Level.WARNING,"Bank serwera: nie odczytano stanu banku",readError);
+                return;
+            }
+            coinflipBank=snapshot[0];
+            long cents=pl.lokos.core.market.CoinflipBankPolicy.topUp(snapshot[0],snapshot[1],
+                    java.util.concurrent.ThreadLocalRandom.current().nextDouble());
+            if(cents<1){
+                scheduleNextBankTopUp(now);
+                bankTopUpRunning=false;
+                return;
+            }
+            economy.coinflipTopUp(cents).whenComplete((balance,error)->{
+                try{
+                    if(error!=null){
+                        plugin.getLogger().log(Level.WARNING,"Bank serwera: nie udało się doładować",error);
+                        return;
+                    }
+                    scheduleNextBankTopUp(now);
+                    coinflipBank=balance;
+                    String amount=EconomyManager.format(cents);
+                    String total=EconomyManager.format(balance);
+                    long target=pl.lokos.core.market.CoinflipBankPolicy.target(snapshot[1]);
+                    String goal=EconomyManager.format(target);
+                    discord.post("Bank serwera zasilony",
+                            "Skarbiec serwera dorzucił **"+amount+" $** do Banku Coinflipa.\n\nSaldo banku: **"+total+" $** (cel: "+goal+" $)\n"
+                            +"Bank sam pilnuje, by starczyło na największe stawki graczy. Zagraj w `/coinflip`!",0x3FD6C6);
+                    main(()->Bukkit.broadcast(Colors.color("&#3FD6C6&l✦ BANK SERWERA &#E8EEF6zasilony o &#FFE47A"+amount
+                            +" $ &#687A8C• &#E8EEF6saldo: &#FFE47A"+total+" $ &#687A8C• &#9CF2FF/coinflip")));
+                }finally{bankTopUpRunning=false;}
+            });
         });
+    }
+    private void scheduleNextBankTopUp(long now){
+        long next=now+24L*3_600_000L;
+        try{java.nio.file.Files.writeString(bankFile(),Long.toString(next));}
+        catch(java.io.IOException failure){plugin.getLogger().log(Level.WARNING,"Bank serwera: nie zapisano terminu",failure);}
+        bankNextTopUp=next;
     }
     private String bankNextText(long now){
         long t=bankNextTopUp;
