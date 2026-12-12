@@ -2461,6 +2461,7 @@ public final class CorePlugin extends JavaPlugin {
             // The bank of the server: a safe with the balance above it, scheduled top-ups every 2-5 days, /bank for admins.
             bankSafe=new pl.lokos.core.market.BankSafeService(this,economy,coinflipService,piggybank::admin);
             bankSafe.setDiscordFeed(this::publishDiscordGameEvent);
+            bankSafe.setModelAudience(player->eventResourcePack!=null&&eventResourcePack.modelsReady(player));
             coinflipService.onSettled(bankSafe::refreshSoon);
             getServer().getPluginManager().registerEvents(bankSafe,this);
             commandModules.register(this,"bank",

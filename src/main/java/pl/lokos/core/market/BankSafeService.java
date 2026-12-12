@@ -73,6 +73,10 @@ public final class BankSafeService implements Listener,AutoCloseable {
     private Pad pad;
     private TextDisplay hologram;
     private BlockDisplay door;
+    /** The real safe model (core:bank_sejf) for players with the resource pack; the others keep the iron block and its door. */
+    private final pl.lokos.core.manager.BlockModelDisplay furniture;
+    private volatile java.util.function.Predicate<Player> modelAudience=player->false;
+    private static final String MODEL_KEY="sejf",MODEL="core:bank_sejf";
     private final BankLedger ledger;
     private String hologramText="";
     private volatile long bank=-1;
@@ -104,11 +108,16 @@ public final class BankSafeService implements Listener,AutoCloseable {
         Path book;
         try{book=pl.lokos.core.config.CoreFileLayout.internal(root,"Bank-serwera-ksiega.json");}
         catch(java.io.IOException unusable){book=root.resolve("Bank-serwera-ksiega.json");}
+        furniture=new pl.lokos.core.manager.BlockModelDisplay(plugin);
         ledger=new BankLedger(book);
         coinflip.onBankMove(move->ledger.add(new BankLedger.Entry(move.at(),move.text(),move.cents(),move.income())));
         loadPad();
         loadSchedule();
         ticker=Bukkit.getScheduler().runTaskTimer(plugin,this::tick,40L,20L);
+    }
+    public void setModelAudience(java.util.function.Predicate<Player> audience){
+        modelAudience=Objects.requireNonNull(audience);
+        furniture.audience(audience);
     }
     public void setDiscordFeed(DiscordFeed feed){discord=feed==null?DiscordFeed.NONE:feed;}
 
@@ -356,6 +365,7 @@ public final class BankSafeService implements Listener,AutoCloseable {
     private void removeHologram(){
         if(hologram!=null){hologram.remove();hologram=null;}
         if(door!=null){door.remove();door=null;}
+        furniture.remove(MODEL_KEY);
         hologramText="";
     }
     private static String gradient(String text,int from,int to,boolean bold){
@@ -386,6 +396,7 @@ public final class BankSafeService implements Listener,AutoCloseable {
             });
         }
         ensureDoor(at);
+        showModel(at);
         long now=System.currentTimeMillis();
         String balance=bank<0?"&#A8B7C9sprawdzam…":"&#FFE47A&l"+EconomyManager.format(bank)+" $";
         var status=coinflip.status();
@@ -404,6 +415,23 @@ public final class BankSafeService implements Listener,AutoCloseable {
                     .append(gap).append(wallet)
                     .append(Colors.color(body)));
             hologramText=body;
+        }
+    }
+
+    /** Players with the pack see the model (the block is hidden for them); the others see the iron door. */
+    private void showModel(Location centre){
+        Location block=centre.getBlock().getLocation();
+        furniture.show(MODEL_KEY,block,MODEL);
+        var display=furniture.display(MODEL_KEY);
+        if(display!=null){
+            // The model's front is its north side; the display is turned half a circle like the piggy bank (see PiggybankService).
+            float front=switch(pad.face()){case SOUTH->0f;case WEST->90f;case NORTH->180f;default->-90f;};
+            float shown=((front+180f+180f)%360f+360f)%360f-180f;
+            if(Math.abs(display.getYaw()-shown)>.01f)display.setRotation(shown,0);
+        }
+        if(door!=null)for(Player viewer:centre.getWorld().getPlayers()){
+            if(viewer.getLocation().distanceSquared(centre)>64*64)continue;
+            if(modelAudience.test(viewer))viewer.hideEntity(plugin,door);else viewer.showEntity(plugin,door);
         }
     }
 
@@ -430,6 +458,7 @@ public final class BankSafeService implements Listener,AutoCloseable {
         Location corner=centre.clone().add(-.5,-.5,-.5);
         door=centre.getWorld().spawn(corner,BlockDisplay.class,display->{
             display.setPersistent(false);
+            display.setVisibleByDefault(false);
             display.setBlock(Material.IRON_TRAPDOOR.createBlockData("[half=bottom,open=false,facing=north]"));
             display.setTransformation(new org.bukkit.util.Transformation(shift,lay,new org.joml.Vector3f(1,1,1),new org.joml.Quaternionf()));
             display.setViewRange(.6f);
@@ -579,5 +608,6 @@ public final class BankSafeService implements Listener,AutoCloseable {
         closed=true;
         ticker.cancel();
         removeHologram();
+        furniture.close();
     }
 }
