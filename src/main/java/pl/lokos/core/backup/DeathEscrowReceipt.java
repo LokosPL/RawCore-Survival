@@ -97,7 +97,7 @@ public final class DeathEscrowReceipt {
     /** Cancel a pending receipt when a later death listener changed the drops. */
     public void discard(Prepared receipt){
         try{Files.deleteIfExists(receipt.staged());}
-        catch(IOException ignored){}
+        catch(IOException error){java.util.logging.Logger.getLogger("RawCore").log(java.util.logging.Level.WARNING,"Nie usunięto anulowanego pokwitowania śmierci "+receipt.staged()+".",error);}
     }
 
     public boolean matches(UUID death,UUID player,byte[] bytes){
@@ -163,9 +163,10 @@ public final class DeathEscrowReceipt {
                             else {repository.record(capture).join();Files.deleteIfExists(path);}
                         }catch(Exception error){
                             // Keep on-disk receipt and retry after services recover.
+                            java.util.logging.Logger.getLogger("RawCore").log(java.util.logging.Level.WARNING,"Pokwitowanie śmierci "+path.getFileName()+" zostaje na dysku do ponownej próby.",error);
                         }
                     });
-        }catch(IOException ignored){}
+        }catch(IOException error){java.util.logging.Logger.getLogger("RawCore").log(java.util.logging.Level.SEVERE,"Nie odczytano katalogu pokwitowań śmierci; przedmioty graczy mogą czekać na odzyskanie.",error);}
     }
 
     /** Exact item multiset: never escrow part of a death inventory. */

@@ -91,11 +91,13 @@ public final class EditionPlan {
     public void failed(String reason){
         State s=state;
         if(s==null||s.stage()!=Stage.PLANNED)return;
-        try{write(new State(Stage.FAILED,s.at(),s.actor(),s.phase(),reason,s.edition()));}catch(IOException ignored){}
+        try{write(new State(Stage.FAILED,s.at(),s.actor(),s.phase(),reason,s.edition()));}
+        catch(IOException error){java.util.logging.Logger.getLogger("RawCore").log(java.util.logging.Level.SEVERE,"Nie zapisano informacji o nieudanym resecie edycji ("+reason+").",error);}
     }
     public void clear(){
         state=null;
-        try{Files.deleteIfExists(file);}catch(IOException ignored){}
+        try{Files.deleteIfExists(file);}
+        catch(IOException error){java.util.logging.Logger.getLogger("RawCore").log(java.util.logging.Level.WARNING,"Nie usunięto pliku planu edycji "+file+"; usuń go ręcznie, aby plan nie wrócił po restarcie.",error);}
         mirror();
     }
     private void write(State next)throws IOException{
