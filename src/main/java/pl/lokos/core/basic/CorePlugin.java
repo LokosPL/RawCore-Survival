@@ -168,6 +168,8 @@ public final class CorePlugin extends JavaPlugin {
     }
 
     private pl.lokos.core.network.wallet.RawCoinsTracker rawCoins;
+    /** 10 s of protection after entering Survival (actionbar with the pack's shield). */
+    private pl.lokos.core.protection.EntryProtection entryProtection;
 
     private void registerNetworkBalance(){
         if(networkWalletClient!=null){
@@ -1117,6 +1119,8 @@ public final class CorePlugin extends JavaPlugin {
                     survivalAdmission=new SurvivalAdmission.Server(SurvivalAdmission.configuredPort(),network.token(),
                             this::survivalAdmissionFor,()->lobbyModeStatus,id->rankManager.repository().findGrant(id)
                             .thenApply(grant->"premium".equals(pl.lokos.core.auth.DiscordRankDecision.activeRank(grant,System.currentTimeMillis()))));
+                    // Velocity preloads the Survival pack in the Lobby from this list, so it is always the file sent here.
+                    if(eventResourcePack!=null){var packs=eventResourcePack;survivalAdmission.publishPacks(()->packs.transferCatalog("survival"));}
                     // Discord shows "Premium / Premium Plus / Premium Pro • Survival" from the active grant.
                     survivalAdmission.paidRanks(id->rankManager.repository().findGrant(id).thenApply(grant->{
                         var tier=pl.lokos.core.network.PremiumTier.of(
@@ -1156,6 +1160,7 @@ public final class CorePlugin extends JavaPlugin {
                                         false)));
                         return;
                     }
+                    if(entryProtection!=null)entryProtection.grant(player);
                     if(rankManager!=null)rankManager.syncJoin(player);
                     if(crateBattles!=null)crateBattles.afterAuthenticated(player);
                     if(playerData!=null)playerData.playerAuthenticated(player);
@@ -2955,6 +2960,8 @@ public final class CorePlugin extends JavaPlugin {
         eventResourcePack.setDiagnosticsAccess(sender->!(sender instanceof org.bukkit.entity.Player p)||
                 rankManager!=null&&pl.lokos.core.security.CoreAccess.allowed(p,rankManager,"core.admin",true));
         getServer().getPluginManager().registerEvents(eventResourcePack,this);
+        entryProtection=new pl.lokos.core.protection.EntryProtection(this);
+        getServer().getPluginManager().registerEvents(entryProtection,this);
         // Only Core's own pack pushes/removals reach the client: nothing can replace or unload the required pack.
         resourcePackGuard=new pl.lokos.core.events.ResourcePackGuard(getLogger());
         com.github.retrooper.packetevents.PacketEvents.getAPI().getEventManager().registerListener(resourcePackGuard);
@@ -3007,6 +3014,7 @@ public final class CorePlugin extends JavaPlugin {
 
     @Override
     public void onDisable() {
+        if(entryProtection!=null)entryProtection.close();
         if(rankExpiryBar!=null)rankExpiryBar.stop();
         if(dupeGuard!=null)dupeGuard.stop();
         if(raids!=null)raids.close();
