@@ -1191,8 +1191,19 @@ public final class CorePlugin extends JavaPlugin {
                             });
                         });
                     });
-                    commandModules.register(this,"discord",(source,args)->pl.lokos.core.helpers.Messages.info(
-                            source.getSender(),"Discord RawCraft: discord.gg/rawcraft"));
+                    // The Discord centre (account, rewards, the three voting lists) lives in the Lobby, where the bot is:
+                    // /discord and /nagroda here say so and take the player there with one click.
+                    commandModules.register(this,"discord",(source,args)->{
+                        var sender=source.getSender();
+                        sender.sendMessage(pl.lokos.core.helpers.Colors.color("&#B58AFF&l✦ Discord i nagrody"));
+                        sender.sendMessage(pl.lokos.core.helpers.Colors.color("&#BBC8D7Nagrody za Discord i głosowanie odbierasz w &#FFE47ALobby&#BBC8D7: wpisz tam &#FFE47A/nagroda&#BBC8D7."));
+                        sender.sendMessage(pl.lokos.core.helpers.Colors.color("&#89E5B0&l[» Przejdź do Lobby]")
+                                .clickEvent(net.kyori.adventure.text.event.ClickEvent.runCommand("/lobby"))
+                                .hoverEvent(net.kyori.adventure.text.event.HoverEvent.showText(pl.lokos.core.helpers.Colors.color("&#BBC8D7Przenosi do Lobby")))
+                                .append(net.kyori.adventure.text.Component.text("  "))
+                                .append(pl.lokos.core.helpers.Colors.color("&#B58AFF&l[Discord]")
+                                        .clickEvent(net.kyori.adventure.text.event.ClickEvent.openUrl("https://discord.gg/rawcraft"))));
+                    });
                 }
                 sessionGate.clearPreexistingConnections();
             }catch(IOException|IllegalArgumentException error){
