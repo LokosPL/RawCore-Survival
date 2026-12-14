@@ -312,6 +312,7 @@ public final class CorePlugin extends JavaPlugin {
     }
     public io.papermc.paper.command.brigadier.BasicCommand protectionCommand(){return machineProtection==null?null:machineProtection.command();}
     private DatabaseManager database;
+    private pl.lokos.core.votes.VoteRewards voteRewards;
     private ConnectionAdmissionGate admissionGate;
     private volatile boolean persistentModulesReady;
     private final pl.lokos.core.security.StartupReadiness startupReadiness=new pl.lokos.core.security.StartupReadiness();
@@ -1191,19 +1192,13 @@ public final class CorePlugin extends JavaPlugin {
                             });
                         });
                     });
-                    // The Discord centre (account, rewards, the three voting lists) lives in the Lobby, where the bot is:
-                    // /discord and /nagroda here say so and take the player there with one click.
-                    commandModules.register(this,"discord",(source,args)->{
-                        var sender=source.getSender();
-                        sender.sendMessage(pl.lokos.core.helpers.Colors.color("&#B58AFF&l✦ Discord i nagrody"));
-                        sender.sendMessage(pl.lokos.core.helpers.Colors.color("&#BBC8D7Nagrody za Discord i głosowanie odbierasz w &#FFE47ALobby&#BBC8D7: wpisz tam &#FFE47A/nagroda&#BBC8D7."));
-                        sender.sendMessage(pl.lokos.core.helpers.Colors.color("&#89E5B0&l[» Przejdź do Lobby]")
-                                .clickEvent(net.kyori.adventure.text.event.ClickEvent.runCommand("/lobby"))
-                                .hoverEvent(net.kyori.adventure.text.event.HoverEvent.showText(pl.lokos.core.helpers.Colors.color("&#BBC8D7Przenosi do Lobby")))
-                                .append(net.kyori.adventure.text.Component.text("  "))
-                                .append(pl.lokos.core.helpers.Colors.color("&#B58AFF&l[Discord]")
-                                        .clickEvent(net.kyori.adventure.text.event.ClickEvent.openUrl("https://discord.gg/rawcraft"))));
-                    });
+                    // /nagroda (and /discord): votes as points, the voting lists and rewards per mode, same menu as in the Lobby.
+                    // Votes and rewards are kept by the Lobby; Survival reads and spends them over the network link.
+                    if(networkWalletClient!=null){
+                        voteRewards=pl.lokos.core.votes.VoteRewards.startRemote(this,
+                                pl.lokos.core.votes.VoteWire.remote(networkWalletClient),"survival",sessionGate::authenticated);
+                        commandModules.register(this,"discord",voteRewards.command());
+                    }
                 }
                 sessionGate.clearPreexistingConnections();
             }catch(IOException|IllegalArgumentException error){
@@ -3025,6 +3020,7 @@ public final class CorePlugin extends JavaPlugin {
 
     @Override
     public void onDisable() {
+        if(voteRewards!=null)voteRewards.close();
         if(entryProtection!=null)entryProtection.close();
         if(rankExpiryBar!=null)rankExpiryBar.stop();
         if(dupeGuard!=null)dupeGuard.stop();
