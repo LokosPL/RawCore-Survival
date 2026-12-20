@@ -1197,6 +1197,7 @@ public final class CorePlugin extends JavaPlugin {
                     if(networkWalletClient!=null){
                         voteRewards=pl.lokos.core.votes.VoteRewards.startRemote(this,
                                 pl.lokos.core.votes.VoteWire.remote(networkWalletClient),"survival",sessionGate::authenticated);
+                        voteRewards.setAccountLinks(pl.lokos.core.votes.VoteWire.remoteLinks(networkWalletClient));
                         commandModules.register(this,"discord",voteRewards.command());
                     }
                 }
