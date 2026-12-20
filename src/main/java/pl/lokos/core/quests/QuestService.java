@@ -432,7 +432,7 @@ public final class QuestService implements Listener,AutoCloseable {
             Map<UUID,Integer> stages=new LinkedHashMap<>();
             snapshots.forEach((id,future)->{Board fresh=future.join();remember(id,fresh);stages.put(id,fresh.account().stats(job.patron()).completed);});
             notifications.broadcast(NotificationPreferences.Category.QUESTY,viewer->QuestChat.announcement(job,stages,playerHover,viewer));
-            if(publicSpeech.size()<16)publicSpeech.addLast(new PublicSpeech(job,Map.copyOf(stages),System.currentTimeMillis()+45_000));
+            // Someone else's finished quest no longer covers other players' screens with a title.
         }));
     }
     private boolean canActForSettlement(Player p){return !closed&&p.isOnline()&&!p.isDead()&&!blocked.test(p.getUniqueId())&&pl.lokos.core.security.GameplayAccess.allModes(p)&&!combat.tagged(p.getUniqueId(),System.currentTimeMillis());}

@@ -76,7 +76,8 @@ public final class CosmeticService implements Listener {
     private static final float VIEW_RANGE=0.7f;
     /** Klucz PDC: gracz chce widzieć własne kosmetyki (widok z 3. osoby). Domyślnie ukryte przed właścicielem, bo zasłaniają widok z 1. osoby. */
     private final NamespacedKey selfViewKey;
-    private boolean selfView(Player p){return p.getPersistentDataContainer().has(selfViewKey,PersistentDataType.BYTE);}
+    /** The owner never sees their own displays: the server cannot tell first person from F5, and in first person they cover the view. */
+    private boolean selfView(Player p){return false;}
     private void toggleSelfView(Player p){
         if(selfView(p))p.getPersistentDataContainer().remove(selfViewKey);
         else p.getPersistentDataContainer().set(selfViewKey,PersistentDataType.BYTE,(byte)1);
@@ -701,9 +702,8 @@ public final class CosmeticService implements Listener {
         }
         inv.setItem(CLEAR_SLOT,GuiTheme.button(Material.BARRIER,"&#FF727FZdejmij wszystko","&#BBC8D7Wyłącza wszystkie kosmetyki.","&#89E5B0Kliknij, aby zdjąć."));
         holder.slots.put(CLEAR_SLOT,null);
-        boolean self=selfView(player);
-        inv.setItem(SELF_SLOT,GuiTheme.button(self?Material.ENDER_EYE:Material.ENDER_PEARL,"&#58B8FFWidok własnych kosmetyków: "+(self?"&#89E5B0włączony":"&#FF727Fwyłączony"),
-                "&#BBC8D7Wyłączony: nie widzisz swojej czapki i skrzydeł,","&#BBC8D7więc nie zasłaniają widoku z 1. osoby.","&#BBC8D7Inni gracze widzą je zawsze.","&#89E5B0Kliknij, aby przełączyć (np. dla F5)."));
+        inv.setItem(SELF_SLOT,GuiTheme.button(Material.ENDER_EYE,"&#58B8FFTwoje kosmetyki widzą inni",
+                "&#BBC8D7Swojej czapki i skrzydeł nie widzisz sam,","&#BBC8D7więc nie zasłaniają widoku z 1. osoby.","&#BBC8D7Pozostali gracze widzą je zawsze."));
         if(backOpener!=null)inv.setItem(BACK_SLOT,GuiTheme.back("Wróć do profilu"));
         if(pages>1){
             inv.setItem(INFO_SLOT,GuiTheme.button(Material.PAPER,"&#BBC8D7Strona &#FAFAF7"+(page+1)+"/"+pages));
@@ -757,7 +757,7 @@ public final class CosmeticService implements Listener {
             final int tab=t;
             Bukkit.getScheduler().runTask(plugin,()->open(p,tab,0));return;
         }
-        if(raw==SELF_SLOT){toggleSelfView(p);Bukkit.getScheduler().runTask(plugin,()->open(p,holder.tab,holder.page));return;}
+        if(raw==SELF_SLOT)return;
         if(raw==PREV_SLOT&&holder.page>0){Bukkit.getScheduler().runTask(plugin,()->open(p,holder.tab,holder.page-1));return;}
         if(raw==NEXT_SLOT&&holder.page+1<holder.pages){Bukkit.getScheduler().runTask(plugin,()->open(p,holder.tab,holder.page+1));return;}
         if(!holder.slots.containsKey(raw))return;
