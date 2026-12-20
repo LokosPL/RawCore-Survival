@@ -1195,6 +1195,8 @@ public final class CorePlugin extends JavaPlugin {
                     // /nagroda (and /discord): votes as points, the voting lists and rewards per mode, same menu as in the Lobby.
                     // Votes and rewards are kept by the Lobby; Survival reads and spends them over the network link.
                     if(networkWalletClient!=null){
+                        // Survival has no Discord bot: its errors go to the Lobby's staff error folder.
+                        pl.lokos.core.diagnostics.ErrorReport.attachDiscord(new pl.lokos.core.diagnostics.RemoteErrors(networkWalletClient));
                         voteRewards=pl.lokos.core.votes.VoteRewards.startRemote(this,
                                 pl.lokos.core.votes.VoteWire.remote(networkWalletClient),"survival",sessionGate::authenticated);
                         voteRewards.setAccountLinks(pl.lokos.core.votes.VoteWire.remoteLinks(networkWalletClient));
