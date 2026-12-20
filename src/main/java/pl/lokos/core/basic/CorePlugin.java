@@ -812,6 +812,7 @@ public final class CorePlugin extends JavaPlugin {
         for(org.bukkit.World world:Bukkit.getWorlds())
             world.setGameRule(org.bukkit.GameRules.LOCATOR_BAR,false);
         pl.lokos.core.crafting.CraftingHealth.check(this);
+        pl.lokos.core.crafting.CraftingHealth.watch(this);
         getServer().getPluginManager().registerEvents(new org.bukkit.event.Listener(){
             @org.bukkit.event.EventHandler
             public void world(org.bukkit.event.world.WorldLoadEvent event){
