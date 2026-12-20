@@ -1367,7 +1367,7 @@ public final class CorePlugin extends JavaPlugin {
         // Other plugins from Modrinth (plugins/update, swapped by Paper at restart) and the ViaVersion version block.
         new pl.lokos.core.maintenance.PluginUpdater(this).start();
         // No recipe / advancement toasts for players.
-        getServer().getPluginManager().registerEvents(new pl.lokos.core.listeners.players.NoToastListener(),this);
+        getServer().getPluginManager().registerEvents(new pl.lokos.core.listeners.players.NoToastListener(this),this);
         getServer().getPluginManager().registerEvents(new UnknownCommandListener(),this);
         // Lobby chat (parkour, menus, tips) disappears the moment the player arrives here.
         getServer().getPluginManager().registerEvents(new pl.lokos.core.chat.JoinChatClear(),this);
