@@ -188,10 +188,9 @@ public final class NpcMapBoard implements Listener,AutoCloseable {
             if(distance<=PRELOAD_RANGE*PRELOAD_RANGE)atlas.watch(player);
             if(distance>range*range){if(session==null)firstSeen.remove(id);continue;}
             nearby.add(id);
-            var facing=NpcMapProjection.Facing.towards(dx,dz);
-            // Hysteresis keeps the private board steady near a diagonal between cardinal faces.
-            // Switch sides only once the viewer is clearly around the corner (about 65° past the current face).
-            if(session!=null&&dx*session.facing.x()+dz*session.facing.z()>=.45*(dx*facing.x()+dz*facing.z()))facing=session.facing;
+            // One fixed side: the board faces where the NPC looks and never turns after the viewer (it used to swap
+            // sides and rebuild while players walked around it).
+            var facing=NpcMapProjection.Facing.yaw(board.definition.yaw());
             if(session!=null&&(!facing.equals(session.facing)
                     ||!sentPlane(player,session.anchor,session.facing)
                     ||(at.getX()-session.center.getX())*session.facing.x()+(at.getZ()-session.center.getZ())*session.facing.z()<-.5)){
@@ -246,7 +245,8 @@ public final class NpcMapBoard implements Listener,AutoCloseable {
 
     private Location sharedAnchor(Board board,NpcMapProjection.Facing facing,Player player,long now){
         Location cached=board.anchors.get(facing);
-        if(cached!=null&&now-board.anchoredAt.getOrDefault(facing,0L)<120_000)return cached.clone();
+        // Found once, then kept until the restart: the board stands in one place for everybody.
+        if(cached!=null)return cached.clone();
         Location fresh=anchor(board,facing,player);
         if(fresh!=null){board.anchors.put(facing,fresh.clone());board.anchoredAt.put(facing,now);}
         return fresh;

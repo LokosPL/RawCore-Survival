@@ -64,4 +64,17 @@ class BankScheduleTest {
         assertTrue(lines.stream().anyMatch(l->l.contains("5")&&l.contains("000")));
         assertTrue(lines.stream().anyMatch(l->l.contains("za 2 dni")));
     }
+    @Test void manyTopUpsOfOneDayBecomeOneLineInTheCardStyle(){
+        long now=at("2026-12-11T23:00:00");
+        var day=LocalDate.of(2026,12,11);
+        var lines=BankSchedule.dayLines(0,List.of(new BankSchedule.Top(at("2026-12-11T21:19:00"),10_00L),
+                new BankSchedule.Top(at("2026-12-11T22:21:00"),10_00L),new BankSchedule.Top(at("2026-12-11T21:24:00"),10_00L),
+                new BankSchedule.Top(at("2026-12-10T21:00:00"),99_00L)),day,now);
+        assertEquals(2,lines.size(),lines.toString());
+        assertEquals("&#FFB366&lBank serwera",lines.get(0));
+        assertTrue(lines.get(1).startsWith("&#E8EEF6Zasilono 3 razy, razem +"),lines.get(1));
+        assertTrue(lines.get(1).endsWith("(ostatnio 22:21)"),lines.get(1));
+        // One colour per line, like "Wojna o Strefę".
+        for(String line:lines.subList(1,lines.size()))assertEquals(1,line.split("&#",-1).length-1,line);
+    }
 }

@@ -50,24 +50,34 @@ public final class BankSchedule {
         return DATE_TIME.format(Instant.ofEpochMilli(millis).atZone(ZONE));
     }
 
-    /** Same shape as the other cards of /eventy: a coloured heading, then short lines "Label: value." */
-    private static final String HEADING="&#3FD6C6&lBank serwera";
+    /**
+     * Same shape as the other sections of the /eventy day card ("Wojna o Strefę"): the shared orange bold heading,
+     * then plain lines "Co: szczegół" in the card's text colour, no extra colours.
+     */
+    private static final String HEADING="&#FFB366&lBank serwera", TEXT="&#E8EEF6";
 
-    /** Lines for the day card of /eventy: the planned top-up and the finished ones of that day. */
+    /**
+     * Lines for the day card of /eventy: the planned top-up, and the finished ones of that day folded into one line
+     * (several top-ups on one day used to fill the card with "Zasilono o …" rows).
+     */
     public static List<String> dayLines(long nextAt,List<Top> history,LocalDate day,long now){
         List<String> lines=new ArrayList<>();
         if(nextAt>0&&Instant.ofEpochMilli(nextAt).atZone(ZONE).toLocalDate().equals(day)){
             boolean past=nextAt<=now;
             lines.add(HEADING);
-            lines.add("&#E8EEF6"+(past?"Zasilenie banku dziś o ":"Zasilenie banku o ")+"&#FFE47A"+TIME.format(Instant.ofEpochMilli(nextAt).atZone(ZONE)));
-            lines.add("&#E8EEF6Kwota: losowa, &#FFE47A500–10 000 $");
-            lines.add("&#E8EEF6Gra: &#FFE47A/coinflip");
+            lines.add(TEXT+(past?"Zasilenie dziś o ":"Zasilenie o ")+TIME.format(Instant.ofEpochMilli(nextAt).atZone(ZONE))
+                    +": losowo 500–10 000 $");
+            lines.add(TEXT+"Zagraj o pulę: /coinflip");
         }
-        for(Top top:history){
-            if(!Instant.ofEpochMilli(top.at()).atZone(ZONE).toLocalDate().equals(day))continue;
+        List<Top> done=history.stream().filter(top->Instant.ofEpochMilli(top.at()).atZone(ZONE).toLocalDate().equals(day))
+                .sorted(java.util.Comparator.comparingLong(Top::at)).toList();
+        if(!done.isEmpty()){
             if(lines.isEmpty())lines.add(HEADING);
-            lines.add("&#E8EEF6Zasilono o &#FFE47A"+TIME.format(Instant.ofEpochMilli(top.at()).atZone(ZONE))
-                    +"&#E8EEF6: &#89E5B0+"+pl.lokos.core.economy.EconomyManager.format(top.cents())+" $");
+            long total=done.stream().mapToLong(Top::cents).sum();
+            String last=TIME.format(Instant.ofEpochMilli(done.getLast().at()).atZone(ZONE));
+            lines.add(TEXT+(done.size()==1
+                    ?"Zasilono o "+last+": +"+pl.lokos.core.economy.EconomyManager.format(total)+" $"
+                    :"Zasilono "+done.size()+" razy, razem +"+pl.lokos.core.economy.EconomyManager.format(total)+" $ (ostatnio "+last+")"));
         }
         return lines;
     }
@@ -76,9 +86,9 @@ public final class BankSchedule {
         List<String> lines=new ArrayList<>();
         lines.add(" ");
         lines.add(HEADING);
-        lines.add("&#E8EEF6Stan banku: &#FFE47A"+(bankCents<0?"…":pl.lokos.core.economy.EconomyManager.format(bankCents)+" $"));
-        lines.add("&#E8EEF6Następne zasilenie: &#FFE47A"+(nextAt<=0?"wkrótce":left(nextAt-now)));
-        lines.add("&#E8EEF6Historia: &#FFE47Asejf banku, /coinflip");
+        lines.add(TEXT+"Stan banku: "+(bankCents<0?"…":pl.lokos.core.economy.EconomyManager.format(bankCents)+" $"));
+        lines.add(TEXT+"Następne zasilenie: "+(nextAt<=0?"wkrótce":left(nextAt-now)));
+        lines.add(TEXT+"Historia: sejf banku, /coinflip");
         return lines;
     }
 }
