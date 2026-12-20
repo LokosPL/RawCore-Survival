@@ -17,7 +17,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class ErrorReportTest {
     @AfterEach void stop(){ErrorReport.shutdown();}
 
-    @Test void groupsRepeatsPerClassPostsOnSecondAndKeepsSevenDays(@TempDir Path dir)throws Exception{
+    @Test void groupsRepeatsPostsSevereAtOnceWarningOnSecondAndKeepsSevenDays(@TempDir Path dir)throws Exception{
         LocalDate today=LocalDate.now(ErrorReport.ZONE);
         Files.writeString(dir.resolve(ErrorReport.DAY.format(today.minusDays(7))+".log"),"old");
         Files.writeString(dir.resolve(ErrorReport.DAY.format(today.minusDays(6))+".log"),"keep");
@@ -30,12 +30,15 @@ class ErrorReportTest {
             @Override public void prune(LocalDate oldest){pruned.add(oldest);}
         });
         RuntimeException failure=new IllegalStateException("gracz 17");
-        plugin.log(Level.SEVERE,"Problem 1",failure);
-        ErrorReport.flushNow();assertTrue(posted.isEmpty(),"A single occurrence stays in the file only");
-        plugin.log(Level.SEVERE,"Problem 2",failure);
+        plugin.log(Level.WARNING,"Problem 1",failure);
+        ErrorReport.flushNow();assertTrue(posted.isEmpty(),"A single WARNING stays in the file only");
+        plugin.log(Level.WARNING,"Problem 2",failure);
         plugin.info("routine");
         ErrorReport.flushNow();
-        assertEquals(1,posted.size());assertEquals(2,ErrorReport.today(5).getFirst().count());
+        assertEquals(1,posted.size(),"a repeated WARNING is posted once");assertEquals(2,ErrorReport.today(5).getFirst().count());
+        plugin.log(Level.SEVERE,"Awaria",new IllegalArgumentException("inna"));
+        ErrorReport.flushNow();
+        assertEquals(2,posted.size(),"a SEVERE error is posted at once");
         assertEquals("diagnostics",ErrorReport.today(5).getFirst().module);
         Thread.sleep(200);
         assertFalse(Files.exists(dir.resolve(ErrorReport.DAY.format(today.minusDays(7))+".log")));
