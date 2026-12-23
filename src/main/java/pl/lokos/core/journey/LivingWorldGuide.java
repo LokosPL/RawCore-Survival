@@ -26,15 +26,15 @@ public final class LivingWorldGuide implements Listener,AutoCloseable {
     private boolean access(Player p){return !closed&&p.isOnline()&&Bukkit.getPlayer(p.getUniqueId())==p&&allowed.test(p);}
     public void open(Player p){
         if(!access(p))return;Menu m=new Menu(p.getUniqueId());m.inventory=Bukkit.createInventory(m,54,Colors.guiTitle(GuiTheme.title("RAWCRAFT • AKTYWNOŚCI ŚWIATA")));ProfileGuiStyle.frame(m.inventory);
-        m.inventory.setItem(4,GuiTheme.button(Material.COMPASS,"Dostęp do aktywności świata","Wybierz aktywny event lub jeden z systemów poniżej.","Opisy zasad i drogi rozwoju znajdziesz w /pomoc."));
+        m.inventory.setItem(4,GuiTheme.button(Material.COMPASS,"Co możesz teraz robić?","Wybierz trwające wydarzenie albo inną aktywność.","Zasady przeczytasz w /pomoc."));
         int[] slots={10,11,12,13,14,15,16,19,20};int i=0;
         for(EventType type:EventType.values()){
             boolean active=events.owner(type).active()==type;if(!active)continue;var lore=new ArrayList<String>();
-            lore.add("Wydarzenie trwa. Otwórz jego aktywne wyzwania i postęp.");
+            lore.add("Wydarzenie trwa. Kliknij, aby zobaczyć wyzwania i postęp.");
             int slot=slots[i++];m.inventory.setItem(slot,active?GuiTheme.action(Material.valueOf(type.tokenMaterial()),"&#FFE47A"+type.title(),lore.toArray(String[]::new)):GuiTheme.button(Material.valueOf(type.tokenMaterial()),"&#A8B7C9"+type.title(),lore.toArray(String[]::new)));if(active)m.actions.put(slot,()->events.owner(type).open(p,type));
         }
         for(var entry:links.entrySet()){var link=entry.getValue();m.inventory.setItem(entry.getKey(),GuiTheme.action(link.icon(),"&#70D6E8"+link.title(),"&#BBC8D7"+link.description()));m.actions.put(entry.getKey(),()->link.open().accept(p));}
-        m.inventory.setItem(40,GuiTheme.action(Material.BOOK,"Jak działają eventy i nagrody?","Pełny przewodnik znajdziesz we wspólnej pomocy."));m.actions.put(40,()->help.accept(p));
+        m.inventory.setItem(40,GuiTheme.action(Material.BOOK,"Jak działają eventy i nagrody?","Kliknij, aby otworzyć poradnik."));m.actions.put(40,()->help.accept(p));
         m.inventory.setItem(45,GuiTheme.action(Material.COMPASS,"Wróć do wydarzeń"));m.actions.put(45,()->events.openHub(p));m.inventory.setItem(49,GuiTheme.action(Material.BARRIER,"&#FF737FZamknij"));m.actions.put(49,p::closeInventory);p.openInventory(m.inventory);GuiSoundService.play(p,GuiSoundService.Cue.OPEN);
     }
     @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=false)public void click(InventoryClickEvent e){

@@ -22,7 +22,7 @@ public final class TransferCommand implements BasicCommand {
         try{
             TradeCurrency currency=args.length==3?TradeCurrency.parse(args[1]):TradeCurrency.MONEY;
             long cents=MoneyTransferService.parseCents(args[args.length-1]);
-            if(cents<0)throw new IllegalArgumentException("Niepoprawna kwota. Przykład: /przelej Kuba rawcoins 2,50");
+            if(cents<0)throw new IllegalArgumentException("Niepoprawna kwota. Przykład: /przelej Kuba 250");
             service.transfer(player,args[0],currency,cents);
         }catch(IllegalArgumentException invalid){Messages.error(player,invalid.getMessage());}
     }

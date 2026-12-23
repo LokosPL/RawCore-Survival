@@ -487,7 +487,7 @@ public final class BankSafeService implements Listener,AutoCloseable {
                 "&#E8EEF6Przychody łącznie: &#89E5B0+"+EconomyManager.format(ledger.total(true))+" $",
                 "&#E8EEF6Wydatki łącznie: &#FF727F-"+EconomyManager.format(ledger.total(false))+" $"));
         String[] names={"WSZYSTKIE WPISY","PRZYCHODY BANKU","WYDATKI BANKU"};
-        String[] hints={"Wszystkie ruchy banku od najnowszego.","Zasilenia, przegrane stawki i przepadłe kaucje.","Wygrane graczy wypłacane z banku."};
+        String[] hints={"Wszystkie wpłaty i wypłaty, od najnowszej.","Pieniądze od serwera, przegrane stawki i kaucje.","Wygrane graczy wypłacane z banku."};
         Material[] icons={Material.PAPER,Material.EMERALD,Material.REDSTONE};
         for(int i=0;i<3;i++){
             var target=BankLedger.Filter.values()[i];
@@ -501,13 +501,13 @@ public final class BankSafeService implements Listener,AutoCloseable {
                 "&#89E5B0Kliknij, aby zagrać."));
         screen.actions.put(7,()->coinflip.open(viewer));
         inv.setItem(8,GuiTheme.button(Material.KNOWLEDGE_BOOK,"&#FFE47A&lJAK TO DZIAŁA?",
-                "&#E8EEF6Przychody: &#A8B7C9zasilenia serwera (co 2–5 dni),",
-                "&#A8B7C9przegrane stawki i przepadłe kaucje.",
-                "&#E8EEF6Wydatki: &#A8B7C9wygrane graczy z banku.",
+                "&#E8EEF6Z tego banku wypłacamy wygrane w Coinflipie.",
+                "&#A8B7C9Rośnie, gdy gracz przegra albo serwer dołoży",
+                "&#E8EEF6pieniądze (co 2–5 dni). Maleje po wygranej.",
                 "&#687A8CPokazujemy ostatnie "+BankLedger.MAX+" wpisów."));
         if(list.isEmpty()){
             inv.setItem(22,GuiTheme.button(Material.PAPER,"&#A8B7C9Brak wpisów",
-                    "&#A8B7C9Pierwsze pojawią się po zasileniu lub grze."));
+                    "&#A8B7C9Pierwszy pojawi się po grze lub wpłacie serwera."));
         }
         for(int i=0;i<ENTRY_SLOTS.length;i++){
             int index=shown*ENTRY_SLOTS.length+i;

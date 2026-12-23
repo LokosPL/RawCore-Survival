@@ -117,7 +117,7 @@ public final class RewardsInboxMenu implements Listener {
                     ||!(player.getOpenInventory().getTopInventory().getHolder() instanceof View view))return;
             if(error!=null){
                 plugin.getLogger().log(Level.WARNING,"Nie odświeżono wszystkich źródeł przesyłek "+id,error);
-                Messages.error(player,"Zapisane przesyłki są dostępne. Pozostałe źródła odśwież ponownie później.");
+                Messages.error(player,"Część przesyłek jeszcze się wczytuje. Otwórz /odbierz ponownie za chwilę.");
             }
             loads.invalidate(id);render(player,view.page);
         }));
@@ -178,7 +178,7 @@ public final class RewardsInboxMenu implements Listener {
                         M+"Dodatek do zakupionej rangi Premium",
                         " ",
                         T+"Wychodzi jako "+V+"voucher"+T+" do ekwipunku",
-                        T+"Użyj go PPM: czas doliczy się do "+V+(nick?"Disco nicku":"Disco zbroi"),
+                        T+"Kliknij go prawym: czas doliczy się do "+V+(nick?"Disco nicku":"Disco zbroi"),
                         T+"Możesz go też sprzedać na "+V+"/rynek"+T+" lub podarować",
                         " ",
                         "&eKliknij, aby odebrać voucher."));
@@ -190,7 +190,7 @@ public final class RewardsInboxMenu implements Listener {
                         T+"Trafi prosto na Twoje konto",
                         T+"Nie zajmuje miejsca w ekwipunku",
                         " ",
-                        "&eKliknij, aby dopisać do salda."));
+                        "&eKliknij, aby dostać pieniądze."));
                 view.dailyCash.put(slot,cash.id());
             }else if(entry instanceof KeyInbox.Pending key){
                 int count=Math.min(64,key.amount());
@@ -213,10 +213,10 @@ public final class RewardsInboxMenu implements Listener {
                     try{preview=pass.decodeDelivery(item);}
                     catch(pl.lokos.core.rewards.InvalidRewardPayload bad){
                         if(item.state()==0){
-                            inv.setItem(slot,icon(Material.BARRIER,"&#FF727FBłędna przesyłka",M+"Tej przesyłki nie da się bezpiecznie wydać"," ",T+"Przedmiot: "+V+item.displayLabel(),T+"Zostanie wycofana i zgłoszona administracji",M+"Numer: "+item.id()));
+                            inv.setItem(slot,icon(Material.BARRIER,"&#FF727FBłędna przesyłka",M+"Tej przesyłki nie można teraz odebrać"," ",T+"Przedmiot: "+V+item.displayLabel(),T+"Zgłosimy ją administracji",M+"Numer: "+item.id()));
                             pass.quarantineDelivery(player,item,bad,()->{if(allowed(player)&&player.getOpenInventory().getTopInventory().getHolder()==view)render(player,page);});
                         }else{
-                            inv.setItem(slot,icon(Material.BARRIER,"&#FF727FPrzesyłka do sprawdzenia",M+"Poprzednie wydanie nie zakończyło się pewnie"," ",T+"Przedmiot: "+V+item.displayLabel(),T+"Podaj administracji numer: "+V+item.id()));
+                            inv.setItem(slot,icon(Material.BARRIER,"&#FF727FPrzesyłka do sprawdzenia",M+"Ostatni odbiór został przerwany"," ",T+"Przedmiot: "+V+item.displayLabel(),T+"Podaj administracji numer: "+V+item.id()));
                             view.actions.put(slot,new Entry(null,item.id(),true,item.displayLabel()));
                         }
                         continue;
@@ -240,15 +240,15 @@ public final class RewardsInboxMenu implements Listener {
                     meta.getPersistentDataContainer().remove(pl.lokos.core.ghast.GhastBagItem.SEAL);
                     lore.add(Colors.color(" "));
                     String track=item.track();
-                    String[] about=track.equals("REFUND")?new String[]{"zwrot przedmiotów","Materiały oddane bez ponownego zakupu"}:
+                    String[] about=track.equals("REFUND")?new String[]{"zwrot przedmiotów","Wracają do Ciebie za darmo"}:
                             track.equals("DAILY")?new String[]{"codzienne nagrody, dzień "+item.level(),"Nagroda z Twojego kalendarza"}:
-                            track.equals("TIMBER")?new String[]{"Wędrowiec Tartaku","Opłacony zakup, odbiór bez dopłaty"}:
+                            track.equals("TIMBER")?new String[]{"Wędrowiec Tartaku","Już zapłacone"}:
                             track.equals("ADMIN")?new String[]{"administracja","Przesyłka od administracji"}:
                             track.equals("GHAST")?new String[]{"System Ghastów","Sakiewka z Ghastem lub przedmiot opieki"}:
                             track.equals("QUEST")?new String[]{"mistrzostwo NPC 50/50","Twoje osobiste trofeum mistrza"}:
-                            track.equals("GUIDE")?new String[]{"pamiątka sprzed aktualizacji","Zachowana, wcześniej zdobyta pamiątka"}:
+                            track.equals("GUIDE")?new String[]{"pamiątka sprzed aktualizacji","Zdobyta wcześniej pamiątka"}:
                             track.equals("JOURNEY")?new String[]{"warsztat i wyprawy","Wytworzony przedmiot lub zwrot materiałów"}:
-                            track.equals("LOST")||track.startsWith("LOST_")?new String[]{"Zaginione Skarby Spawna","Odebrane z depozytu na spawnie"}:
+                            track.equals("LOST")||track.startsWith("LOST_")?new String[]{"Zaginione Skarby Spawna","Zabrane ze wspólnej skrzyni na spawnie"}:
                             new String[]{"karnet, poziom "+item.level(),track.equals("PREMIUM")?"Ścieżka Premium":"Ścieżka darmowa"};
                     lore.add(Colors.color(T+"Źródło: "+V+about[0]));
                     lore.add(Colors.color(M+about[1]));
@@ -262,7 +262,7 @@ public final class RewardsInboxMenu implements Listener {
                     view.actions.put(slot,new Entry(null,item.id(),item.state()==1,itemName));
                 }catch(RuntimeException bad){
                     inv.setItem(slot,icon(Material.BARRIER,"&#FF727FNie można pokazać przesyłki",
-                            M+"Przesyłka jest bezpiecznie zapisana"," ",T+"Przedmiot: "+V+item.displayLabel(),T+"Podaj administracji numer: "+V+item.id()));
+                            M+"Przesyłka jest bezpieczna"," ",T+"Przedmiot: "+V+item.displayLabel(),T+"Podaj administracji numer: "+V+item.id()));
                     plugin.getLogger().log(Level.WARNING,"Nie wyświetlono przedmiotu magazynu "+item.id()+"; nie usuwam danych.",bad);
                 }
             }
@@ -320,7 +320,7 @@ public final class RewardsInboxMenu implements Listener {
                         if(player.isOnline())Messages.info(player,"Ekwipunek pełny. Voucher odbierzesz komendą /voucher odbierz.");
                     }else{
                         GuiSoundService.play(player,GuiSoundService.Cue.INBOX_TAKE);
-                        Messages.success(player,"Otrzymano voucher: "+perk.title()+". Użyj go PPM, aby aktywować, albo sprzedaj na /rynek.");
+                        Messages.success(player,"Otrzymano voucher: "+perk.title()+". Kliknij go prawym, aby aktywować, albo sprzedaj na /rynek.");
                     }
                     if(allowed(player)&&player.getOpenInventory().getTopInventory().getHolder()==view)render(player,view.page);
                 }));

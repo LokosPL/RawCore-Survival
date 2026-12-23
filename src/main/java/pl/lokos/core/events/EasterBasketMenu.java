@@ -127,7 +127,7 @@ public final class EasterBasketMenu implements Listener {
         if(placingIntoBasket&&event.isRightClick()){
             event.setCancelled(true);
             pl.lokos.core.manager.ActionBarBridge.send(player,
-                    "&#FF727FKoszyk Wiosny nie jest schowkiem. Trzyma tylko punkty pisanek SQL.","events-EasterBasketMenu-2");
+                    "&#FF727FKoszyk Wiosny nie jest schowkiem. Zbiera tylko pisanki.","events-EasterBasketMenu-2");
         }
     }
 }

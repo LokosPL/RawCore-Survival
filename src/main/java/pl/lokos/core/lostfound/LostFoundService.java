@@ -366,11 +366,11 @@ public final class LostFoundService implements Listener,AutoCloseable {
     }
     public void open(Player p){open(p,0);}
     private void open(Player p,int page){
-        if(!access(p)){Messages.error(p,"Zaginione Skarby otworzysz w bezpiecznym regionie spawna.");return;}
+        if(!access(p)){Messages.error(p,"Zaginione Skarby otworzysz tylko na spawnie.");return;}
         Inventory previous=p.getOpenInventory().getTopInventory();
         repository.page(page).whenComplete((rows,error)->main(()->{
             if(!access(p)||p.getOpenInventory().getTopInventory()!=previous)return;
-            if(error!=null){Messages.error(p,"Depozyt jest chwilowo niedostępny. Spróbuj za chwilę.");return;}
+            if(error!=null){Messages.error(p,"Skrzynia jest chwilowo niedostępna. Spróbuj za chwilę.");return;}
             Menu menu=new Menu(p.getUniqueId(),page,false);menu.inventory=Bukkit.createInventory(menu,54,Colors.guiTitle(GuiTheme.title("ZAGINIONE SKARBY")));
             fill(menu,rows);p.openInventory(menu.inventory);GuiSoundService.play(p,GuiSoundService.Cue.OPEN);
         }));
@@ -383,17 +383,17 @@ public final class LostFoundService implements Listener,AutoCloseable {
                 stack.setAmount(rows.get(i).amount());
                 m.inventory.setItem(i,stack);
             }
-            catch(RuntimeException bad){m.inventory.setItem(i,GuiTheme.button(Material.BARRIER,"&#FF737FPrzedmiot wymaga kontroli","&#BBC8D7Zgłoś administracji ID: "+rows.get(i).id()));}
+            catch(RuntimeException bad){m.inventory.setItem(i,GuiTheme.button(Material.BARRIER,"&#FF737FTen przedmiot sprawdza administracja","&#BBC8D7Zgłoś administracji ID: "+rows.get(i).id()));}
         }
         for(int i=45;i<54;i++)m.inventory.setItem(i,GuiTheme.button(Material.BLACK_STAINED_GLASS_PANE," "));
         if(m.page>0)m.inventory.setItem(45,GuiTheme.action(Material.ARROW,"&#70D6E8Poprzednia strona"));
         m.inventory.setItem(49,GuiTheme.button(Material.BOOK,"&#FFE47AKto pierwszy, ten lepszy!",
                 "&#BBC8D7Wartościowe przedmioty po "+settings.groundSeconds()/60+" min na ziemi trafiają tutaj.",
-                "&#BBC8D7LPM: stos na kursor • PPM: połowa.",
-                "&#BBC8D7Shift + klik: stos do ekwipunku.",
-                "&#BBC8D7Kliknij z przedmiotem na kursorze, aby go odłożyć.",
+                "&#BBC8D7Lewy klik: cały stos. Prawy klik: połowa.",
+                "&#BBC8D7Shift + klik: od razu do ekwipunku.",
+                "&#BBC8D7Możesz też coś tu zostawić innym.",
                 "&#BBC8D7Shift + klik w ekwipunku: odłóż stos.",
-                "&#BBC8D7Strona "+(m.page+1)+" • wspólny depozyt: "+stats.stacks()+" stosów."));
+                "&#BBC8D7Strona "+(m.page+1)+" • wspólna skrzynia: "+stats.stacks()+" stosów."));
         if(rows.size()>45)m.inventory.setItem(53,GuiTheme.action(Material.ARROW,"&#70D6E8Następna strona"));
         m.inventory.setItem(50,GuiTheme.action(Material.BARRIER,"&#FF737FZamknij"));
     }
@@ -448,7 +448,7 @@ public final class LostFoundService implements Listener,AutoCloseable {
         byte[] payload;String fingerprint;
         try{payload=MarketItemCodec.encode(snapshot);fingerprint=stackKey(snapshot);}
         catch(RuntimeException invalid){
-            taking.remove(owner,player);Messages.error(player,"Tego przedmiotu nie można bezpiecznie zapisać.");return;
+            taking.remove(owner,player);Messages.error(player,"Tego przedmiotu nie możesz tu odłożyć.");return;
         }
         repository.reserveDeposit(owner,depositId,payload,RewardNames.of(snapshot),
                 count,System.currentTimeMillis(),fingerprint,
@@ -483,7 +483,7 @@ public final class LostFoundService implements Listener,AutoCloseable {
                         plugin.getLogger().log(java.util.logging.Level.SEVERE,
                                 "Niepewny zapis ekwipunku podczas depozytu "+depositId+
                                 " gracza "+owner+"; wymaga /smieci audyt. Bez automatycznego wydania kopii.",uncertain);
-                        Messages.error(player,"Odkładanie wstrzymane do kontroli administracji. ID: "+
+                        Messages.error(player,"Odłożenie musi sprawdzić administracja (/helpop). Numer: "+
                                 depositId.toString().substring(0,8));
                         return;
                     }
@@ -494,7 +494,7 @@ public final class LostFoundService implements Listener,AutoCloseable {
                                     "Nie dokończono depozytu "+depositId+" gracza "+owner+
                                     ". Przedmiot pozostaje zarezerwowany (state=3), nie wydawaj kopii.",failure);
                             if(player.isOnline())Messages.error(player,
-                                    "Zapis oczekuje na kontrolę administracji. ID: "+
+                                    "Ten przedmiot sprawdza administracja (/helpop). Numer: "+
                                             depositId.toString().substring(0,8));
                             return;
                         }

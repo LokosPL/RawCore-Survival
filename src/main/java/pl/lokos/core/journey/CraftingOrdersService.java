@@ -49,7 +49,7 @@ public final class CraftingOrdersService implements Listener,AutoCloseable {
                     String target=WorkshopRecoveryPolicy.state(order.id().toString(),p.getPersistentDataContainer().get(RECEIPT,PersistentDataType.STRING),p.getPersistentDataContainer().get(UNCERTAIN,PersistentDataType.STRING));
                     if(!busyOrders.add(order.id()))continue;
                     repository.acknowledge(order.id(),id,target,System.currentTimeMillis()).whenComplete((v,e)->main(()->{busyOrders.remove(order.id());
-                        if(e==null&&target.equals("REVIEW"))Messages.error(p,"Dostawa wymaga kontroli obsługi po przerwanym zapisie ekwipunku.");
+                        if(e==null&&target.equals("REVIEW"))Messages.error(p,"Tę dostawę musi sprawdzić administracja. Napisz /helpop.");
                     }));
                 }
             }));
@@ -62,7 +62,7 @@ public final class CraftingOrdersService implements Listener,AutoCloseable {
         economy.journeyTransaction(recipient,name,amount,"journey:order:"+order.id(),refund?repository.cancel(order.id(),recipient,true):repository.settle(order.id(),recipient))
                 .whenComplete((result,error)->main(()->{
                     busyOrders.remove(order.id());if(error!=null){plugin.getLogger().warning("Zamówienie czeka na rozliczenie "+order.id()+": "+error);return;}
-                    Player p=Bukkit.getPlayer(recipient);if(p!=null&&allowed(p)&&result.changed())Messages.success(p,refund?"Zamówienie wygasło. Zwrócono "+EconomyManager.format(amount)+" $.":"Dostawa rozliczona: +"+EconomyManager.format(amount)+" $. Zamawiający odbierze wyrób przez /odbierz.");
+                    Player p=Bukkit.getPlayer(recipient);if(p!=null&&allowed(p)&&result.changed())Messages.success(p,refund?"Zamówienie wygasło. Zwrócono "+EconomyManager.format(amount)+" $.":"Wyrób dostarczony: +"+EconomyManager.format(amount)+" $. Zamawiający odbierze wyrób przez /odbierz.");
                 }));
     }
     private void create(Player p,String recipe){
@@ -70,27 +70,27 @@ public final class CraftingOrdersService implements Listener,AutoCloseable {
         economy.journeyTransaction(player,p.getName(),-price,"journey:order:create:"+order,repository.create(order,player,p.getName(),recipe,System.currentTimeMillis()))
                 .whenComplete((result,error)->main(()->{busyPlayers.remove(player);if(!allowed(p))return;
                     if(error==null)Messages.success(p,"Zlecono: "+WorkshopRecipes.get(recipe).title()+". Zarezerwowano "+EconomyManager.format(price)+" $. Oferta ważna 48 godzin.");
-                    else Messages.error(p,"Nie utworzono zamówienia. Sprawdź saldo i limit trzech otwartych ofert.");
+                    else Messages.error(p,"Nie złożono zamówienia. Sprawdź pieniądze. Możesz mieć 3 zamówienia naraz.");
                 }));
     }
     private void cancel(Player p,CraftingOrdersRepository.Order o){
         if(!calm(p)||!o.buyer().equals(p.getUniqueId())||!o.state().equals("OPEN")||!busyOrders.add(o.id()))return;
         economy.journeyTransaction(o.buyer(),p.getName(),o.price(),"journey:order:"+o.id(),repository.cancel(o.id(),o.buyer(),false)).whenComplete((v,error)->main(()->{
-            busyOrders.remove(o.id());if(allowed(p)){if(error==null)Messages.success(p,"Anulowano zamówienie. Pełna kwota wróciła na konto.");else Messages.error(p,"Zamówienie zmieniło się. Odśwież tablicę.");}
+            busyOrders.remove(o.id());if(allowed(p)){if(error==null)Messages.success(p,"Anulowano zamówienie. Pełna kwota wróciła na konto.");else Messages.error(p,"Ktoś już zajął się tym zamówieniem. Odśwież listę.");}
         }));
     }
     private void deliver(Player p,CraftingOrdersRepository.Order order){
         UUID seller=p.getUniqueId();if(!calm(p)||!busyPlayers.add(seller))return;
         ItemStack held=p.getInventory().getItemInMainHand().clone();String raw=held.hasItemMeta()?held.getItemMeta().getPersistentDataContainer().get(PRODUCT,PersistentDataType.STRING):null;
-        UUID product;try{product=UUID.fromString(raw);}catch(RuntimeException invalid){busyPlayers.remove(seller);Messages.error(p,"Trzymaj w głównej ręce niezmieniony wyrób z warsztatu /dzialka → Rozwój.");return;}
+        UUID product;try{product=UUID.fromString(raw);}catch(RuntimeException invalid){busyPlayers.remove(seller);Messages.error(p,"Weź do ręki nowy wyrób z warsztatu /dzialka → Technologie i rozwój.");return;}
         int slot=p.getInventory().getHeldItemSlot();
         repository.product(product).whenComplete((made,error)->main(()->{
-            if(error!=null||!calm(p)){busyPlayers.remove(seller);if(allowed(p))Messages.error(p,"Nie rozpoznano gotowego wyrobu warsztatu.");return;}
-            if(!made.recipe().equals(order.recipe())||!held.isSimilar(ItemStack.deserializeBytes(made.payload()))){busyPlayers.remove(seller);Messages.error(p,"Wymagany niezmieniony wyrób wskazanej receptury: bez przemianowania i zużycia.");return;}
+            if(error!=null||!calm(p)){busyPlayers.remove(seller);if(allowed(p))Messages.error(p,"To nie jest wyrób z warsztatu działki.");return;}
+            if(!made.recipe().equals(order.recipe())||!held.isSimilar(ItemStack.deserializeBytes(made.payload()))){busyPlayers.remove(seller);Messages.error(p,"Ten wyrób nie pasuje. Musi być nowy, nieużywany i bez zmienionej nazwy.");return;}
             ItemStack[] before=Arrays.stream(p.getInventory().getStorageContents()).map(i->i==null?null:i.clone()).toArray(ItemStack[]::new);
             if(!Objects.equals(before[slot],held)){busyPlayers.remove(seller);return;}
             repository.prepare(order.id(),seller,p.getName(),made,System.currentTimeMillis()).whenComplete((v,prepError)->main(()->{
-                if(prepError!=null){busyPlayers.remove(seller);if(allowed(p))Messages.error(p,"Nie zarezerwowano dostawy. Oferta lub wyrób zostały już wykorzystane.");return;}
+                if(prepError!=null){busyPlayers.remove(seller);if(allowed(p))Messages.error(p,"Nie przyjęto wyrobu. To zamówienie jest już zajęte.");return;}
                 if(!calm(p)||!Arrays.equals(before,p.getInventory().getStorageContents())){
                     repository.acknowledge(order.id(),seller,"CANCELLED",System.currentTimeMillis()).whenComplete((x,e)->main(()->busyPlayers.remove(seller)));return;
                 }
@@ -103,14 +103,14 @@ public final class CraftingOrdersService implements Listener,AutoCloseable {
                     plugin.getLogger().severe("Niepewny zapis dostawy "+order.id()+": "+failure);return;
                 }
                 repository.acknowledge(order.id(),seller,"INPUTS",System.currentTimeMillis()).whenComplete((x,ackError)->main(()->{
-                    busyPlayers.remove(seller);if(allowed(p))Messages.info(p,"Wyrób zabezpieczony. Rozliczenie i przesyłka nastąpią automatycznie, najpóźniej w następnym cyklu 15 s.");
+                    busyPlayers.remove(seller);if(allowed(p))Messages.info(p,"Wyrób przyjęty. Pieniądze dostaniesz w ciągu około 15 sekund.");
                 }));
             }));
         }));
     }
     private static String displayState(String state){return switch(state){
         case "OPEN"->"oferta otwarta";case "PREPARED"->"przygotowanie dostawy";case "INPUTS"->"rozliczanie dostawy";
-        case "REVIEW"->"kontrola obsługi";case "DONE"->"zakończone";case "REFUND_DUE"->"czeka na zwrot";case "REFUNDED"->"wpłata zwrócona";default->"w toku";
+        case "REVIEW"->"sprawdza administracja";case "DONE"->"zakończone";case "REFUND_DUE"->"czeka na zwrot";case "REFUNDED"->"wpłata zwrócona";default->"w toku";
     };}
     private ActionConfirmation confirmations;
     public void setConfirmations(ActionConfirmation value){confirmations=Objects.requireNonNull(value);}
@@ -123,14 +123,14 @@ public final class CraftingOrdersService implements Listener,AutoCloseable {
         if(!calm(p))return;int selected=Math.max(0,Math.min(10000,page));
         Inventory previous=p.getOpenInventory().getTopInventory();
         repository.list(p.getUniqueId(),mine,selected*21,System.currentTimeMillis()).whenComplete((rows,error)->main(()->{
-            if(!calm(p)||p.getOpenInventory().getTopInventory()!=previous)return;if(error!=null){Messages.error(p,"Nie wczytano tablicy zamówień.");return;}
+            if(!calm(p)||p.getOpenInventory().getTopInventory()!=previous)return;if(error!=null){Messages.error(p,"Nie udało się wczytać zamówień. Spróbuj za chwilę.");return;}
             Menu m=new Menu(p.getUniqueId(),mine,selected);Inventory inv=Bukkit.createInventory(m,54,Colors.guiTitle(GuiTheme.title(mine?"MOJE ZAMÓWIENIA":"ZAMÓWIENIA RZEMIEŚLNICZE")));m.inventory=inv;ProfileGuiStyle.fill(inv);
-            inv.setItem(4,GuiTheme.button(Material.WRITABLE_BOOK,"&#70D6E8Rynek usług rzemieślniczych","&#BBC8D7Zamów wyrób lub dostarcz gotowy przedmiot.","&#BBC8D7Wykonawca dostaje 95% ceny; 5% znika z obiegu.","&#BBC8D7Cena blokowana na 48 h; brak wykonania = pełny zwrot.","&#BBC8D7Maksymalnie 3 otwarte zamówienia na gracza."));
-            for(int i=0;i<RECIPES.size();i++){var recipe=RECIPES.get(i);inv.setItem(10+i,GuiTheme.button(Material.CRAFTING_TABLE,"&#FFE47AZamów: "+recipe.title(),"&#BBC8D7Zarezerwuj "+EconomyManager.format(CraftingOrdersRepository.price(recipe.id()))+" $.","&#BBC8D7Kliknij: sprawdź koszt i potwierdź zamówienie."));}
+            inv.setItem(4,GuiTheme.button(Material.WRITABLE_BOOK,"&#70D6E8Jak to działa?","&#BBC8D7Zamów wyrób z warsztatu albo zrób go dla kogoś.","&#BBC8D7Wykonawca dostaje 95% ceny. 5% to prowizja.","&#BBC8D7Płacisz od razu. Nikt nie zrobi w 48 godzin? Dostaniesz zwrot.","&#BBC8D7Możesz mieć 3 zamówienia naraz."));
+            for(int i=0;i<RECIPES.size();i++){var recipe=RECIPES.get(i);inv.setItem(10+i,GuiTheme.button(Material.CRAFTING_TABLE,"&#FFE47AZamów: "+recipe.title(),"&#BBC8D7Zapłacisz "+EconomyManager.format(CraftingOrdersRepository.price(recipe.id()))+" $.","&#BBC8D7Kliknij: sprawdź koszt i potwierdź zamówienie."));}
             for(int i=0;i<Math.min(21,rows.size());i++){
                 var o=rows.get(i);boolean own=o.buyer().equals(p.getUniqueId());int slot=SLOTS[i];m.orders.put(slot,o);
                 inv.setItem(slot,GuiTheme.button(Material.PAPER,"&#70D6E8"+WorkshopRecipes.get(o.recipe()).title(),"&#BBC8D7Zamawiający: "+o.buyerName(),"&#BBC8D7Cena: "+EconomyManager.format(o.price())+" $ • "+displayState(o.state()),
-                        own?"&#FFE47AKliknij otwartą ofertę: anuluj i odzyskaj wpłatę.":"&#FFE47ATrzymaj gotowy wyrób w ręce i kliknij: dostarcz.","&#BBC8D7Wypłata: "+EconomyManager.format(CraftingOrdersRepository.payout(o.price()))+" $."));
+                        own?"&#FFE47AKliknij, aby anulować i odzyskać pieniądze.":"&#FFE47AWeź gotowy wyrób do ręki i kliknij, aby oddać.","&#BBC8D7Wypłata: "+EconomyManager.format(CraftingOrdersRepository.payout(o.price()))+" $."));
             }
             SystemPanels.explain(inv,"orders",mine?"Sprawdź stan swoich zamówień. Niewykonana oferta wygasa po 48 godzinach.":"Chcesz zarobić? Wybierz cudzą ofertę poniżej. Chcesz kupić? Wybierz wyrób u góry.");
             inv.setItem(45,GuiTheme.action(Material.CHEST,"&#70D6E8"+(mine?"Pokaż otwarte oferty":"Moje zamówienia")));inv.setItem(46,GuiTheme.action(Material.COMPASS,"&#70D6E8Rozwój działki"));
@@ -147,10 +147,10 @@ public final class CraftingOrdersService implements Listener,AutoCloseable {
     private void activate(Player p,Menu m,int slot,boolean next){
         if(slot==49){p.closeInventory();return;}if(slot==45){open(p,!m.mine,0);return;}if(slot==46){journey.open(p);return;}
         if(slot==48&&m.page>0){open(p,m.mine,m.page-1);return;}if(slot==50&&next){open(p,m.mine,m.page+1);return;}if(slot==53){open(p,m.mine,m.page);return;}
-        if(slot>=10&&slot<10+RECIPES.size()){var r=RECIPES.get(slot-10);confirm(p,"Zamów: "+r.title(),EconomyManager.format(CraftingOrdersRepository.price(r.id()))+" $ rezerwowane na maks. 48 godzin.","Wyrób w /odbierz albo pełny zwrot po niewykonaniu.",()->create(p,r.id()),()->open(p,m.mine,m.page));return;}
+        if(slot>=10&&slot<10+RECIPES.size()){var r=RECIPES.get(slot-10);confirm(p,"Zamów: "+r.title(),EconomyManager.format(CraftingOrdersRepository.price(r.id()))+" $ zapłacisz teraz. Czekasz najwyżej 48 godzin.","Wyrób trafi do /odbierz. Nikt nie zrobi? Dostaniesz zwrot.",()->create(p,r.id()),()->open(p,m.mine,m.page));return;}
         var o=m.orders.get(slot);if(o!=null){
-            if(o.buyer().equals(p.getUniqueId()))confirm(p,"Anuluj swoje zamówienie","Rezygnujesz z otrzymania wyrobu.","Zwrot rezerwy, jeśli oferta nadal jest otwarta.",()->cancel(p,o),()->open(p,m.mine,m.page));
-            else if(o.state().equals("OPEN"))confirm(p,"Dostarcz: "+WorkshopRecipes.get(o.recipe()).title(),"Jeden pasujący, autentyczny wyrób z Twojego ekwipunku.","95% ceny oferty. Produkt otrzyma zamawiający.",()->deliver(p,o),()->open(p,m.mine,m.page));
+            if(o.buyer().equals(p.getUniqueId()))confirm(p,"Anuluj swoje zamówienie","Rezygnujesz z otrzymania wyrobu.","Pieniądze wrócą, jeśli nikt jeszcze nie oddał wyrobu.",()->cancel(p,o),()->open(p,m.mine,m.page));
+            else if(o.state().equals("OPEN"))confirm(p,"Dostarcz: "+WorkshopRecipes.get(o.recipe()).title(),"Oddajesz jeden wyrób z ręki.","95% ceny oferty. Wyrób dostanie zamawiający.",()->deliver(p,o),()->open(p,m.mine,m.page));
         }
     }
     @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=false)public void drag(InventoryDragEvent e){if(e.getView().getTopInventory().getHolder() instanceof Menu)e.setCancelled(true);}

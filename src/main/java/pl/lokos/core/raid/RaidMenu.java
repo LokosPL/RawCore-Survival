@@ -66,12 +66,12 @@ public final class RaidMenu implements Listener {
                     "&7Łup z udanego napadu: &f" + RaidUpgradesPanel.percent(guard) + " &7surowców z magazynu",
                     "&7Zamek złodzieja: &f" + RaidRules.pins(guard) + " zapadek&7, strefa &f" + RaidRules.zoneWidth(guard) + "&7, &f" + RaidRules.timeLimitSeconds(guard) + " s",
                     RaidUpgradesPanel.rest(raid, now),
-                    "&8Wzmocnisz go w panelu działki.",
+                    "&8Wyższy poziom utrudnia włamanie.",
                     "&#70D6E8» Kliknij, aby otworzyć Ulepszenia działki."));
             inventory.setItem(WINDOW, GuiTheme.action(Material.CLOCK, "&#FFE47AOkno napadów: " + RaidRules.windowText(start),
                     "&7Tylko w tych godzinach (czas serwera)",
                     "&7ktoś może spróbować okraść Twój magazyn.",
-                    "&8Odblokowanie i każda zmiana (co " + RaidRules.WINDOW_STEP + " h) kosztują surowce z magazynu.",
+                    "&8Odblokowanie i zmiana (raz na " + RaidRules.WINDOW_STEP + " h) kosztują surowce z magazynu.",
                     "&#70D6E8» Kliknij, aby otworzyć Ulepszenia działki."));
         } else {
             inventory.setItem(GUARD, GuiTheme.button(Material.SHIELD, "&#89E5BEStrażnik",
@@ -81,13 +81,13 @@ public final class RaidMenu implements Listener {
                     "&7Domyślnie: &f" + RaidRules.windowText(RaidRules.DEFAULT_START) + "&7. Właściciel działki może je zmienić w panelu działki."));
         }
         inventory.setItem(RULES, GuiTheme.button(Material.WRITABLE_BOOK, "&#70D6E8Jak działa napad?",
-                "&7Stań na terenie &fcudzej&7 działki i kliknij PPM wytrychem.",
+                "&7Stań na terenie &fcudzej&7 działki i kliknij prawym, trzymając wytrych.",
                 "&7Zatrzaskuj zapadki, gdy wskaźnik jest w zielonej strefie.",
                 "&7Sukces: zabierasz część &fmagazynu&7 (nie bloki!).",
                 "&7Porażka: tracisz kaucję " + EconomyManager.format(RaidRules.BAIL_CENTS) + ".",
                 "&7Okradziona działka odpoczywa " + (RaidRules.PLOT_COOLDOWN / RaidRules.HOUR) + " h.",
                 "&7Po " + RaidRules.ALARM_AFTER_SECONDS + " s włącza się alarm u właścicieli.",
-                "&7Trafiony wytrych się psuje - łap złodzieja!"));
+                "&7Nieudany wytrych się psuje."));
         inventory.setItem(LOCKPICK, GuiTheme.button(Material.CRAFTING_TABLE, "&#FF727FWytrych i Pieczęć",
                 "&7Receptury: &f/crafting &7→ Działkowe.",
                 "&7Wytrych: hak, żelazo, perła Endu, złoto.",
@@ -103,7 +103,7 @@ public final class RaidMenu implements Listener {
                     + " &7- udane: &f" + thief.wins() + "&7, nieudane: &f" + thief.fails();
         }
         inventory.setItem(RANKING, GuiTheme.button(Material.PLAYER_HEAD, "&#FFE47ANajlepsi włamywacze", lines));
-        inventory.setItem(CHRONICLE, GuiTheme.button(Material.WRITTEN_BOOK, "&#C9A7FFKronika napadów",
+        inventory.setItem(CHRONICLE, GuiTheme.button(Material.WRITTEN_BOOK, "&#C9A7FFOstatnie napady",
                 chronicleLines(raids.chronicle(), now)));
         inventory.setItem(CLOSE, GuiTheme.action(Material.BARRIER, "&#FF727FZamknij"));
     }

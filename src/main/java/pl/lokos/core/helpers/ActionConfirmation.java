@@ -24,11 +24,11 @@ public final class ActionConfirmation implements Listener {
     public void open(Player p,String title,String cost,String result,BooleanSupplier allowed,Runnable accept,Runnable back){
         if(!p.isOnline()||!allowed.getAsBoolean())return;
         Menu m=new Menu(p.getUniqueId(),accept,back,allowed);m.inventory=Bukkit.createInventory(m,27,Colors.guiTitle(GuiTheme.title("POTWIERDŹ DZIAŁANIE")));ProfileGuiStyle.frame(m.inventory);
-        m.inventory.setItem(4,GuiTheme.button(Material.BOOK,title,"Sprawdź koszt i wynik przed potwierdzeniem."));
-        m.inventory.setItem(10,GuiTheme.button(Material.GOLD_NUGGET,"Koszt i ryzyko",cost));
-        m.inventory.setItem(16,GuiTheme.button(Material.CHEST,"Skutek działania",result));
-        m.inventory.setItem(13,GuiTheme.action(Material.LIME_DYE,"Potwierdzam",title,"Kliknij raz. Serwer ponownie sprawdzi warunki."));
-        m.inventory.setItem(22,GuiTheme.action(Material.GRAY_DYE,"Wróć bez wykonywania","Pieniądze i przedmioty pozostają bez zmian."));
+        m.inventory.setItem(4,GuiTheme.button(Material.BOOK,title,"Sprawdź, ile zapłacisz i co dostaniesz."));
+        m.inventory.setItem(10,GuiTheme.button(Material.GOLD_NUGGET,"Ile to kosztuje?",cost));
+        m.inventory.setItem(16,GuiTheme.button(Material.CHEST,"Co się stanie?",result));
+        m.inventory.setItem(13,GuiTheme.action(Material.LIME_DYE,"Potwierdzam",title,"Kliknij raz i poczekaj."));
+        m.inventory.setItem(22,GuiTheme.action(Material.GRAY_DYE,"Wróć bez wykonywania","Nic nie zapłacisz i nic nie stracisz."));
         p.openInventory(m.inventory);
     }
     @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=false)public void click(InventoryClickEvent e){

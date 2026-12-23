@@ -213,7 +213,7 @@ public final class PiggybankService implements Listener,AutoCloseable {
         meta.displayName(pl.lokos.core.helpers.ItemStyle.itemName("&#FFE47A&lSKARBONKA SERWERA"));
         meta.lore(GuiTheme.lore(
                 "&#A8B7C9Postaw na głównym spawnie.",
-                "&#89E5B0Zbiera 1% obrotu rynku.",
+                "&#89E5B0Zbiera 1% z każdej sprzedaży na rynku.",
                 "&#687A8CUsunięcie: /skarbonka usun"));
         meta.lore(pl.lokos.core.helpers.ItemStyle.lore(meta.lore()));
         meta.getPersistentDataContainer().set(placementKey,
@@ -287,7 +287,7 @@ public final class PiggybankService implements Listener,AutoCloseable {
             Messages.error(admin,"Nie ma ustawionej skarbonki.");return;
         }
         if(drawing||selectingWinner||pendingDraw!=null||settlementInFlight){
-            Messages.error(admin,"Poczekaj na zakończenie losowania i rozliczenia SQL.");
+            Messages.error(admin,"Poczekaj, aż skończy się losowanie i wypłata.");
             return;
         }
         Pad existing=pad;
@@ -326,15 +326,15 @@ public final class PiggybankService implements Listener,AutoCloseable {
             if(!player.isOnline())return;
             if(error!=null){Messages.error(player,"Dane skarbonki są teraz niedostępne.");return;}
             Messages.title(player,"SKARBONKA SERWERA");
-            Messages.info(player,"Prowizje od początku: "+
+            Messages.info(player,"Zebrano od początku: "+
                     EconomyManager.format(value.lifetimeCents())+" $.");
-            Messages.info(player,"Oczekująca pula: "+
+            Messages.info(player,"Do wygrania teraz: "+
                     EconomyManager.format(value.availableCents())+" $.");
-            Messages.info(player,"W tym prowizje rynku: "+
+            Messages.info(player,"Z rynku: "+
                     EconomyManager.format(value.marketAvailableCents())+" $, "+
-                    "zaległe środki dawnego coinflipa: "+EconomyManager.format(
+                    "z dawnego Coinflipa: "+EconomyManager.format(
                             value.coinflipAvailableCents())+" $.");
-            Messages.info(player,"Suma historyczna zawiera również wypłacone losowania.");
+            Messages.info(player,"Kwota od początku zawiera też już wypłacone wygrane.");
             Messages.info(player,"Codzienne losowanie: 20:00, 3 minuty.");
         }));
     }
@@ -384,16 +384,16 @@ public final class PiggybankService implements Listener,AutoCloseable {
                 "&#E8EEF6Sprzedane przedmioty: &#89E5B0"+mySold,
                 "&#E8EEF6Twoje losy: &#FFE47A"+
                         PiggybankRafflePolicy.weight(mySold),
-                "&#89E5B0Orientacyjna szansa: &#FFE47A"+
+                "&#89E5B0Twoja szansa (około): &#FFE47A"+
                         String.format(Locale.ROOT,"%.2f",chance)+"%",
-                "&#A8B7C9Szansa zależy od losów aktualnych uczestników."));
+                "&#A8B7C9Zmienia się, gdy inni wchodzą, wychodzą lub sprzedają."));
         inv.setItem(8,GuiTheme.button(Material.KNOWLEDGE_BOOK,
                 "&#FFE47A&lJAK WYGRAĆ SKARBONKĘ?",
-                "&#A8B7C9Każdy aktywny uczestnik ma 1 los.",
-                "&#89E5B0Każda sprzedana sztuka przedmiotu daje +1 los.",
-                "&#A8B7C9Limit 100 000 dodatkowych losów na konto.",
-                "&#9CF2FFLosowani są tylko gracze obecni online.",
-                "&#687A8CPrzedmioty w skarbonce są tylko wizualizacją losowania."));
+                "&#A8B7C9Bądź online o 20:00. Masz wtedy 1 los za darmo.",
+                "&#89E5B0Każda sztuka sprzedana na /rynek daje +1 los.",
+                "&#A8B7C9Najwyżej 100 000 dodatkowych losów.",
+                "&#9CF2FFWygrana trafia od razu na konto.",
+                "&#687A8CKrążące główki to tylko ozdoba losowania."));
         inv.setItem(4,pigIcon(GuiTheme.button(Material.PAPER,
                 "&#FFE47A&lSKARBONKA SERWERA",
                 "&#E8EEF6Zebrano łącznie: "+total,
@@ -403,27 +403,27 @@ public final class PiggybankService implements Listener,AutoCloseable {
         if(recoveryBlocked){
             inv.setItem(49,GuiTheme.button(Material.BARRIER,
                     "&#FF727F&lLOSOWANIE WSTRZYMANE",
-                    "&#A8B7C9Nie można zweryfikować dziennika losowań.",
-                    "&#FF727FAutomatyczne wypłaty są zablokowane.",
-                    "&#687A8CSkontaktuj się z administracją serwera."));
+                    "&#A8B7C9Serwer musi sprawdzić ostatnie losowanie.",
+                    "&#FF727FPieniądze z puli są bezpieczne i nie przepadną.",
+                    "&#687A8CAdministracja już może to naprawić: /helpop"));
         }else if(selectingWinner){
             inv.setItem(49,GuiTheme.button(Material.CLOCK,
-                    "&#FFE47A&lWERYFIKACJA SPRZEDAŻY",
-                    "&#A8B7C9Trwa sprawdzanie rankingu.",
-                    "&#A8B7C9Szanse obejmują sprzedaż do końca losowania.",
-                    "&#687A8CŚrodki nie są jeszcze wypłacane."));
+                    "&#FFE47A&lSPRAWDZAM SPRZEDAŻ",
+                    "&#A8B7C9Liczymy losy wszystkich graczy.",
+                    "&#A8B7C9Liczy się sprzedaż do końca losowania.",
+                    "&#687A8CZa chwilę poznasz zwycięzcę."));
         }else if(pendingDraw!=null&&!drawing){
             inv.setItem(49,GuiTheme.button(Material.CLOCK,
-                    "&#FFE47A&lTRWA ROZLICZANIE",
-                    "&#A8B7C9Wynik losowania jest już zapisany.",
-                    "&#A8B7C9Czeka na zapis.",
-                    "&#687A8CPowtórzenie wypłaty nie losuje nowego zwycięzcy."));
+                    "&#FFE47A&lWYPŁACAMY WYGRANĄ",
+                    "&#A8B7C9Zwycięzca jest już wylosowany.",
+                    "&#A8B7C9Czeka na wypłatę.",
+                    "&#687A8CZwycięzca już się nie zmieni."));
         }else if(drawing){
             inv.setItem(49,GuiTheme.button(Material.CLOCK,
                     cracked?"&#FF727F&lSKARBONKA PĘKŁA!":"&#FFE47A&lTRWA LOSOWANIE",
                     "&#A8B7C9Zakończenie za &#FFE47A"+
                             Math.max(0,(endsAt-System.currentTimeMillis()+999)/1000)+" sek.",
-                    "&#687A8CTrwa losowanie główek graczy."));
+                    "&#687A8CLosujemy spośród graczy online."));
             List<UUID> candidateIds=candidates.stream().map(Player::getUniqueId).toList();
             Map<UUID,Long> weights=new HashMap<>();
             if(sum!=null)for(var seller:sum.sellers())
@@ -446,7 +446,7 @@ public final class PiggybankService implements Listener,AutoCloseable {
                     "&#A8B7C9Codziennie o 20:00.",
                     "&#A8B7C9Za: &#FFE47A"+timeToDraw(System.currentTimeMillis()),
                     "&#A8B7C9Czas trwania: 3 minuty.",
-                    "&#A8B7C9Im więcej sprzedanych przedmiotów, tym większa szansa."));
+                    "&#A8B7C9Sprzedawaj na /rynek, aby mieć więcej losów."));
             if(sum!=null){
                 Screen screen=inv.getHolder() instanceof Screen h?h:null;
                 int pages=PiggybankPagePolicy.pages(sum.sellers().size());
@@ -463,7 +463,7 @@ public final class PiggybankService implements Listener,AutoCloseable {
                             "&#FFE47A#"+(index+1)+" &#E5EAF0"+
                                     publicName(seller.id(),playerName,"Anonimowy sprzedawca"),
                             "&#E8EEF6Sprzedane przedmioty: &#89E5B0"+seller.soldItems(),
-                            "&#E8EEF6Oddana prowizja: &#FFE47A"+
+                            "&#E8EEF6Dorzucił do skarbonki: &#FFE47A"+
                                     EconomyManager.format(seller.contributedCents())+" $"));
                 }
                 if(current>0)inv.setItem(45,GuiTheme.action(Material.ARROW,
@@ -587,7 +587,7 @@ public final class PiggybankService implements Listener,AutoCloseable {
                 "&#FFE47A"+EconomyManager.format(cached.lifetimeCents())+" $";
         String pending=cached==null?"&#FF727FBrak danych":
                 "&#89E5B0"+EconomyManager.format(cached.availableCents())+" $";
-        String status=recoveryBlocked?"&#FF727FLOSOWANIE WSTRZYMANE • AUDYT DZIENNIKA":
+        String status=recoveryBlocked?"&#FF727FLOSOWANIE WSTRZYMANE • /helpop":
                 selectingWinner?"&#FFE47ASPRAWDZANIE RANKINGU":
                 drawing?"&#FFE47A&lTRWA LOSOWANIE • "+
                 Math.max(0,(endsAt-System.currentTimeMillis())/1000)+"s":

@@ -89,7 +89,11 @@ public final class IndustryService implements Listener,AutoCloseable {
     private final Map<String,Long> nextServerSale=new HashMap<>();
     /** Why the server does not buy now; cleared by the next successful sale. */
     private final Map<String,String> serverRefusal=new HashMap<>();
-    private boolean moving,closed;
+    private static final long OFFER_EVERY_MS=60_000L;
+    private final Map<String,Long> nextOffer=new HashMap<>(),listed=new HashMap<>();
+    /** Why no new offer goes on the market. */
+    private final Map<String,String> offerRefusal=new HashMap<>();
+    private boolean moving,closed,hooked;
 
     public IndustryService(JavaPlugin plugin,PlotsManager plots,SpecialItemService items,EconomyManager economy,Supplier<MarketOrdersService> orders,
                            RawStoneService rawStone,SpawnerService spawners,Predicate<Player> active){
@@ -146,6 +150,7 @@ public final class IndustryService implements Listener,AutoCloseable {
     private void sell(){
         var market=orders.get();
         if(closed||market==null||!market.loaded()||!healthy())return;
+        if(!hooked){hooked=true;market.market().setSaleHook(this::offerSold);}
         long now=System.currentTimeMillis();int started=0;
         // A different order every time: with many sellers nobody waits behind the same four plots.
         var waiting=new ArrayList<>(plots.state().plots().values());
@@ -154,7 +159,7 @@ public final class IndustryService implements Listener,AutoCloseable {
             if(started>=4)return;
             var industry=plots.state().meta(plot.id()).industry();
             if(!industry.seller().placed()||!industry.seller().enabled()||industry.seller().buffer().isEmpty()||selling.contains(plot.id()))continue;
-            if(sellToPlayers(market,plot,industry,now)||sellToServer(market,plot,industry,now))started++;
+            if(sellToPlayers(market,plot,industry,now)||offerOnMarket(market,plot,industry,now)||sellToServer(market,plot,industry,now))started++;
         }
     }
     private boolean sellToPlayers(MarketOrdersService market,PlotsState.Plot plot,PlotIndustry industry,long now){
@@ -208,6 +213,50 @@ public final class IndustryService implements Listener,AutoCloseable {
             return old.withMeta(id,m->m.withIndustry(done));
         },UUID.fromString(owner),plot.ownerName(),count,payout).whenComplete((ok,error)->finished(id,error,true));
         return true;
+    }
+    /** In its last hour every market offer is 5% cheaper; the price is raised so that even then it is not below the owner's minimum. */
+    static long offerPrice(long minCents,int amount){return Math.ceilDiv(Math.multiplyExact(minCents*100,(long)amount),95L);}
+    private boolean offerOnMarket(MarketOrdersService market,PlotsState.Plot plot,PlotIndustry industry,long now){
+        String id=plot.id(),owner=plot.owner();
+        if(nextOffer.getOrDefault(id,0L)>now)return false;
+        for(String material:new TreeMap<>(industry.seller().buffer()).keySet()){
+            Material type=Material.matchMaterial(material);
+            int amount=type==null?0:industry.offerReady(material,type.getMaxStackSize(),now);
+            if(amount<1||listed.getOrDefault(id+":"+material,0L)>now)continue;
+            Rule rule=industry.seller().rules().get(material);
+            var offer=market.market().deviceOffer(UUID.fromString(owner),plot.ownerName(),type,amount,offerPrice(rule.minCents(),amount));
+            int most=PlotIndustry.offers(industry.seller().level());
+            nextOffer.put(id,now+OFFER_EVERY_MS);selling.add(id);
+            plots.document().updateCommitted(old->{
+                owned(old,id,owner);var fresh=old.meta(id).industry();
+                if(!rule.equals(fresh.seller().rules().get(material))||fresh.offerReady(material,amount,System.currentTimeMillis())!=amount)
+                    throw new IllegalArgumentException("Ustawienia AutoSprzedawcy zmieniły się.");
+                return old.withMeta(id,m->m.withIndustry(fresh.offered(material,amount)));
+            },(sql,before,after)->market.market().repository().listFromDevice(sql,offer,most)).whenComplete((ok,error)->main(()->{
+                selling.remove(id);
+                if(error==null){offerRefusal.remove(id);listed.put(id+":"+material,now+OFFER_EVERY_MS);market.market().announce(offer);return;}
+                Throwable cause=error;while(cause.getCause()!=null)cause=cause.getCause();
+                // One offer per material and the owner's limit are ordinary situations: look again later.
+                listed.put(id+":"+material,System.currentTimeMillis()+LIMIT_RETRY_MS);
+                if(cause instanceof IllegalArgumentException){if(cause.getMessage()!=null&&!cause.getMessage().startsWith("Oferta tego"))offerRefusal.put(id,cause.getMessage());}
+                else plugin.getLogger().log(Level.WARNING,"AutoSprzedawca działki "+id+": oferta nie została zapisana, ponowię.",error);
+            }));
+            return true;
+        }
+        return false;
+    }
+    /** A device's offer was bought: the money already went to the owner, here only the statistics follow. */
+    private void offerSold(pl.lokos.core.market.MarketListing offer,String buyer,long cents){
+        String owner=offer.sellerId().toString();
+        orders.get().market().repository().fromDevice(offer.id()).whenComplete((device,error)->{
+            if(error!=null||!Boolean.TRUE.equals(device))return;
+            long income=pl.lokos.core.economy.MarketFeePolicy.sellerReceives(cents);
+            plots.industry(old->{
+                for(var plot:old.plots().values())if(plot.owner().equals(owner)&&old.meta(plot.id()).industry().seller().items()+old.meta(plot.id()).industry().seller().rules().size()>0)
+                    return old.withMeta(plot.id(),m->m.withIndustry(m.industry().offerSold(offer.material(),offer.quantity(),income,buyer==null?"gracz":buyer,System.currentTimeMillis())));
+                return old;
+            }).exceptionally(failure->{plugin.getLogger().log(Level.WARNING,"AutoSprzedawca: statystyki oferty "+offer.id(),failure);return null;});
+        });
     }
     private static PlotsState.Plot owned(PlotsState state,String id,String owner){
         var plot=state.plots().get(id);
@@ -620,7 +669,7 @@ public final class IndustryService implements Listener,AutoCloseable {
                 String material=entry.getKey();Rule rule=entry.getValue();
                 view.put(GRID[index++],icon(material),"&#FFE47A"+name(material),List.of("&#E8EEF6Sprzedaż: &#FFE47A"+rule.mode().label(),
                         rule.mode()==Mode.SKUP?"&#E8EEF6Serwer płaci: &#FFE47A"+serverPrice(material):"&#E8EEF6Najniższa cena: &#FFE47A"+money(rule.minCents())+" za szt.",
-                        "&#E8EEF6W buforze: &#FFE47A"+seller.buffer().getOrDefault(material,0),"&#E8EEF6Zawsze zostaje w magazynie: &#FFE47A"+industry.reserve(material),
+                        "&#E8EEF6Wystawia na rynku: "+(rule.offers()?"&#89E5B0tak":"&#BBC8D7nie"),"&#E8EEF6W buforze: &#FFE47A"+seller.buffer().getOrDefault(material,0),"&#E8EEF6Zawsze zostaje w magazynie: &#FFE47A"+industry.reserve(material),
                         "&#70D6E8Kliknij, aby zmienić"),(p,c)->rule(p,id,material));
             }
             int limit=PlotIndustry.filters(level);
@@ -645,10 +694,11 @@ public final class IndustryService implements Listener,AutoCloseable {
                     "&#E8EEF6Skup dzisiaj: &#FFE47A"+money(seller.paidToday(IncomeBudget.day(time)))+" z "+money(PlotIndustry.SERVER_DAY_CENTS)));
             if(level>=5)for(boolean week:List.of(false,true))stats.add("&#E8EEF6"+(week?"7 dni":"24 godziny")+": &#89E5B0"+money(industry.total(Metric.MARKET_CENTS,week,time)+industry.total(Metric.SERVER_CENTS,week,time)));
             if(serverRefusal.containsKey(id))stats.add("&#FFB366"+serverRefusal.get(id));
+            if(offerRefusal.containsKey(id))stats.add("&#FFB366"+offerRefusal.get(id));
             view.put(42,Material.GOLD_INGOT,"&#FFE47AZarobki",stats,null);
             view.put(43,Material.NETHER_STAR,"&#FFE47AUlepsz AutoSprzedawcę",upgradeLines(player,now),level<5&&now.manager()?(p,c)->upgrade(p,id,level):null);
             view.put(45,Material.BOOK,"&#9CF2FFJak to działa?",List.of("&#E8EEF61. &#BBC8D7Postaw port magazynu i wybierz materiały.","&#E8EEF62. &#BBC8D7Doprowadź lejami towar do AutoSprzedawcy.",
-                    "&#E8EEF63. &#BBC8D7Dodaj tu te same materiały i ustaw ceny."," ","&#E8EEF6Rynek graczy: &#BBC8D7realizuje zamówienia kupna z /rynek.",
+                    "&#E8EEF63. &#BBC8D7Dodaj tu te same materiały i ustaw ceny."," ","&#E8EEF6Rynek graczy: &#BBC8D7realizuje zamówienia kupna z /rynek,","&#BBC8D7a gdy pozwolisz, wystawia też własne oferty.",
                     "&#E8EEF6Skup serwera: &#BBC8D7od razu, ale za 20% ceny bazowej.","&#E8EEF6Inteligentna: &#BBC8D7najpierw gracze, a po 2 godzinach","&#BBC8D7skup, tylko jeśli na to pozwolisz."),null);
             view.back(49,"Wróć do przemysłu",p->centre(p,id));
         });
@@ -666,6 +716,7 @@ public final class IndustryService implements Listener,AutoCloseable {
         out.add("&#E8EEF6Materiały na liście: &#FFE47A"+PlotIndustry.filters(level)+" → "+PlotIndustry.filters(next));
         out.add("&#E8EEF6Bufor: &#FFE47A"+PlotIndustry.buffer(level)+" → "+PlotIndustry.buffer(next)+" szt.");
         out.add("&#E8EEF6Towar co 10 sekund: &#FFE47A"+PlotIndustry.throughput(level)+" → "+PlotIndustry.throughput(next)+" szt.");
+        out.add("&#E8EEF6Oferty na rynku: &#FFE47A"+PlotIndustry.offers(level)+" → "+PlotIndustry.offers(next));
         if(next==PlotIndustry.SMART_LEVEL)out.add("&#89E5B0Odblokuje inteligentną sprzedaż.");
         if(next==5)out.add("&#89E5B0Odblokuje dłuższą historię i statystyki.");
         out.add("&#BBC8D7Dzienny limit skupu się nie zmienia.");
@@ -740,7 +791,7 @@ public final class IndustryService implements Listener,AutoCloseable {
                 view.put(slot,switch(mode){case RYNEK->Material.EMERALD;case SKUP->Material.GOLD_NUGGET;case SMART->Material.COMPARATOR;},(on?"&#89E5B0":"&#E8EEF6")+mode.label(),List.of(
                         "&#BBC8D7"+switch(mode){case RYNEK->"Sprzedaje tylko do zamówień kupna innych graczy.";case SKUP->"Serwer kupuje od razu, ale bardzo tanio.";case SMART->"Czeka na gracza, a potem może sprzedać serwerowi.";},
                         on?"&#89E5B0Wybrany":locked?"&#FF727FDziała od "+PlotIndustry.SMART_LEVEL+". poziomu urządzenia.":refused?"&#FF727FSerwer nie kupuje tego materiału.":manager?"&#70D6E8Kliknij, aby wybrać":"&#FF727FZmienia właściciel albo zarządca."),
-                        on||locked||refused||!manager?null:(p,c)->change(p,id,i->i.withRule(material,new Rule(mode,i.seller().rules().get(material).minCents(),false))));
+                        on||locked||refused||!manager?null:(p,c)->change(p,id,i->i.withRule(material,new Rule(mode,i.seller().rules().get(material).minCents(),false,i.seller().rules().get(material).offers()))));
                 slot+=2;
             }
             if(rule.mode()!=Mode.SKUP){
@@ -750,16 +801,26 @@ public final class IndustryService implements Listener,AutoCloseable {
                     long step=steps[i];
                     view.put(slots[i],step<0?Material.RED_DYE:Material.LIME_DYE,(step<0?"&#FF727F-":"&#89E5B0+")+money(Math.abs(step)),List.of("&#E8EEF6Po zmianie: &#FFE47A"+money(Math.max(1,rule.minCents()+step))),
                             (p,c)->change(p,id,x->{var old=x.seller().rules().get(material);if(old==null)throw new IllegalArgumentException("Ten materiał nie jest już sprzedawany.");
-                                return x.withRule(material,new Rule(old.mode(),old.minCents()+step,old.fallback()));}));
+                                return x.withRule(material,new Rule(old.mode(),old.minCents()+step,old.fallback(),old.offers()));}));
                 }
             }
-            if(rule.mode()==Mode.SMART)view.put(31,rule.fallback()?Material.LIME_DYE:Material.GRAY_DYE,rule.fallback()?"&#89E5B0Skup po 2 godzinach: tak":"&#FF727FSkup po 2 godzinach: nie",
+            if(rule.mode()==Mode.SMART)view.put(32,rule.fallback()?Material.LIME_DYE:Material.GRAY_DYE,rule.fallback()?"&#89E5B0Skup po 2 godzinach: tak":"&#FF727FSkup po 2 godzinach: nie",
                     List.of("&#BBC8D7Gdy nikt nie kupi towaru przez 2 godziny,","&#BBC8D7serwer weźmie go za "+serverPrice(material)+".","&#FFB366To mniej niż Twoja najniższa cena dla graczy.",
                             !manager?"&#FF727FZmienia właściciel albo zarządca.":!AutoSellPrices.buys(material)?"&#FF727FSerwer nie kupuje tego materiału.":"&#70D6E8Kliknij, aby "+(rule.fallback()?"zabronić":"pozwolić")),
-                    manager&&AutoSellPrices.buys(material)?(p,c)->change(p,id,x->x.withRule(material,new Rule(Mode.SMART,rule.minCents(),!rule.fallback()))):null);
-            view.put(29,Material.CHEST,"&#9CF2FFMinimalny zapas",List.of("&#E8EEF6Zawsze zostaje w magazynie: &#FFE47A"+industry.reserve(material),manager?"&#70D6E8Kliknij, aby zmienić":"&#FF727FZmienia właściciel albo zarządca."),
+                    manager&&AutoSellPrices.buys(material)?(p,c)->change(p,id,x->x.withRule(material,new Rule(Mode.SMART,rule.minCents(),!rule.fallback(),rule.offers()))):null);
+            if(rule.mode()!=Mode.SKUP){
+                int stack=icon(material).getMaxStackSize();
+                view.put(30,rule.offers()?Material.LIME_DYE:Material.GRAY_DYE,rule.offers()?"&#89E5B0Wystawianie na rynku: tak":"&#FF727FWystawianie na rynku: nie",List.of(
+                        "&#BBC8D7Gdy przez 10 minut nie ma zamówienia,","&#BBC8D7wystawi "+stack+" szt. na 7 dni w /rynek.",
+                        "&#E8EEF6Cena oferty: &#FFE47A"+money(offerPrice(rule.minCents(),stack)),"&#E8EEF6Prowizja rynku po sprzedaży: &#FFE47A3%",
+                        "&#BBC8D7Oferta zajmuje jedno z Twoich miejsc na rynku.","&#BBC8D7Niesprzedany towar wraca do skrzynki w /rynek.",
+                        manager?"&#70D6E8Kliknij, aby "+(rule.offers()?"wyłączyć":"włączyć"):"&#FF727FZmienia właściciel albo zarządca."),
+                        manager?(p,c)->change(p,id,x->{var old=x.seller().rules().get(material);if(old==null)throw new IllegalArgumentException("Ten materiał nie jest już sprzedawany.");
+                            return x.withRule(material,new Rule(old.mode(),old.minCents(),old.fallback(),!old.offers()));}):null);
+            }
+            view.put(28,Material.CHEST,"&#9CF2FFMinimalny zapas",List.of("&#E8EEF6Zawsze zostaje w magazynie: &#FFE47A"+industry.reserve(material),manager?"&#70D6E8Kliknij, aby zmienić":"&#FF727FZmienia właściciel albo zarządca."),
                     manager?(p,c)->reserve(p,id,material,q->rule(q,id,material)):null);
-            if(manager)view.put(33,Material.BARRIER,"&#FF727FNie sprzedawaj tego",List.of("&#BBC8D7Towar z bufora możesz potem zwrócić do magazynu.","&#70D6E8Kliknij, aby usunąć z listy"),(p,c)->{change(p,id,i->i.withRule(material,null));seller(p,id);});
+            if(manager)view.put(34,Material.BARRIER,"&#FF727FNie sprzedawaj tego",List.of("&#BBC8D7Towar z bufora możesz potem zwrócić do magazynu.","&#70D6E8Kliknij, aby usunąć z listy"),(p,c)->{change(p,id,i->i.withRule(material,null));seller(p,id);});
             view.back(40,"Wróć do AutoSprzedawcy",p->seller(p,id));
         });
     }

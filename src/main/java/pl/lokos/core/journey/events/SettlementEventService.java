@@ -45,7 +45,7 @@ public final class SettlementEventService implements Listener,AutoCloseable {
         settlements.load(plot.id()).thenCombine(repository.view(plot.id(),p.getUniqueId()),View::new).whenComplete((view,error)->main(()->{
             loading.remove(p.getUniqueId());if(!access(p)||p.getOpenInventory().getTopInventory()!=source)return;
             var current=plots.memberPlot(p);if(current==null||!current.id().equals(plot.id()))return;
-            if(error!=null){Messages.error(p,"Nie wczytano projektów osady. Spróbuj ponownie po połączeniu z SQL.");return;}
+            if(error!=null){Messages.error(p,"Nie wczytano projektów osady. Spróbuj ponownie za chwilę.");return;}
             Menu menu=new Menu(p.getUniqueId(),plot.id(),page);menu.inventory=Bukkit.createInventory(menu,54,Colors.guiTitle(GuiTheme.title("OSADA • ŻYJĄCY ŚWIAT")));ProfileGuiStyle.frame(menu.inventory);
             var settlement=view.settlement();
             button(menu,4,Material.CAMPFIRE,"&#89E5B0"+(settlement==null?"Załóż osadę":settlement.title()+" • wspólny wysiłek"),null,List.of("&#BBC8D7Wspólne cele ekipy podczas wydarzeń.","&#BBC8D7Punkty liczą się same, gdy bierzecie w nich udział.","&#89E5B0Nagroda: receptura pamiątki i specjalna dostawa."));
@@ -54,14 +54,14 @@ public final class SettlementEventService implements Listener,AutoCloseable {
             button(menu,49,Material.BARRIER,"&#FF737FZamknij",p::closeInventory,List.of());
             button(menu,53,Material.CLOCK,"&#70D6E8Odśwież",()->open(p,page),List.of());
             if(!settings.enabled()||!settings.settlementProjectsEnabled()||!events.integratedProgress()){
-                button(menu,22,Material.GRAY_DYE,"&#A8B7C9Projekty są czasowo wyłączone",null,List.of("&#BBC8D7Dotychczasowy postęp pozostaje zapisany."));p.openInventory(menu.inventory);return;
+                button(menu,22,Material.GRAY_DYE,"&#A8B7C9Projekty są czasowo wyłączone",null,List.of("&#BBC8D7Twój postęp nie przepadnie."));p.openInventory(menu.inventory);return;
             }
             if(settlement==null){button(menu,22,Material.BELL,"&#FFE47AWybierz specjalizację osady",()->deliveries.open(p),List.of("&#BBC8D7Najpierw załóż osadę.","&#70D6E8Kliknij, aby wybrać jej rodzaj"));p.openInventory(menu.inventory);return;}
             if(page==0){int preview=10;
                 for(var session:sessions){var definition=SettlementEventCatalog.find(settlement.focus(),session.event());if(definition==null||settings.disabledProjects().contains(definition.id()))continue;
                     boolean exists=view.projects().stream().anyMatch(v->v.seasonal()==session.seasonal()&&v.session()==session.started());if(exists)continue;
-                    var lore=new ArrayList<String>();lore.add("&#BBC8D7Pierwsza poprawna aktywność rozpocznie projekt.");
-                    lore.add("&#BBC8D7Cel: "+settings.projectTargets().getOrDefault(definition.id(),settings.targetUnits())+" • limit gracza: "+settings.playerContributionCap());
+                    var lore=new ArrayList<String>();lore.add("&#BBC8D7Projekt ruszy, gdy ktoś z ekipy wykona pierwszy cel.");
+                    lore.add("&#BBC8D7Cel: "+settings.projectTargets().getOrDefault(definition.id(),settings.targetUnits())+" • najwięcej od jednego gracza: "+settings.playerContributionCap());
                     definition.weights().forEach((kind,weight)->lore.add("&#BBC8D7• "+label(kind)+": +"+weight));
                     button(menu,preview,Material.PAPER,"&#FFE47A"+definition.title(),null,lore);preview+=3;
                 }
@@ -74,9 +74,9 @@ public final class SettlementEventService implements Listener,AutoCloseable {
                 lore.add("&#BBC8D7Wspólnie: "+project.progress()+"/"+project.target()+" • Twój wkład: "+project.personal()+"/"+project.playerCap());
                 project.definition().weights().forEach((kind,weight)->lore.add("&#BBC8D7• "+label(kind)+": +"+weight));
                 var recipe=EventWorkshopCatalog.get(project.definition().recipe());
-                if(completed){lore.add("&#B58AFFPrestiż osady zapisany. Receptura: "+recipe.recipe().title());lore.add("&#BBC8D7Kurs: "+project.definition().caravan()+" • "+caravan(project.caravanState()));}
-                else {lore.add("&#BBC8D7Wykonuj cele aktywnego wydarzenia jako członek osady.");if(state.equals("ACTIVE"))lore.add("&#BBC8D7Pozostało: "+LivingWorldText.duration(project.ends()-System.currentTimeMillis()));}
-                if(canStart)lore.add("&#89E5B0Kliknij, aby sprawdzić normalne koszty i rozpocząć jedną próbę.");
+                if(completed){lore.add("&#B58AFFOsada dostała prestiż. Receptura: "+recipe.recipe().title());lore.add("&#BBC8D7Dostawa: "+project.definition().caravan()+" • "+caravan(project.caravanState()));}
+                else {lore.add("&#BBC8D7Wykonuj cele trwającego wydarzenia. Punkty lecą do osady.");if(state.equals("ACTIVE"))lore.add("&#BBC8D7Pozostało: "+LivingWorldText.duration(project.ends()-System.currentTimeMillis()));}
+                if(canStart)lore.add("&#89E5B0Kliknij, aby zobaczyć koszt i wysłać dostawę. Masz jedną próbę.");
                 button(menu,slots[i],completed?Material.AMETHYST_SHARD:state.equals("ACTIVE")?Material.CLOCK:Material.GRAY_DYE,"&#FFE47A"+project.definition().title(),
                         canStart?()->deliveries.startEvent(p,project.id(),project.definition().caravan()):null,lore);
             }
@@ -85,13 +85,13 @@ public final class SettlementEventService implements Listener,AutoCloseable {
             p.openInventory(menu.inventory);GuiSoundService.play(p,GuiSoundService.Cue.OPEN);
         }));
     }
-    private String caravan(String state){return switch(state){case "AVAILABLE"->"dostępny";case "STARTED"->"wykorzystany • kurs w toku";case "DONE"->"dostarczono";case "FAILED"->"próba zakończona niepowodzeniem";default->"zablokowany";};}
+    private String caravan(String state){return switch(state){case "AVAILABLE"->"dostępny";case "STARTED"->"dostawa w drodze";case "DONE"->"dostarczono";case "FAILED"->"dostawa się nie udała";default->"zablokowany";};}
     private String label(pl.lokos.core.events.integration.EventActivityKind kind){return switch(kind){
         case HARVEST_CROP_COLLECTED->"prawdziwy plon";case HARVEST_FIELD_DEFENDED->"obronione pole";case SETTLEMENT_SUPPLY_ORDER_COMPLETED->"dostawa materiałowa Drwala";
         case EASTER_EGG_COLLECTED->"prawdziwe jajko";case EASTER_GIANT_EGG_SOLVED->"zagadka giganta";case FISHING_SPECIES_CAUGHT->"okaz z łowiska";
         case METEOR_CORE_DESTROYED->"rdzeń (min. 2 trafienia)";case METEOR_WORKSHOP_COMPLETED->"kompas meteorytów lub uśpiony relikt";
         case TITAN_PARTICIPATION_CONFIRMED->"udział przy Tytanie (min. 5% obrażeń)";case WINTER_ALTAR_COMPLETED->"ukończony ołtarz";
-        case HALLOWEEN_PUMPKIN_RESOLVED->"rozwiązana dynia";case SUMMER_TREASURE_COMPLETED,SUMMER_GUARDS_DEFEATED->"ukończony wrak (liczony raz)";default->"potwierdzona aktywność";};}
+        case HALLOWEEN_PUMPKIN_RESOLVED->"rozwiązana dynia";case SUMMER_TREASURE_COMPLETED,SUMMER_GUARDS_DEFEATED->"ukończony wrak (liczy się raz)";default->"zaliczona aktywność";};}
     @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=false)public void click(InventoryClickEvent e){
         if(!(e.getView().getTopInventory().getHolder() instanceof Menu menu))return;e.setCancelled(true);
         if(!(e.getWhoClicked() instanceof Player p)||!p.getUniqueId().equals(menu.player)||!access(p)||!GuiInteractionPolicy.action(e.getRawSlot(),54,e.getClick(),e.getCursor().getType().isAir()))return;

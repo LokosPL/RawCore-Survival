@@ -161,7 +161,7 @@ public final class BorderMapMenu implements Listener {
         inv.setItem(6,card(Material.CLOCK,"&#9CF2FFSZACOWANY CZAS",
                 etaText(current,max,state.paused(),eta),
                 current>=max?"&#89E5B0Wszystkie etapy ukończone":
-                        state.paused()?"&#FF727FRozwój jest wstrzymany":
+                        state.paused()?"&#FF727FMapa na razie się nie powiększa":
                         "&#A8B7C9Postęp rozbudowy: &#FFE47A"+percent+"%"));
 
         for(int row=0;row<BorderSectorProjection.SIDE;row++)
@@ -299,9 +299,9 @@ public final class BorderMapMenu implements Listener {
     private void renderTarget(Screen screen,Player p){
         if(screen.target==null){
             screen.inventory.setItem(6,GuiTheme.button(Material.BOOK,"Cel • nie wybrano",
-                    screen.failed?"Odczyt SQL niedostępny; ostatnie potwierdzenia pozostają ważne.":screen.loading?"Wczytywanie zaliczonych lokacji…":"Kliknij kafelek sektora, aby wybrać cel.",
-                    "Wskazówki podają kierunek i dystans w poziomie, nie trasę.",
-                    "Mapa nie wyszukuje ani nie zgaduje biomów."));return;
+                    screen.failed?"Nie udało się odświeżyć mapy. Twoje odkrycia są bezpieczne.":screen.loading?"Wczytywanie zaliczonych lokacji…":"Kliknij kafelek sektora, aby wybrać cel.",
+                    "Strzałka pokaże kierunek i odległość.",
+                    "Biom sprawdzisz dopiero na miejscu."));return;
         }
         if(!screen.target.world().equals(p.getWorld().getUID())){
             screen.inventory.setItem(6,GuiTheme.button(Material.COMPASS,"Cel Survival • X "+screen.target.x()+", Z "+screen.target.z(),
@@ -313,7 +313,7 @@ public final class BorderMapMenu implements Listener {
         String hint=quests==null?"Strzałka na pasku pokazuje kierunek do granicy sektora.":
                 quests.cartographyTerrainHint(new org.bukkit.Location(p.getWorld(),guide.x(),p.getY(),guide.z()));
         screen.inventory.setItem(6,GuiTheme.button(Material.COMPASS,"Cel • X "+screen.target.x()+", Z "+screen.target.z(),
-                guide.inside()?"Jesteś w sektorze; to nie oznacza zaliczenia.":guide.direction()+" • około "+guide.distance()+" bloków w poziomie.",
+                guide.inside()?"Jesteś w sektorze. Teraz go zwiedzaj.":guide.direction()+" • około "+guide.distance()+" bloków stąd.",
                 "X: "+bounds.minX()+" do "+bounds.maxX(),"Z: "+bounds.minZ()+" do "+bounds.maxZ(),hint,
                 "Kliknij, aby udostępnić cel członkom działki."));
     }
@@ -345,11 +345,11 @@ public final class BorderMapMenu implements Listener {
             Messages.info(player,"Kartograf zalicza sektory tylko w zwykłym świecie.");return;
         }
         var bounds=targetBounds(player,tile);
-        if(bounds.empty()){Messages.info(player,"Ten sektor nie jest już dostępny w granicy świata.");return;}
+        if(bounds.empty()){Messages.info(player,"Tego sektora nie ma już na mapie.");return;}
         screen.target=tile;screen.lastRendered=null;render(screen);
         var guide=CartographerNavigation.guide(player.getX(),player.getZ(),bounds);
         Messages.info(player,"Cel Kartografa • X "+bounds.minX()+"…"+bounds.maxX()+", Z "+bounds.minZ()+"…"+bounds.maxZ()+". "+
-                (guide.inside()?"Jesteś w sektorze; zaczekaj na rzeczywiste zaliczenie.":guide.direction()+" • około "+guide.distance()+" bloków w poziomie."));
+                (guide.inside()?"Jesteś w sektorze. Zwiedzaj, aż się zaliczy.":guide.direction()+" • około "+guide.distance()+" bloków stąd."));
         Messages.info(player,quests.cartographyTerrainHint(new org.bukkit.Location(player.getWorld(),guide.x(),player.getY(),guide.z())));
     }
 

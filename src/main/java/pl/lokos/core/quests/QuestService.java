@@ -44,15 +44,15 @@ public final class QuestService implements Listener,AutoCloseable {
     public void toggleSidebar(Player player){
         Board current=board(player.getUniqueId());
         if(sidebarFocus.focused(player.getUniqueId(),current==null||current.job()==null?null:current.job().id)){
-            sidebarFocus.clear(player.getUniqueId());sidebarRefresh.accept(player);Messages.info(player,"Przywrócono zwykły sidebar.");return;
+            sidebarFocus.clear(player.getUniqueId());sidebarRefresh.accept(player);Messages.info(player,"Schowano szczegóły zlecenia.");return;
         }
         if(!canAct(player)){Messages.info(player,"Szczegóły zlecenia są dostępne po zalogowaniu. Spróbuj za chwilę.");return;}
         Board b=board(player.getUniqueId());if(b==null){refresh(player,()->toggleSidebar(player));return;}
         String job=b.job()==null||!b.job().state.equals("ACTIVE")?null:b.job().id;
         var result=sidebarFocus.toggle(player.getUniqueId(),job);sidebarRefresh.accept(player);
         switch(result){
-            case NO_TASK -> Messages.info(player,"Nie masz aktywnego zlecenia. Podejdź do Drwala, Górnika, Kowala, Kartografa lub Wędkarza na spawnie.");
-            case NORMAL -> Messages.info(player,"Przywrócono zwykły sidebar.");
+            case NO_TASK -> Messages.info(player,"Nie masz aktywnego zlecenia. Podejdź do Drwala, Farmera, Górnika, Kowala, Kartografa lub Wędkarza na spawnie.");
+            case NORMAL -> Messages.info(player,"Schowano szczegóły zlecenia.");
             case FOCUSED -> Messages.success(player,"Pokazuję szczegóły zlecenia. Wpisz /zlecenie ponownie, aby wrócić.");
         }
     }
@@ -114,13 +114,13 @@ public final class QuestService implements Listener,AutoCloseable {
     /** Checks existing region/halo/plot data only; does not load chunks or guess a biome. */
     public String cartographyTerrainHint(Location point){
         if(point.getWorld()==null||point.getWorld().getEnvironment()!=World.Environment.NORMAL)
-            return "Zlecenie zalicza sektory tylko w zwykłym świecie.";
-        if(regions.at(point)!=null)return "Wskazany punkt leży w regionie; szukaj dziczy w tym sektorze.";
-        if(regions.inHalo(point))return "Wskazany punkt leży w halo; szukaj dziczy poza halo.";
-        if(plots.at(point)!=null)return "Wskazany punkt leży na działce; szukaj dziczy poza działką.";
+            return "Sektory odkrywasz tylko w zwykłym świecie.";
+        if(regions.at(point)!=null)return "Tu jest teren chroniony. Zwiedzaj inną część tego sektora.";
+        if(regions.inHalo(point))return "Tu jest strefa ochronna. Zwiedzaj inną część tego sektora.";
+        if(plots.at(point)!=null)return "Tu jest czyjaś działka. Zwiedzaj inną część tego sektora.";
         if(point.distanceSquared(point.getWorld().getSpawnLocation())<128*128)
-            return "Wskazany punkt jest zbyt blisko spawnu świata do zaliczenia.";
-        return "Kierunek do sektora, nie trasa ani potwierdzenie wymaganego biomu.";
+            return "Jesteś za blisko spawnu, aby to się liczyło.";
+        return "Strzałka pokazuje tylko kierunek do sektora.";
     }
     private final Set<UUID> preparedReads=new HashSet<>();
     private Board displayBoard(UUID id){return board(id);}
@@ -192,7 +192,7 @@ public final class QuestService implements Listener,AutoCloseable {
     private java.util.function.BiConsumer<Player,NpcKind> supplies=(p,k)->{};
     public void setSupplyShop(java.util.function.BiConsumer<Player,NpcKind> action){supplies=Objects.requireNonNull(action);}
     public boolean npc(Player p,NpcKind kind){var patron=QuestCatalog.Patron.parse(kind.id());if(patron==null)return false;
-        if(!canAct(p)){if(board(p.getUniqueId())!=null&&!board(p.getUniqueId()).account().pending.isBlank())Messages.info(p,"Przekazanie materiałów wymaga sprawdzenia przez administrację. Materiały nie zostaną pobrane ponownie.");return true;}
+        if(!canAct(p)){if(board(p.getUniqueId())!=null&&!board(p.getUniqueId()).account().pending.isBlank())Messages.info(p,"Oddanie materiałów musi sprawdzić administracja: /helpop. Nie oddasz ich drugi raz.");return true;}
         if(!near(p,patron)){Messages.info(p,"Zlecenia przyjmujesz i oddajesz u NPC na spawnie.");return true;}
         if(combat.tagged(p.getUniqueId(),System.currentTimeMillis())){Messages.info(p,"Najpierw zakończ walkę.");return true;}
         if(dialogs.containsKey(p.getUniqueId()+":"+patron.id()))return true;
@@ -268,15 +268,15 @@ public final class QuestService implements Listener,AutoCloseable {
         button(m,4,Material.valueOf(patron.icon()),patron.color()+patron.title(),null,"Ukończone zlecenia: "+s.completed+"/50",perk(patron),"Przyjmij • wykonaj cel • wróć do tego NPC");
         button(m,49,Material.BARRIER,"Zamknij",p::closeInventory);
         if(eventContracts!=null)button(m,47,Material.WRITABLE_BOOK,"Kontrakty eventowe",()->eventContracts.accept(p,patron),
-                "Osobne zadania związane z bieżącym wydarzeniem.","Nie zmieniają Twoich 50 etapów ani współpracy.","Przyjmij świadomie • wykonaj cele • odbierz odznakę.");
-        button(m,45,Material.CHEST,"Zapasy do pracy",()->supplies.accept(p,NpcKind.parse(patron.id())),"Nasiona, narzędzia i prowiant tego NPC.","Zakupy za pieniądze survival • odbiór w /odbierz.");
+                "Dodatkowe zadania na czas wydarzenia.","Nie liczą się do 50 zleceń tego NPC.","Przyjmij • wykonaj cel • odbierz odznakę.");
+        button(m,45,Material.CHEST,"Zapasy do pracy",()->supplies.accept(p,NpcKind.parse(patron.id())),"Nasiona, narzędzia i prowiant tego NPC.","Kupujesz za pieniądze ($), odbierasz w /odbierz.");
         // A finished master (50/50, nothing in progress) never sees "Zrezygnuj ze współpracy": there is nothing to resign
         // from. Older accounts still bound to this NPC get the same view; joining the next NPC releases them for free.
         if(s.completed>=50&&(b.job()==null||b.job().patron()!=patron)){
             // Finished master: no joining again, the NPC thanks the player and points to the next NPC.
             button(m,13,Material.valueOf(patron.icon()),patron.color()+masterName(patron),null,"Ukończone zlecenia: 50/50","Twoje tagi, ikona i cząsteczki: /profil → Mistrzostwa.");
             button(m,22,Material.NETHER_STAR,"&#FFE47AWszystkie zlecenia ukończone!",null,"„Dziękuję! "+thanks(patron)+"”",
-                    "","Nie jesteś już przypisany do tego NPC.","Możesz dołączyć do kolejnego mistrza na spawnie.");
+                    "","Skończyłeś pracę u tego NPC.","Możesz dołączyć do kolejnego mistrza na spawnie.");
             show(p,m);return;
         }
         var currentPatron=QuestCatalog.Patron.parse(a.patron);
@@ -286,41 +286,41 @@ public final class QuestService implements Listener,AutoCloseable {
                 var t=QuestCatalog.task(patron,Math.min(50,s.completed+1));
                 var preview=new ArrayList<String>();preview.addAll(QuestDetails.card(patron,t.goals(),time(QuestRules.duration(false,patron==QuestCatalog.Patron.KARTOGRAF&&p.getWorld().hasStorm())),offerQuote(p,patron,QuestRules.reward(t,false,false,night(patron,p)))));
 
-                if(s.recoveryRemaining>0)preview.add("Powrót: "+QuestRules.recoveryPercent(s.recoveryRemaining)+"% stawki • pozostało "+s.recoveryRemaining+" zwykłych zleceń.");
-                preview.add("Dołączenie jeszcze nie przyjmuje zadania.");
+                if(s.recoveryRemaining>0)preview.add("Powrót: "+QuestRules.recoveryPercent(s.recoveryRemaining)+"% zapłaty • jeszcze "+s.recoveryRemaining+" zwykłych zleceń.");
+                preview.add("Zlecenie wybierzesz po dołączeniu.");
                 button(m,13,Material.valueOf(patron.icon()),s.completed>=50?"Mistrzostwo • 50/50":"Podgląd zlecenia",null,s.completed>=50?new String[]{"Wszystkie zadania tego NPC masz już za sobą.","Tagi i efekty znajdziesz w /profil."}:preview.toArray(String[]::new));
                 button(m,31,Material.LIME_DYE,"Dołącz bez opłaty",()->change(p,()->repository.join(p.getUniqueId(),p.getName(),patron),()->{title(p,"DOŁĄCZYŁEŚ DO NPC",patron.title()+" • wybierz swoje zlecenie",QuestFeedback.Cue.JOIN);open(p,patron);}),
-                        "Dołączenie nic nie kosztuje.",a.freeExit(patron)?"Jedna darmowa próba odejścia, zanim wykonasz pierwszy cel.":"Odejście wymaga materiałów pokazanych przed potwierdzeniem.","Możesz należeć tylko do jednego NPC.");
+                        "Dołączenie nic nie kosztuje.",a.freeExit(patron)?"Odejść za darmo możesz raz, zanim wykonasz pierwszy cel.":"Później odejście kosztuje materiały. Zobaczysz jakie.","Możesz należeć tylko do jednego NPC.");
             }else button(m,22,Material.GRAY_DYE,"Należysz do innego NPC",null,"Obecny NPC: "+QuestCatalog.Patron.parse(a.patron).title(),"Najpierw zakończ tam współpracę.");
             show(p,m);return;
         }
-        button(m,42,Material.RED_DYE,"Zrezygnuj ze współpracy",()->exitMenu(p,patron),"Przeczytaj koszt materiałów przed potwierdzeniem.");
+        button(m,42,Material.RED_DYE,"Zrezygnuj ze współpracy",()->exitMenu(p,patron),"Zobaczysz koszt, zanim potwierdzisz.");
         if(b.job()!=null){
             Job j=b.job();Member member=j.member(p.getUniqueId());
             if(j.patron()!=patron){button(m,22,Material.GRAY_DYE,"Aktywne zlecenie u innego NPC",null);show(p,m);return;}
             var instructions=new ArrayList<String>();instructions.add("Operacja: "+QuestDialogue.operation(patron,j.number));instructions.add(QuestCatalog.task(patron,j.number,j.bonus).title());
-            if(j.expeditionSupport>0)instructions.add("Zaplecze przy przyjęciu &8: &#89E5B0+"+PlotExpeditionSupport.deadlinePercent(j.expeditionSupport)+"% czasu");
-            if(j.teamTask())instructions.add("Twoja rola: "+member.role);instructions.add(j.teamTask()?"Zadanie zespołowe • automatyczny podział celu":"Zlecenie indywidualne");instructions.add("");instructions.addAll(QuestDetails.card(patron,j.goalsFor(member),time(j.deadline-System.currentTimeMillis()),QuestPresentation.quote(j,member,System.currentTimeMillis())));
+            if(j.expeditionSupport>0)instructions.add("Bonus z Zaplecza wypraw &8: &#89E5B0+"+PlotExpeditionSupport.deadlinePercent(j.expeditionSupport)+"% czasu");
+            if(j.teamTask())instructions.add("Twoja rola: "+member.role);instructions.add(j.teamTask()?"Zadanie zespołowe • cel dzielicie po połowie":"Zlecenie dla jednej osoby");instructions.add("");instructions.addAll(QuestDetails.card(patron,j.goalsFor(member),time(j.deadline-System.currentTimeMillis()),QuestPresentation.quote(j,member,System.currentTimeMillis())));
             button(m,13,Material.WRITABLE_BOOK,(j.bonus?"Bonusowe zlecenie • ":"Zlecenie • ")+j.number+"/50",null,instructions.toArray(String[]::new));
             int[] cells={20,24};for(int i=0;i<j.goals.size();i++){var g=j.goals.get(i);var lines=new ArrayList<String>();for(var part:j.members)lines.add(part.name+(part.player.equals(a.player)?" (Ty)":"")+": "+part.progress.getOrDefault(g.key(),0)+"/"+j.goalsFor(part).get(i).target());
                 lines.add(QuestDetails.instruction(j.goalsFor(member).get(i)));lines.add(QuestInventory.materialJob(j)?"Oddaj wskazaną ilość po wykonaniu celu.":"Odkrywaj tereny wskazane w zleceniu.");button(m,cells[i],Material.valueOf(g.icon()),g.label(),null,lines.toArray(String[]::new));}
             int percent=j.percent(member);
             button(m,22,percent==100?Material.EMERALD:Material.EXPERIENCE_BOTTLE,"Postęp zlecenia: "+percent+"%",null,j.ready()?"Zlecenie zakończone • oddaj je temu NPC":percent==100?"Twój wkład gotowy • poczekaj na partnera":"Wykonuj pokazane cele.",deadline(j));
             String quote=QuestPresentation.quote(j,member,System.currentTimeMillis());
-            button(m,31,Material.GOLD_INGOT,"Twoja wypłata",null,quote,member.recoveryPercent>0&&member.recoveryPercent<100?"Powrót do NPC: "+member.recoveryPercent+"% stawki.":"Pełna stawka za współpracę.","Ubezpieczenie: "+(member.insured?"aktywne":"brak"),"Bonus nocny przy przyjęciu: ×"+QuestRules.formatMultiplier(j.nightMultiplier),j.syncEarned?"Premia za wspólne oddanie +10% już wliczona":j.teamTask()?"Wspólne oddanie przy NPC w 10 s: +10% dla każdego":"Nagroda trafia wyłącznie do pieniędzy survival.");
-            if(j.number>=40&&!member.insured&&member.progress.isEmpty()&&System.currentTimeMillis()<=j.acceptedAt+60_000)button(m,30,Material.SHIELD,"Ubezpiecz przed rozpoczęciem pracy",()->insure(p,j),"Koszt: "+money(member.insuranceCents),"Usuwa karę -13% i zmniejsza materiały rezygnacji o połowę.","Opcja tylko przed pracą, do minuty od przyjęcia.");
+            button(m,31,Material.GOLD_INGOT,"Twoja wypłata",null,quote,member.recoveryPercent>0&&member.recoveryPercent<100?"Powrót do NPC: "+member.recoveryPercent+"% stawki.":"Dostajesz pełną zapłatę.","Ubezpieczenie: "+(member.insured?"aktywne":"brak"),"Bonus nocny: ×"+QuestRules.formatMultiplier(j.nightMultiplier),j.syncEarned?"Premia za wspólne oddanie +10% już wliczona":j.teamTask()?"Wspólne oddanie przy NPC w 10 s: +10% dla każdego":"Pieniądze ($) wpadną od razu na konto.");
+            if(j.number>=40&&!member.insured&&member.progress.isEmpty()&&System.currentTimeMillis()<=j.acceptedAt+60_000)button(m,30,Material.SHIELD,"Ubezpiecz przed rozpoczęciem pracy",()->insure(p,j),"Koszt: "+money(member.insuranceCents),"Spóźnisz się? Nie stracisz 13% zapłaty. Rezygnacja o połowę tańsza.","Kupisz je najpóźniej minutę po przyjęciu, przed pracą.");
             if(patron==QuestCatalog.Patron.KARTOGRAF)button(m,42,Material.FILLED_MAP,"Mapa sektorów",()->{p.closeInventory();p.performCommand("mapa");},
-                    "Wybierz sektor ze zlecenia na mapie.","Prowadzenie pokaże kierunek i odległość.","Zaliczone sektory są zaznaczone na zielono.");
-            button(m,40,percent==100?Material.EMERALD:Material.CLOCK,percent==100?"Oddaj ukończone zlecenie":"Wykonaj swój cel zlecenia",percent==100?()->handIn(p,j):null,"Oddaj u patrona na spawnie lub jego trofeum na działce ekipy.");
-        }else if(s.completed>=50){button(m,22,Material.NETHER_STAR,"&#FFE47AWszystkie zlecenia ukończone!",null,"„Dziękuję! "+thanks(patron)+"”","","Tagi i cząsteczki wybierzesz w /profil.","Możesz od razu dołączyć do kolejnego NPC: przypisanie zwolni się samo.");}
+                    "Wybierz sektor ze zlecenia na mapie.","Strzałka pokaże kierunek i odległość.","Zaliczone sektory są zaznaczone na zielono.");
+            button(m,40,percent==100?Material.EMERALD:Material.CLOCK,percent==100?"Oddaj ukończone zlecenie":"Wykonaj swój cel zlecenia",percent==100?()->handIn(p,j):null,"Oddaj u tego NPC na spawnie albo przy jego trofeum na działce.");
+        }else if(s.completed>=50){button(m,22,Material.NETHER_STAR,"&#FFE47AWszystkie zlecenia ukończone!",null,"„Dziękuję! "+thanks(patron)+"”","","Tagi i cząsteczki wybierzesz w /profil.","Możesz od razu dołączyć do kolejnego NPC.");}
         else{
             int number=s.completed+1;var task=QuestCatalog.task(patron,number);int boost=night(patron,p);
             offerCard(p,m,20,task,false,boost);if(s.bonus)offerCard(p,m,24,QuestCatalog.task(patron,number,true),true,boost);
             button(m,11,Material.LIME_DYE,"Twój status • członek",null,"Ukończone: "+s.completed+"/50","Za każde zlecenie wracasz tutaj po wypłatę.");
-            button(m,15,Material.CLOCK,"Warunki zlecenia",null,"Zwykłe zlecenie: 24 h. Po terminie wypłata -13%.","Specjalne: ×1,5 pieniędzy, 2 h czasu.","Powtórzone etapy: 25% podstawowej stawki.","Trudne etapy 40–50 mają opcjonalne ubezpieczenie.","Noc: pieniądze do ×1,5; karnet ×"+QuestRules.formatMultiplier(boost));
+            button(m,15,Material.CLOCK,"Warunki zlecenia",null,"Masz 24 godziny. Po czasie zapłata jest niższa o 13%.","Specjalne: ×1,5 pieniędzy, 2 h czasu.","Powtórzone zlecenia dają 25% zapłaty.","Zlecenia 40–50 możesz ubezpieczyć.","Noc: pieniądze do ×1,5; karnet ×"+QuestRules.formatMultiplier(boost));
             var plot=plots.owned(p);
             if(plot!=null&&!plot.members().isEmpty()){
-                if(a.teamDecision(plot.id())==null)button(m,31,Material.PLAYER_HEAD,"Poznaj wspólne zlecenia",()->teamQuestion(p,patron,plot.id()),"Masz działkę z członkami • możecie pracować razem.","Cel dzielimy na dwie role; pula zespołu ma +25%.","Kliknij, aby spokojnie wybrać Tak albo Nie.");
+                if(a.teamDecision(plot.id())==null)button(m,31,Material.PLAYER_HEAD,"Poznaj wspólne zlecenia",()->teamQuestion(p,patron,plot.id()),"Masz działkę z członkami • możecie pracować razem.","Każdy robi połowę celu. Razem dostajecie o 25% więcej.","Kliknij, aby wybrać: tak albo nie.");
                 else if("YES".equals(a.teamDecision(plot.id())))button(m,31,Material.PLAYER_HEAD,"Zlecenie z członkiem działki",()->partners(p,patron),"Obaj przyjdźcie do mnie na spawn.","Każdy ma przypisaną część celu i część nagrody.");
             }
         }
@@ -331,8 +331,8 @@ public final class QuestService implements Listener,AutoCloseable {
         long full=QuestRules.reward(task,bonus,false,boost);
         var lines=new ArrayList<>(QuestDetails.card(task.patron(),task.goals(),time(QuestRules.duration(bonus,rain)),QuestPresentation.quote(full,returningQuote(p,m.patron,full,bonus))));
         lines.add("Operacja: "+QuestDialogue.operation(task.patron(),task.number()));
-        if(bonus)lines.add("Zlecenie specjalne daje nagrodę, ale nie zwiększa etapu 50/50.");
-        int remaining=board(p.getUniqueId()).account().stats(m.patron).recoveryRemaining;if(remaining>0)lines.add("Powrót do NPC • pełna stawka za "+remaining+" zwykłe zlecenia.");
+        if(bonus)lines.add("Zlecenie specjalne nie liczy się do 50/50.");
+        int remaining=board(p.getUniqueId()).account().stats(m.patron).recoveryRemaining;if(remaining>0)lines.add("Powrót do NPC • pełna zapłata za "+remaining+" zwykłe zlecenia.");
         lines.add("Kliknij, aby przejrzeć i przyjąć zlecenie.");button(m,slot,bonus?Material.NETHER_STAR:Material.valueOf(task.goals().getFirst().icon()),bonus?"Operacja specjalna ×1,5 • "+task.title():task.title(),()->acceptMenu(p,m.patron,bonus),lines.toArray(String[]::new));
     }
     private void acceptMenu(Player p,QuestCatalog.Patron patron,boolean bonus){
@@ -340,11 +340,11 @@ public final class QuestService implements Listener,AutoCloseable {
         boolean rain=patron==QuestCatalog.Patron.KARTOGRAF&&p.getWorld().hasStorm();int boost=night(patron,p);long full=QuestRules.reward(task,bonus,false,boost);long quote=returningQuote(p,patron,full,bonus);
         Menu m=menu(p,patron,27,bonus?"Przyjmij operację specjalną":"Przyjmij zlecenie","accept",true);
         int support=plots.expeditionSupportLevel(p.getUniqueId());
-        var lines=new ArrayList<>(QuestDetails.card(patron,task.goals(),time(PlotExpeditionSupport.duration(QuestRules.duration(bonus,rain),support)),QuestPresentation.quote(full,quote)));if(b.account().stats(patron).recoveryRemaining>0)lines.add("Po powrocie: "+QuestRules.recoveryPercent(b.account().stats(patron).recoveryRemaining)+"% stawki. Bonus nie skraca kary.");lines.add("Nowe nagrody: wspólny limit 2 000 $ na dzień przyjęcia.");lines.add("Pula jest rezerwowana przed przyjęciem zlecenia.");lines.add("Brak puli: nie zaczynasz pracy i nic nie tracisz.");if(rain)lines.add("Deszcz utrudnia szlaki • dostałeś +15% czasu.");
-        if(support>0){lines.add("Zaplecze wypraw &8: &#89E5B0+"+PlotExpeditionSupport.deadlinePercent(support)+"% czasu.");lines.add("Karnet za zlecenie &8: &#89E5B0+"+PlotExpeditionSupport.passPercent(support)+"%, jeśli zaplecze jest aktywne przy oddaniu.");}
+        var lines=new ArrayList<>(QuestDetails.card(patron,task.goals(),time(PlotExpeditionSupport.duration(QuestRules.duration(bonus,rain),support)),QuestPresentation.quote(full,quote)));if(b.account().stats(patron).recoveryRemaining>0)lines.add("Po powrocie: "+QuestRules.recoveryPercent(b.account().stats(patron).recoveryRemaining)+"% zapłaty za to zlecenie.");lines.add("Ze zleceń zarobisz najwyżej 2 000 $ dziennie.");lines.add("Limit sprawdzamy, zanim przyjmiesz zlecenie.");lines.add("Limit wyczerpany? Zlecenie poczeka do jutra.");if(rain)lines.add("Deszcz utrudnia szlaki • dostałeś +15% czasu.");
+        if(support>0){lines.add("Zaplecze wypraw &8: &#89E5B0+"+PlotExpeditionSupport.deadlinePercent(support)+"% czasu.");lines.add("Karnet za zlecenie &8: &#89E5B0+"+PlotExpeditionSupport.passPercent(support)+"% (gdy Zaplecze wypraw działa przy oddaniu).");}
         button(m,4,Material.WRITABLE_BOOK,task.title(),null,lines.toArray(String[]::new));
-        button(m,10,Material.LIME_DYE,"Przyjmij bez opłaty",()->accept(p,new QuestRepository.Offer(p.getUniqueId(),p.getName(),patron,null,null,"",bonus,rain,number,boost,System.currentTimeMillis(),pl.lokos.core.helpers.NightBonus.active(p.getWorld())),false),"Cel i czas zobaczysz na bossbarze.","/zlecenie • pełne szczegóły w sidebarze.","Odejście: "+costText(repository.exitCost(b)));
-        if(number>=40)button(m,16,Material.SHIELD,"Przyjmij z ubezpieczeniem",()->accept(p,new QuestRepository.Offer(p.getUniqueId(),p.getName(),patron,null,null,"",bonus,rain,number,boost,System.currentTimeMillis(),pl.lokos.core.helpers.NightBonus.active(p.getWorld())),true),"Koszt: "+money(QuestRules.insurance(quote)),"Brak kary za spóźnienie, połowa materiałów rezygnacji.");
+        button(m,10,Material.LIME_DYE,"Przyjmij bez opłaty",()->accept(p,new QuestRepository.Offer(p.getUniqueId(),p.getName(),patron,null,null,"",bonus,rain,number,boost,System.currentTimeMillis(),pl.lokos.core.helpers.NightBonus.active(p.getWorld())),false),"Cel i czas zobaczysz u góry ekranu.","/zlecenie pokazuje szczegóły.","Odejście: "+costText(repository.exitCost(b)));
+        if(number>=40)button(m,16,Material.SHIELD,"Przyjmij z ubezpieczeniem",()->accept(p,new QuestRepository.Offer(p.getUniqueId(),p.getName(),patron,null,null,"",bonus,rain,number,boost,System.currentTimeMillis(),pl.lokos.core.helpers.NightBonus.active(p.getWorld())),true),"Koszt: "+money(QuestRules.insurance(quote)),"Bez kary za spóźnienie. Rezygnacja o połowę tańsza.");
         button(m,22,Material.ARROW,"Wróć bez przyjmowania",()->open(p,patron));show(p,m);
     }
     private void accept(Player p,QuestRepository.Offer offer,boolean insured){
@@ -361,7 +361,7 @@ public final class QuestService implements Listener,AutoCloseable {
             if(offer.worldNight()){pl.lokos.core.gui.CoreSounds.play(p,pl.lokos.core.gui.CoreSounds.QUEST_NIGHT,1f,1f);
                 if(offer.partner()!=null)pl.lokos.core.gui.CoreSounds.play(Bukkit.getPlayer(offer.partner()),pl.lokos.core.gui.CoreSounds.QUEST_NIGHT,1f,1f);}
             refresh(p,()->{accepted(p,offer.patron());Messages.success(p,"Przyjęto zlecenie. Pełny opis i postęp: /zlecenie. Po wykonaniu wróć do "+offer.patron().genitive()+" na spawn.");
-                if(offer.partner()!=null){var partner=Bukkit.getPlayer(offer.partner());if(partner!=null)refresh(partner,()->{partner.closeInventory();accepted(partner,offer.patron());Messages.success(partner,"Przyjęto wspólne zlecenie. Każdy wykonuje swój wkład.");});}
+                if(offer.partner()!=null){var partner=Bukkit.getPlayer(offer.partner());if(partner!=null)refresh(partner,()->{partner.closeInventory();accepted(partner,offer.patron());Messages.success(partner,"Przyjęto wspólne zlecenie. Każdy robi swoją połowę.");});}
             });
         }));
     }
@@ -429,7 +429,7 @@ public final class QuestService implements Listener,AutoCloseable {
                 repository.finishDelivery(p.getUniqueId(),p.getName(),op,true,System.currentTimeMillis()).whenComplete((row,e)->main(()->{
                     busy.remove(p.getUniqueId());if(e!=null){uncertainExit(p,op,e);return;}remember(p.getUniqueId(),row);
                     for(var member:row.job().members){UUID other=UUID.fromString(member.player);if(!other.equals(p.getUniqueId())){Player partner=Bukkit.getPlayer(other);if(partner!=null)refresh(partner,()->{});}}
-                    Messages.success(p,"Oddano dokładnie wymagane materiały. Nadwyżka została w ekwipunku.");
+                    Messages.success(p,"Materiały oddane. Reszta została u Ciebie.");
                     if(calm(p)&&near(p,row.job().patron()))handIn(p,row.job());
                 }));
             }catch(Exception failure){busy.remove(p.getUniqueId());if(touched)uncertainExit(p,op,failure);else repository.finishDelivery(p.getUniqueId(),p.getName(),op,false,System.currentTimeMillis()).whenComplete((row,e)->main(()->{if(e==null)remember(p.getUniqueId(),row);else uncertainExit(p,op,e);failure(p,failure);}));}
@@ -455,12 +455,12 @@ public final class QuestService implements Listener,AutoCloseable {
     private ItemStack trophy(QuestCatalog.Patron patron,String name,UUID id){
         return QuestTrophyItems.create(patron,name,id);
     }
-    private String costText(Map<String,Integer> cost){if(cost.isEmpty())return "bezpłatny pierwszy okres próbny";return cost.entrySet().stream().sorted(Map.Entry.comparingByKey()).map(e->e.getValue()+" × "+itemName(e.getKey())).collect(java.util.stream.Collectors.joining(", "));}
+    private String costText(Map<String,Integer> cost){if(cost.isEmpty())return "za darmo (jeszcze nic nie wykonałeś)";return cost.entrySet().stream().sorted(Map.Entry.comparingByKey()).map(e->e.getValue()+" × "+itemName(e.getKey())).collect(java.util.stream.Collectors.joining(", "));}
     private static String itemName(String id){return pl.lokos.core.helpers.PolishMaterials.name(id);}
     private void exitMenu(Player p,QuestCatalog.Patron patron){
         Board b=board(p.getUniqueId());if(b==null||!b.account().patron.equals(patron.id()))return;var cost=repository.exitCost(b);
         Menu m=menu(p,patron,27,"Zakończ współpracę","exit",true);
-        button(m,4,Material.RED_DYE,"Rezygnacja z członkostwa",null,"Koszt: "+costText(cost),"Używane są zwykłe materiały bez własnej nazwy i dodatków.","Aktywne zadanie i jego postęp zostaną anulowane.","Etap po odejściu: "+Math.max(0,b.account().stats(patron).completed-QuestRules.EXIT_ROLLBACK)+"/50.",b.account().stats(patron).highestCompleted>0?"Po powrocie 3 zwykłe zlecenia: 70%, 80%, 90% wypłaty.":"Brak ukończonych etapów • powrót bez obniżki.","Ponowne etapy nie dają drugi raz kluczy.",b.job()!=null&&b.job().teamTask()?"Wspólne zadanie zostanie zakończone także dla partnera.":"Zdobyte mistrzostwa zostają. Oddane materiały wrócą do /odbierz.");
+        button(m,4,Material.RED_DYE,"Odejście od NPC",null,"Koszt: "+costText(cost),"Weźmiemy tylko zwykłe materiały, bez nazw i zaklęć.","Stracisz obecne zlecenie i jego postęp.","Zostanie Ci zleceń: "+Math.max(0,b.account().stats(patron).completed-QuestRules.EXIT_ROLLBACK)+"/50.",b.account().stats(patron).highestCompleted>0?"Gdy wrócisz, 3 pierwsze zlecenia dadzą 70%, 80% i 90% zapłaty.":"Możesz wrócić i dostawać pełną zapłatę.","Za powtórzone zlecenia nie ma drugi raz kluczy.",b.job()!=null&&b.job().teamTask()?"Wspólne zadanie zostanie zakończone także dla partnera.":"Zdobyte mistrzostwa zostają. Oddane materiały wrócą do /odbierz.");
         button(m,10,Material.RED_DYE,"Potwierdzam i oddaję materiały",()->exit(p,patron,cost),"Koszt: "+costText(cost),"To kończy współpracę z tym NPC.");
         button(m,16,Material.LIME_DYE,"Zostaję u NPC",()->open(p,patron));show(p,m);
     }
@@ -497,18 +497,18 @@ public final class QuestService implements Listener,AutoCloseable {
     private void uncertainExit(Player p,UUID operation,Throwable problem){uncertain.add(p.getUniqueId());plugin.getLogger().log(java.util.logging.Level.SEVERE,"Quest exit requires inventory reconciliation: "+operation,problem);Messages.error(p,"Nie można potwierdzić operacji przedmiotów. Zgłoś obsłudze ID "+operation+". Materiały nie zostaną pobrane ponownie.");refresh(p,()->{});}
     private void teamQuestion(Player p,QuestCatalog.Patron patron,String plot){
         Menu m=menu(p,patron,27,"Wspólne zlecenia?","teamQuestion",true);
-        button(m,4,Material.PLAYER_HEAD,"Wspólna praca na działce",null,"Cel jest dzielony po równo między dwie role.","Pula nagrody zespołu rośnie o 25%.","Odpowiedź NIE jest ostateczna w tej edycji.");
+        button(m,4,Material.PLAYER_HEAD,"Wspólna praca na działce",null,"Każdy robi połowę celu.","Razem dostajecie o 25% więcej.","Uwaga: tego wyboru nie zmienisz do końca edycji.");
         button(m,10,Material.LIME_DYE,"Tak, chcę zapraszać członka",()->change(p,()->repository.teamChoice(p.getUniqueId(),p.getName(),plot,true),()->open(p,patron)));
         button(m,16,Material.RED_DYE,"Nie, zostaję przy własnych zadaniach",()->change(p,()->repository.teamChoice(p.getUniqueId(),p.getName(),plot,false),()->open(p,patron)));show(p,m);
     }
     private void partners(Player p,QuestCatalog.Patron patron){
         var plot=plots.owned(p);Board b=board(p.getUniqueId());if(plot==null||b==null||b.job()!=null||!"YES".equals(b.account().teamDecision(plot.id())))return;
         Menu m=menu(p,patron,54,"Wybierz partnera z działki","partners",true);
-        button(m,4,Material.PLAYER_HEAD,"Zaproś jedną osobę",null,"Obaj musicie być online przy tym NPC na spawnie.","Partner osobiście potwierdzi przyjęcie wspólnego zadania.");int slot=19;
+        button(m,4,Material.PLAYER_HEAD,"Zaproś jedną osobę",null,"Obaj musicie być online przy tym NPC na spawnie.","Druga osoba musi się zgodzić.");int slot=19;
         for(Player other:Bukkit.getOnlinePlayers()){
             if(other.equals(p)||!plot.memberOrOwner(other.getUniqueId()))continue;Board otherBoard=board(other.getUniqueId());boolean eligible=otherBoard!=null&&otherBoard.job()==null&&canAct(other)&&near(other,patron)&&(otherBoard.account().patron.isBlank()||otherBoard.account().patron.equals(patron.id()))&&otherBoard.account().stats(patron).completed<50;
             int number=otherBoard==null?0:Math.max(b.account().stats(patron).completed,otherBoard.account().stats(patron).completed)+1;
-            if(slot>43)break;button(m,slot++,eligible?Material.PLAYER_HEAD:Material.GRAY_DYE,other.getName(),eligible?()->invite(p,other,patron,plot.id(),number):null,eligible?"Kliknij • zaproponuj wspólne zlecenie "+number+"/50":"Przyjdźcie do NPC bez innych aktywnych zadań i umów.","Po akceptacji każdy zobaczy własną rolę i ilość.");
+            if(slot>43)break;button(m,slot++,eligible?Material.PLAYER_HEAD:Material.GRAY_DYE,other.getName(),eligible?()->invite(p,other,patron,plot.id(),number):null,eligible?"Kliknij • zaproponuj wspólne zlecenie "+number+"/50":"Nie możecie mieć innych zleceń.","Potem każdy zobaczy swoją część.");
         }
         button(m,45,Material.ARROW,"Wróć",()->open(p,patron));show(p,m);
     }
@@ -523,7 +523,7 @@ public final class QuestService implements Listener,AutoCloseable {
         QuestAssignment.assign(allocation,owner.getUniqueId());
         Invite invite=new Invite(owner.getUniqueId(),partner.getUniqueId(),patron,plot,number,boost,System.currentTimeMillis()+30_000,false);invites.put(partner.getUniqueId(),invite);
         String detail=board(partner.getUniqueId()).account().patron.equals(patron.id())?"Obaj już należymy do tego samego NPC.":"Przyjęcie dołączy Cię bez opłaty do tego NPC.";
-        dialog(partner,patron,List.of("Pracujmy razem!|"+owner.getName()+" proponuje wspólne zadanie.","Dwie role i wspólna pula nagrody.|"+detail),()->{
+        dialog(partner,patron,List.of("Pracujmy razem!|"+owner.getName()+" proponuje wspólne zadanie.","Każdy robi połowę, nagroda jest wspólna.|"+detail),()->{
             if(invites.get(partner.getUniqueId())!=invite||System.currentTimeMillis()>invite.expires())return;
             Menu m=menu(partner,patron,27,"Zaproszenie do zlecenia","invite",true);
             var lines=new ArrayList<String>();allocation.goalsFor(allocation.member(partner.getUniqueId())).forEach(g->lines.add("Twoja rola II: "+g.label()+" "+g.target()));allocation.goalsFor(allocation.member(owner.getUniqueId())).forEach(g->lines.add("Rola I • "+owner.getName()+": "+g.label()+" "+g.target()));lines.add("Twoja nagroda: "+offerQuote(partner,patron,QuestAssignment.quote(allocation,allocation.member(partner.getUniqueId()),quote)));lines.add("Nagroda właściciela: "+offerQuote(owner,patron,QuestAssignment.quote(allocation,allocation.member(owner.getUniqueId()),quote)));lines.add("Rezygnacja jednej osoby kończy wspólne zadanie.");lines.add("Razem u NPC w 10 s: dodatkowe +10%.");
@@ -583,7 +583,7 @@ public final class QuestService implements Listener,AutoCloseable {
         Job job=board.job();Member member=job.member(p.getUniqueId());if(member==null||member.finishedAt>0)return;
         for(var goal:job.goalsFor(member))if(keys.contains(goal.key())&&member.progress.getOrDefault(goal.key(),0)<goal.target()){
             long now=System.currentTimeMillis();var event=new QuestActivityBuffer.Event(p.getUniqueId(),p.getName(),job.id,source,goal.key(),Math.min(amount,4096),now);
-            if(!activityBuffer.offer(event)&&overloadNotice.getOrDefault(p.getUniqueId(),0L)<now){overloadNotice.put(p.getUniqueId(),now+10_000);Messages.error(p,"Baza jest przeciążona. Ostatnie działanie nie zostało zapisane do zlecenia.");}
+            if(!activityBuffer.offer(event)&&overloadNotice.getOrDefault(p.getUniqueId(),0L)<now){overloadNotice.put(p.getUniqueId(),now+10_000);Messages.error(p,"Serwer jest przeciążony. Ostatnia czynność się nie zaliczyła.");}
         }
         scheduleActivityFlush();
     }
@@ -623,7 +623,7 @@ public final class QuestService implements Listener,AutoCloseable {
         bar.name(Colors.color(view.title()));bar.progress(view.progress());bar.color(view.color());bossBars.quest(id,bar);
     }
     private SidebarPanel.Task normalSidebarTask(UUID player){
-        Board b=displayBoard(player);Job j=b.job();if(!j.state.equals("ACTIVE"))return new SidebarPanel.Task(List.of("&#FFE47AZLECENIE • wstrzymane","&#BBC8D7Rezygnacja czeka na rozliczenie"));
+        Board b=displayBoard(player);Job j=b.job();if(!j.state.equals("ACTIVE"))return new SidebarPanel.Task(List.of("&#FFE47AZLECENIE • wstrzymane","&#BBC8D7Kończymy współpracę, chwileczkę"));
         var lines=new ArrayList<String>();
         if(j.ready()&&j.member(player).handedAt>0&&!j.handed())return new SidebarPanel.Task(List.of("&#89E5B0ZLECENIE ODDANE","&#FFE47APoczekaj na oddanie partnera"),List.of("&#89E5B0ODDANO &7• czekaj na partnera"));
         if(j.ready())return new SidebarPanel.Task(List.of("&#89E5B0ZADANIE WYKONANE","&#FFE47AWróć na spawn • "+j.patron().title()),List.of("&#89E5B0GOTOWE &#FFE47A• wróć do "+j.patron().genitive()));
@@ -694,7 +694,7 @@ public final class QuestService implements Listener,AutoCloseable {
         var lines=new ArrayList<String>();var format=java.time.format.DateTimeFormatter.ofPattern("HH:mm");
         for(var n:QuestRules.night(date))
             lines.add(java.time.Instant.ofEpochMilli(n.starts()).atZone(QuestRules.ZONE).format(format)+"–"+java.time.Instant.ofEpochMilli(n.ends()).atZone(QuestRules.ZONE).format(format)+" • "+n.patron().title()+" • kasa ×1,5 • karnet ×"+QuestRules.formatMultiplier(n.multiplier()));
-        lines.add("Przyjęte wtedy zadanie zachowuje mnożnik do rozliczenia.");return List.copyOf(lines);
+        lines.add("Zlecenie przyjęte nocą zachowuje bonus do końca.");return List.copyOf(lines);
     }
     public Appearance appearance(UUID player){Board b=board(player);return b==null?Appearance.EMPTY:b.appearance();}
     public boolean mastery(UUID player,QuestCatalog.Patron patron){return appearance(player).unlocked().contains(patron.id());}
@@ -759,7 +759,7 @@ public final class QuestService implements Listener,AutoCloseable {
     public boolean hidden(Player viewer,Player target){return blocked.test(viewer.getUniqueId())||blocked.test(target.getUniqueId())||!viewer.canSee(target)||cosmetics!=null&&cosmetics.incognito(target.getUniqueId());}
     public void openCosmetics(Player p){
         if(!canAct(p))return;if(board(p.getUniqueId())==null){refresh(p,()->openCosmetics(p));return;}Appearance a=appearance(p.getUniqueId());Menu m=menu(p,null,54,"Mistrzostwa • tagi i efekty","cosmetics",false);
-        button(m,4,Material.NETHER_STAR,"Twój wygląd mistrza",null,"Zdobywaj 50/50 u NPC, aby odblokować jego tag i efekt.","Tagi nad głową, prefiks czatu i cząsteczki wybierasz osobno.");
+        button(m,4,Material.NETHER_STAR,"Twój wygląd mistrza",null,"Zdobywaj 50/50 u NPC, aby odblokować jego tag i efekt.","Tag nad głową, prefiks na czacie i cząsteczki włączasz osobno.");
         int[] slots={19,20,21,23,24,25};int index=0;
         for(var patron:QuestCatalog.Patron.values()){
             boolean owned=a.unlocked().contains(patron.id()),shown=a.shown().contains(patron.id());
@@ -775,7 +775,7 @@ public final class QuestService implements Listener,AutoCloseable {
         for(var patron:QuestCatalog.Patron.values())button(m,prefixSlots[index++],Material.NAME_TAG,"Prefiks czatu • "+patron.title(),
                 a.unlocked().contains(patron.id())?()->cosmetic(p,a.shown(),a.particle(),a.prefix().equals(patron.id())?"":patron.id()):null,
                 a.prefix().equals(patron.id())?"Stan&8: &#89E5B0aktywny":a.unlocked().contains(patron.id())?"Stan&8: &#BBC8D7dostępny":"Odblokowanie&8: &#FFE47A50/50 &#BBC8D7zleceń",
-                patron.color()+masterName(patron),"Jeden prefiks naraz; ukryty podczas incognito.",
+                patron.color()+masterName(patron),"Możesz mieć jeden prefiks. W trybie incognito go nie widać.",
                 !a.unlocked().contains(patron.id())?"Najpierw zdobądź mistrzostwo tego NPC.":a.prefix().equals(patron.id())?"Kliknij, aby wyłączyć ten prefiks.":"Kliknij, aby ustawić ten prefiks.");
         int[] effects={28,29,30,32,33,34};index=0;
         for(var patron:QuestCatalog.Patron.values()){
