@@ -526,6 +526,8 @@ public final class CorePlugin extends JavaPlugin {
     private pl.lokos.core.backup.DeathRemainsService deathRemains;
     /** Items dropped at a death lie in the head; any player can take them one by one. */
     private pl.lokos.core.backup.DeathLootService deathLoot;
+    /** Items of a death without a head, collected by their owner at spawn. */
+    private pl.lokos.core.backup.DeathPickupService deathPickups;
     private AbyssReactorManager abyssReactors;
     private AbyssGui abyssGui;
     private AbyssGuideGui abyssGuideGui;
@@ -2084,7 +2086,9 @@ public final class CorePlugin extends JavaPlugin {
         dailyRewards.setInbox(player->rewardsInbox.open(player,0));
         rewardsInbox.setGhasts(player->{if(ghasts!=null)ghasts.openBags(player);});
         rewardsInbox.setPreparation(player->ghasts==null?java.util.concurrent.CompletableFuture.completedFuture(null):ghasts.prepareInbox(player));
-        commandModules.register(this,"odbierz",new ClaimKeysCommand(rewardsInbox));
+        commandModules.register(this,"odbierz",new ClaimKeysCommand(rewardsInbox).withDeaths(player->{
+            if(deathPickups==null)pl.lokos.core.helpers.Messages.info(player,"Odbiór po śmierci jest teraz niedostępny.");else deathPickups.open(player);
+        },player->deathPickups==null?0:deathPickups.waiting(player.getUniqueId()).size()));
         // /przepustka is an alias declared in CommandCatalog, so register only once.
         commandModules.register(this,"karnet",
                 new pl.lokos.core.commands.player.BattlePassCommand(battlePass));
@@ -2240,7 +2244,12 @@ public final class CorePlugin extends JavaPlugin {
                             pl.lokos.core.helpers.Messages.error(source.getSender(),
                                     "Pozostałości po śmierci są niedostępne.");return;
                         }
-                        deathRemains.diagnostic(source.getSender());
+                        deathRemains.diagnostic(source.getSender(),args);
+                    }
+                    @Override public java.util.Collection<String> suggest(
+                            io.papermc.paper.command.brigadier.CommandSourceStack source,String[] args){
+                        return args.length<=1&&source.getSender() instanceof org.bukkit.entity.Player player
+                                &&player.hasPermission("core.backup.admin")?pl.lokos.core.helpers.Suggest.players(player):java.util.List.of();
                     }
                 });
         var backupMenu=new pl.lokos.core.backup.BackupHistoryMenu(
@@ -2259,6 +2268,13 @@ public final class CorePlugin extends JavaPlugin {
             if(deathRemains!=null){
                 if(lostFound!=null)deathRemains.setLostFound(lostFound,deathEscrow);
                 deathRemains.setClaims(claimService);
+                deathPickups=new pl.lokos.core.backup.DeathPickupService(this,getDataFolder().toPath(),database,claimService,
+                        at->{var spawn=regionManager.mainSpawn();return spawn==null||at.getWorld()!=null
+                                &&spawn.contains(at.getWorld().getUID(),at.getBlockX(),at.getBlockZ());},
+                        id->sessionGate!=null&&sessionGate.authenticated(id));
+                deathPickups.setLoot(deathLoot);
+                deathRemains.setPickups(deathPickups);
+                getServer().getPluginManager().registerEvents(deathPickups,this);
                 // Read unresolved claims only after the SQL documents are ready.
                 deathRemains.ready().thenRun(()->{
                     claimService.warnUnresolved();
@@ -2270,11 +2286,11 @@ public final class CorePlugin extends JavaPlugin {
             // Without a head nobody could reach the items, so the loot needs the remains module too.
             if(deathRemains!=null)deathCapture.setLoot(deathLoot);
             if(deathRemains!=null){
-                deathCapture.setHeadPlacement(deathRemains::safeLocation);
+                deathCapture.setHeadPlacement(deathRemains::place);
                 deathCapture.setEmptyKillTitle(deathRemains::emptyDeath);
                 deathCapture.setCommitted(record->deathRemains.recorded(
                         record.capture(),record.at(),record.escrowed(),record.skin(),
-                        record.renderable()));
+                        record.reason()));
             }
             getServer().getPluginManager().registerEvents(deathCapture,this);
             var backupRestore=new pl.lokos.core.backup.BackupRestoreService(
@@ -2296,11 +2312,11 @@ public final class CorePlugin extends JavaPlugin {
             // Without a head nobody could reach the items, so the loot needs the remains module too.
             if(deathRemains!=null)deathCapture.setLoot(deathLoot);
             if(deathRemains!=null){
-                deathCapture.setHeadPlacement(deathRemains::safeLocation);
+                deathCapture.setHeadPlacement(deathRemains::place);
                 deathCapture.setEmptyKillTitle(deathRemains::emptyDeath);
                 deathCapture.setCommitted(record->deathRemains.recorded(
                         record.capture(),record.at(),record.escrowed(),record.skin(),
-                        record.renderable()));
+                        record.reason()));
             }
             getServer().getPluginManager().registerEvents(deathCapture,this);
             getLogger().log(java.util.logging.Level.SEVERE,
@@ -3211,6 +3227,7 @@ public final class CorePlugin extends JavaPlugin {
             getLogger().warning("Nie można zamknąć PacketEvents: "+failure);
         }
         if (antiCheat != null) antiCheat.close();
+        if (deathPickups != null) deathPickups.close();
         if (deathLoot != null) deathLoot.close();
         if (deathRemains != null) deathRemains.close();
         if (abyssHolograms != null) abyssHolograms.close();

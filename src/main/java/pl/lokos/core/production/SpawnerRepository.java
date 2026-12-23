@@ -42,13 +42,17 @@ final class SpawnerRepository {
         });
     }
 
+    /**
+     * Whoever holds the token places it: it may be a gift, a market purchase or taken from the shared warehouse. The
+     * serial can stand in one place only, so a copied item still never becomes a second spawner.
+     */
     CompletableFuture<Boolean> place(Device device) {
         return database.query("spawner_place",sql->{
             var at=device.position();
-            try(var update=sql.prepareStatement("UPDATE core_purchased_spawners SET plot_id=?,plot_owner=?,world_uuid=?,block_x=?,block_y=?,block_z=? WHERE serial=? AND holder_uuid=? AND mob=? AND world_uuid=''")){
+            try(var update=sql.prepareStatement("UPDATE core_purchased_spawners SET plot_id=?,plot_owner=?,world_uuid=?,block_x=?,block_y=?,block_z=?,holder_uuid=? WHERE serial=? AND mob=? AND world_uuid=''")){
                 update.setString(1,device.plot()); update.setString(2,device.owner());
                 update.setString(3,at.world().toString()); update.setInt(4,at.x()); update.setInt(5,at.y()); update.setInt(6,at.z());
-                update.setString(7,device.serial().toString()); update.setString(8,device.holder().toString()); update.setString(9,device.mob().name());
+                update.setString(7,device.holder().toString()); update.setString(8,device.serial().toString()); update.setString(9,device.mob().name());
                 return update.executeUpdate()==1;
             }
         });

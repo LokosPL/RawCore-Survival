@@ -41,7 +41,7 @@ import java.util.logging.Level;
  */
 public final class DeathRemainsService implements Listener, AutoCloseable {
     public static final long LIFETIME_MILLIS=DeathRemainsWindow.TTL_MILLIS;
-    private static final int MAX_ACTIVE=96;
+    static final int MAX_ACTIVE=96;
     public record Remains(UUID death,UUID owner,String nickname,UUID world,
                           double x,double y,double z,long expires,boolean escrowed,
                           boolean keepInventory,String skinTexture,String skinSignature,boolean noSafeLocation){
@@ -126,13 +126,26 @@ public final class DeathRemainsService implements Listener, AutoCloseable {
         claims.onSettledBatch(this::hideClaimedBatch);
     }
     /** The original death history and receipt remain untouched. */
-    private void hideClaimed(UUID death){hideClaimedBatch(Set.of(death));}
+    private void hideClaimed(UUID death){
+        if(pickups!=null)pickups.withdraw(death,"odbiór rozpoczęty");
+        hideClaimedBatch(Set.of(death));
+    }
+    private DeathPickupService pickups;
+    /** Deaths without a head are collected privately at spawn. */
+    public void setPickups(DeathPickupService value){pickups=Objects.requireNonNull(value);}
     /** A staff restore has just acquired the SAME SQL death lease. Suppress
      * the stale GUI immediately while leaving death SQL/audit unchanged.
      * Call only after beginRestore()/recoverRestore() returned true.
      */
     public void hideAdministrativelyReserved(UUID death){
-        if(death!=null)hideClaimed(death);
+        if(death==null)return;
+        hideClaimed(death);
+        if(pickups!=null)pickups.withdraw(death,"przywrócone z /backup");
+        // The backup gives back everything, so what still lies in the head must not be taken as well.
+        if(loot!=null&&loot.holds(death))loot.withdraw(death).exceptionally(error->{
+            plugin.getLogger().log(Level.SEVERE,"Łup z głowy "+death+" nie został wycofany po przywróceniu z /backup. Sprawdź DeathLoot.",error);
+            return List.of();
+        });
     }
     /** One write for a whole restart reconciliation, rather than N writes.
      * Immediate suppression closes the SQL-commit window where a head could
@@ -199,30 +212,54 @@ public final class DeathRemainsService implements Listener, AutoCloseable {
                 Placeholder.unparsed("time",countdown==null?"":countdown));
         return Colors.presentation(BrandGradients.apply(result,template));
     }
-    /** Called during PlayerDeathEvent on the primary thread, before async SQL. */
-    public Location safeLocation(Location death){
+    /** Called during PlayerDeathEvent on the primary thread, before async SQL, and again by a later try. */
+    public DeathCaptureListener.Position place(Location death){
         if(!Bukkit.isPrimaryThread())throw new IllegalStateException(
                 "Death head placement must run on Bukkit primary thread");
-        if(death==null||!normalSurvival(death.getWorld())
-                ||!presentation.sqlAuthoritative())return null;
         World world=death.getWorld();
-        return DeathRemainsPlacement.find(death.getX(),death.getY(),death.getZ(),
-                presentation.get().searchRadius(),world.getMinHeight(),world.getMaxHeight(),
-                (x,y,z)->{
-                    if(y<world.getMinHeight()||y>=world.getMaxHeight()
-                            ||!world.isChunkLoaded(x>>4,z>>4))
-                        return DeathRemainsPlacement.Cell.UNLOADED;
-                    Material type=world.getBlockAt(x,y,z).getType();
-                    if(type==Material.LAVA||type==Material.WATER||type==Material.FIRE
-                            ||type==Material.SOUL_FIRE||type==Material.MAGMA_BLOCK
-                            ||type==Material.CACTUS||type==Material.CAMPFIRE
-                            ||type==Material.SOUL_CAMPFIRE||type==Material.POWDER_SNOW
-                            ||type==Material.SWEET_BERRY_BUSH)
-                        return DeathRemainsPlacement.Cell.DANGER;
-                    return type.isAir()?DeathRemainsPlacement.Cell.AIR
-                            :type.isSolid()?DeathRemainsPlacement.Cell.SOLID
-                            :DeathRemainsPlacement.Cell.DANGER;
-                }).map(point->new Location(world,point.x(),point.y(),point.z())).orElse(null);
+        if(!normalSurvival(world))return new DeathCaptureListener.Position(death.clone(),DeathHeadReason.SWIAT);
+        if(closing||!presentation.sqlAuthoritative()||!state.sqlAuthoritative())
+            return new DeathCaptureListener.Position(death.clone(),DeathHeadReason.START);
+        if(full(state.get(),System.currentTimeMillis()))
+            return new DeathCaptureListener.Position(death.clone(),DeathHeadReason.LIMIT);
+        var found=DeathRemainsPlacement.search(death.getX(),death.getY(),death.getZ(),
+                presentation.get().searchRadius(),world.getMinHeight(),world.getMaxHeight(),new Terrain(world));
+        return found.point().map(point->new DeathCaptureListener.Position(
+                        new Location(world,point.x(),point.y(),point.z()),DeathHeadReason.GLOWKA))
+                .orElseGet(()->new DeathCaptureListener.Position(death.clone(),
+                        found.unloaded()?DeathHeadReason.CHUNK:DeathHeadReason.BRAK_MIEJSCA));
+    }
+    private static boolean kept(Remains entry,long now){
+        // Expired escrow remains a SQL custody obligation until an
+        // atomic LostFound transfer succeeds, even after restart.
+        return DeathRemainsWindow.visible(entry.expires(),now)||entry.escrowed();
+    }
+    private static boolean full(Data data,long now){
+        return data.entries().values().stream().filter(entry->kept(entry,now)).count()>=MAX_ACTIVE;
+    }
+    /** Real block shapes: grass and flowers do not block a head, slabs and stairs carry it at their true height. */
+    private record Terrain(World world) implements DeathRemainsPlacement.Probe {
+        @Override public DeathRemainsPlacement.Cell at(int x,int y,int z){
+            if(!world.isChunkLoaded(x>>4,z>>4))return DeathRemainsPlacement.Cell.UNLOADED;
+            var block=world.getBlockAt(x,y,z);
+            Material type=block.getType();
+            if(type.isAir())return DeathRemainsPlacement.Cell.AIR;
+            if(block.isLiquid()||block.getBlockData() instanceof org.bukkit.block.data.Waterlogged wet&&wet.isWaterlogged()&&!type.isSolid()
+                    ||switch(type){
+                        case FIRE,SOUL_FIRE,MAGMA_BLOCK,CACTUS,CAMPFIRE,SOUL_CAMPFIRE,POWDER_SNOW,SWEET_BERRY_BUSH,WITHER_ROSE,
+                             COBWEB,NETHER_PORTAL,END_PORTAL,END_GATEWAY,KELP,KELP_PLANT,SEAGRASS,TALL_SEAGRASS,BUBBLE_COLUMN->true;
+                        default->false;
+                    })return DeathRemainsPlacement.Cell.DANGER;
+            return block.getCollisionShape().getBoundingBoxes().isEmpty()?DeathRemainsPlacement.Cell.AIR:DeathRemainsPlacement.Cell.SOLID;
+        }
+        /** The highest part of the block under the skull, which is half a block wide. */
+        @Override public double top(int x,int y,int z,double px,double pz){
+            double top=0;
+            for(var box:world.getBlockAt(x,y,z).getCollisionShape().getBoundingBoxes())
+                if(x+box.getMinX()<px+.25&&x+box.getMaxX()>px-.25&&z+box.getMinZ()<pz+.25&&z+box.getMaxZ()>pz-.25)
+                    top=Math.max(top,box.getMaxY());
+            return top;
+        }
     }
     public void setAuthenticated(Predicate<UUID> guard){
         authenticated=Objects.requireNonNull(guard);
@@ -242,46 +279,105 @@ public final class DeathRemainsService implements Listener, AutoCloseable {
     private void main(Runnable operation){
         if(!closing&&plugin.isEnabled())Bukkit.getScheduler().runTask(plugin,operation);
     }
+    /** One death on its way to a head: what is needed for another try. */
+    private record Job(DeathRecordRepository.Capture death,Location at,boolean escrowed,DeathCaptureListener.Skin skin,int tries){
+        Job next(){return new Job(death,at,escrowed,skin,tries+1);}
+    }
+    /** Pauses before the 2nd, 3rd… try. Afterwards the items wait at spawn. */
+    private static final long[] RETRY_TICKS={20,60,100,140};
+    private static final long RETRY_MILLIS=20_000L;
     /**
-     * Called only AFTER the authoritative death inventory is committed in SQL.
+     * Called AFTER the death inventory was written to SQL, or after the quick tries failed (reason SQL).
      * This method changes nothing in the death inventory or original drops.
      * The exact coordinates are captured during PlayerDeathEvent on main.
      */
     public void recorded(DeathRecordRepository.Capture receipt,Location point,
-                         boolean escrowed,DeathCaptureListener.Skin skin,
-                         boolean renderable){
-        if(!DeathRemainsEmptyPolicy.createHead(receipt.itemSlots()))return;
-        if(closing||!state.sqlAuthoritative()||point==null
-                ||suppressed(receipt.id(),System.currentTimeMillis()))return;
+                         boolean escrowed,DeathCaptureListener.Skin skin,DeathHeadReason reason){
+        if(closing||!DeathRemainsEmptyPolicy.createHead(receipt.itemSlots())||point==null)return;
+        Job job=new Job(receipt,point,escrowed,skin,1);
+        if(reason==DeathHeadReason.GLOWKA)install(job,point);
+        else missing(job,reason);
+    }
+    private void install(Job job,Location point){
+        var receipt=job.death();
+        UUID id=receipt.id();
+        if(suppressed(id,System.currentTimeMillis()))return;
+        if(!state.sqlAuthoritative()){missing(job,DeathHeadReason.START);return;}
         World world=point.getWorld();
-        if(!normalSurvival(world)||!receipt.world().equals(world.getUID())
-                ||System.currentTimeMillis()-receipt.occurredAt()>=LIFETIME_MILLIS)return;
-        var remain=new Remains(receipt.id(),receipt.player(),receipt.playerName(),
+        if(!normalSurvival(world)||!receipt.world().equals(world.getUID())){missing(job,DeathHeadReason.SWIAT);return;}
+        if(System.currentTimeMillis()-receipt.occurredAt()>=LIFETIME_MILLIS){missing(job,DeathHeadReason.SQL);return;}
+        var remain=new Remains(id,receipt.player(),receipt.playerName(),
                 receipt.world(),point.getX(),point.getY(),point.getZ(),
-                DeathRemainsWindow.expiresAt(receipt.occurredAt()),escrowed,
+                DeathRemainsWindow.expiresAt(receipt.occurredAt()),job.escrowed(),
                 receipt.keepInventory(),
-                skin==null?null:skin.texture(),skin==null?null:skin.signature(),
-                !renderable);
+                job.skin()==null?null:job.skin().texture(),job.skin()==null?null:job.skin().signature());
         state.updateCommitted(previous->{
             long now=System.currentTimeMillis();
             Map<String,Remains> next=new HashMap<>();
-            previous.entries().forEach((id,entry)->{
-                // Expired escrow remains a SQL custody obligation until an
-                // atomic LostFound transfer succeeds, even after restart.
-                if(DeathRemainsWindow.visible(entry.expires(),now)||entry.escrowed())
-                    next.put(id,entry);
-            });
+            previous.entries().forEach((key,entry)->{if(kept(entry,now))next.put(key,entry);});
             if(next.size()>=MAX_ACTIVE)return previous;
-            next.put(receipt.id().toString(),remain);
+            next.put(id.toString(),remain);
             return new Data(next);
         }).whenComplete((done,error)->main(()->{
             if(error!=null){
                 plugin.getLogger().log(Level.WARNING,
-                        "Death remains SQL state commit failed for "+receipt.id(),error);
+                        "Death remains SQL state commit failed for "+id,error);
+                missing(job,DeathHeadReason.SQL);
                 return;
             }
+            if(!state.get().entries().containsKey(id.toString())){missing(job,DeathHeadReason.LIMIT);return;}
+            note(job,DeathHeadReason.GLOWKA,"główka stoi do "+LocalClock.time(remain.expires()));
+            if(pickups!=null)pickups.withdraw(id,null);
+            if(loot!=null)loot.until(id,remain.expires());
             tick();
         }));
+    }
+    /** No head (yet). A passing cause gets a few more tries; then, or at once, the owner collects the items at spawn. */
+    private void missing(Job job,DeathHeadReason reason){
+        var receipt=job.death();UUID id=receipt.id();
+        long now=System.currentTimeMillis();
+        if(suppressed(id,now))return;
+        boolean stored=job.escrowed()||loot!=null&&loot.holds(id);
+        if(receipt.keepInventory()||!stored){
+            note(job,reason,receipt.keepInventory()?"gracz zachował ekwipunek":"rzeczy wypadły na ziemię");return;
+        }
+        boolean again=reason.passing&&job.tries()<=RETRY_TICKS.length&&now-receipt.occurredAt()<LIFETIME_MILLIS/2;
+        note(job,reason,again?"ponawiam":"odbiór na spawnie");
+        long until=receipt.occurredAt()+DeathRemainsWindow.PICKUP_MILLIS;
+        if(loot!=null)loot.until(id,until);
+        if(pickups!=null){
+            var known=pickups.pickup(id);
+            // Written before the tries: a restart in the middle opens the pickup by itself.
+            if(known==null||!again)pickups.offer(id,known==null
+                    ?new DeathPickupState.Pickup(receipt.player().toString(),receipt.playerName(),receipt.occurredAt(),
+                            again?now+RETRY_MILLIS:now,until,job.escrowed(),reason)
+                    :known.opened(now,reason));
+        }
+        if(again)Bukkit.getScheduler().runTaskLater(plugin,()->retry(job.next()),RETRY_TICKS[job.tries()-1]);
+        else plugin.getLogger().info("Główka "+receipt.playerName()+" ("+id+"): "+reason.label+". Przedmioty czekają na spawnie.");
+    }
+    private void retry(Job job){
+        World world=job.at().getWorld();
+        if(closing||world==null)return;
+        int radius=presentation.sqlAuthoritative()?presentation.get().searchRadius():0;
+        List<CompletableFuture<Chunk>> chunks=new ArrayList<>();
+        // The victim has left, so nobody keeps this terrain loaded. Existing chunks only, never new terrain.
+        for(int x=(job.at().getBlockX()-radius)>>4;x<=(job.at().getBlockX()+radius)>>4;x++)
+            for(int z=(job.at().getBlockZ()-radius)>>4;z<=(job.at().getBlockZ()+radius)>>4;z++)
+                chunks.add(world.getChunkAtAsync(x,z,false));
+        CompletableFuture.allOf(chunks.toArray(CompletableFuture[]::new)).whenComplete((done,error)->main(()->{
+            UUID id=job.death().id();
+            if(suppressed(id,System.currentTimeMillis())||pickups!=null&&pickups.pickup(id)==null)return; // already collected
+            var place=place(job.at());
+            if(place.renderable())install(job,place.point());
+            else missing(job,place.reason());
+        }));
+    }
+    private void note(Job job,DeathHeadReason reason,String result){
+        if(pickups==null)return;
+        var d=job.death();
+        pickups.note(d.id(),new DeathPickupState.Case(d.player().toString(),d.playerName(),d.occurredAt(),d.worldName(),
+                d.x(),d.y(),d.z(),reason,job.tries(),result));
     }
     private void tag(Entity entity,UUID id,String kind){
         entity.getPersistentDataContainer().set(deathKey,PersistentDataType.STRING,id.toString());
@@ -346,10 +442,12 @@ public final class DeathRemainsService implements Listener, AutoCloseable {
         result.forEach((id,counts)->output.put(id,Map.copyOf(counts)));
         return Map.copyOf(output);
     }
-    public void diagnostic(org.bukkit.command.CommandSender sender){
+    /** /glowkadiag — what is loaded and the last deaths without a head; /glowkadiag <nick|id> — why, step by step. */
+    public void diagnostic(org.bukkit.command.CommandSender sender,String[] args){
         if(!sender.hasPermission("core.backup.admin")){
             Messages.error(sender,"Brak uprawnień backup.");return;
         }
+        if(args.length>0){explain(sender,args[0]);return;}
         Map<UUID,Map<String,Integer>> counts=entityCounts();
         int duplicates=0;
         for(var entry:counts.entrySet()){
@@ -360,8 +458,65 @@ public final class DeathRemainsService implements Listener, AutoCloseable {
                     +" klik="+entry.getValue().getOrDefault("hitbox",0)
                     +(DeathRemainsRenderCounts.duplicate(entry.getValue())?" &#FF5555DUPLIKAT":"")));
         }
+        long now=System.currentTimeMillis();
+        long used=state.get().entries().values().stream().filter(entry->kept(entry,now)).count();
         sender.sendMessage(Colors.color("&#7BE2BDRenderów: "+counts.size()
                 +"; zduplikowanych ID: "+duplicates+" (tylko załadowane encje)."));
+        sender.sendMessage(Colors.color("&#E8EEF6Zapisy główek: "+(used>=MAX_ACTIVE?"&#FF727F":"&#FFE47A")+used+"/"+MAX_ACTIVE
+                +" &#687A8C• &#E8EEF6baza: "+(state.sqlAuthoritative()?"&#89E5B0gotowa":"&#FF727Fniegotowa")
+                +" &#687A8C• &#E8EEF6odbiory na spawnie: &#FFE47A"+(pickups==null?"wyłączone":pickups.count())));
+        if(pickups==null)return;
+        var missing=pickups.cases().entrySet().stream().filter(e->e.getValue().reason()!=DeathHeadReason.GLOWKA)
+                .sorted(Comparator.comparingLong(e->-e.getValue().at())).limit(8).toList();
+        sender.sendMessage(Colors.color(missing.isEmpty()?"&#89E5B0Nie ma zapisanych śmierci bez główki.":"&#FFB366Ostatnie śmierci bez główki:"));
+        for(var e:missing)line(sender,e.getKey(),e.getValue());
+        sender.sendMessage(Colors.color("&#70D6E8/glowkadiag <nick|ID śmierci> &#BBC8D7pokazuje szczegóły."));
+    }
+    private void line(org.bukkit.command.CommandSender sender,UUID id,DeathPickupState.Case c){
+        sender.sendMessage(Colors.color("&#687A8C"+LocalClock.date(c.at())+" &#FFFFFF"+c.nickname()+" &#687A8C• "
+                +(c.reason()==DeathHeadReason.GLOWKA?"&#89E5B0":"&#FF9F8F")+c.reason().label+" &#687A8C• &#BBC8D7"+c.result())
+                .clickEvent(ClickCommands.run("/glowkadiag "+id)).hoverEvent(net.kyori.adventure.text.event.HoverEvent.showText(
+                        Colors.color("&#BBC8D7ID: "+id+"\n&#70D6E8Kliknij, aby zobaczyć szczegóły."))));
+    }
+    private void explain(org.bukkit.command.CommandSender sender,String who){
+        if(pickups==null){Messages.error(sender,"Historia główek jest niedostępna.");return;}
+        var all=pickups.cases();
+        UUID id=null;
+        try{id=UUID.fromString(who);}catch(IllegalArgumentException nickname){/* a nickname */}
+        if(id==null){
+            var mine=all.entrySet().stream().filter(e->e.getValue().nickname().equalsIgnoreCase(who))
+                    .sorted(Comparator.comparingLong(e->-e.getValue().at())).limit(5).toList();
+            if(mine.isEmpty()){
+                Messages.info(sender,"Brak zapisanej śmierci gracza "+who+". Udane główki pamiętam tylko do restartu. Pełna historia: /backup "+who+".");return;
+            }
+            if(mine.size()>1){for(var e:mine)line(sender,e.getKey(),e.getValue());return;}
+            id=mine.getFirst().getKey();
+        }
+        var c=all.get(id);
+        if(c==null){Messages.info(sender,"Nie znam tej śmierci. Sprawdź ją w /backup.");return;}
+        UUID death=id;long now=System.currentTimeMillis();
+        sender.sendMessage(Colors.color("&#FFB366&lŚmierć "+c.nickname()+" &#687A8C"+LocalClock.date(c.at())));
+        sender.sendMessage(Colors.color("&#E8EEF6Miejsce: &#FFE47A"+c.world()+" "+c.x()+" "+c.y()+" "+c.z()));
+        sender.sendMessage(Colors.color("&#E8EEF6Główka: "+(c.reason()==DeathHeadReason.GLOWKA?"&#89E5B0":"&#FF727F")+c.reason().label
+                +" &#687A8C• &#E8EEF6prób: &#FFE47A"+c.tries()));
+        sender.sendMessage(Colors.color("&#E8EEF6Przedmioty: &#BBC8D7"+c.result()));
+        World world=Bukkit.getWorld(c.world());
+        Remains entry=state.get().entries().get(death.toString());
+        Render render=visible.get(death);
+        sender.sendMessage(Colors.color("&#E8EEF6Teraz: &#BBC8D7chunk "+(world!=null&&world.isChunkLoaded(c.x()>>4,c.z()>>4)?"wczytany":"niewczytany")
+                +", zapis główki "+(entry==null?"nie istnieje":DeathRemainsWindow.visible(entry.expires(),now)?"aktywny":"po czasie")
+                +", encje "+(render!=null&&render.valid()?"stoją":"nie stoją")));
+        var pickup=pickups.pickup(death);
+        if(pickup!=null)sender.sendMessage(Colors.color("&#E8EEF6Odbiór na spawnie: &#FFE47A"
+                +(pickup.open(now)?"otwarty do "+LocalClock.time(pickup.expires()):pickup.active(now)?"otworzy się "+LocalClock.time(pickup.opensAt()):"po czasie")));
+        history.restoreState(death).whenComplete((custody,error)->main(()->sender.sendMessage(Colors.color("&#E8EEF6Zapis w bazie: "
+                +(error!=null?"&#FF727Fbaza nie odpowiada":custody==null?"&#FF727Fbrak (jeszcze niepotwierdzony)":"&#89E5B0"+custody)))));
+    }
+    /** Times shown to staff, always in Polish time. */
+    private static final class LocalClock {
+        private static final java.time.ZoneId ZONE=java.time.ZoneId.of("Europe/Warsaw");
+        static String time(long at){return java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss").withZone(ZONE).format(java.time.Instant.ofEpochMilli(at));}
+        static String date(long at){return java.time.format.DateTimeFormatter.ofPattern("dd.MM HH:mm").withZone(ZONE).format(java.time.Instant.ofEpochMilli(at));}
     }
 
     private void forget(UUID id){
@@ -410,11 +565,8 @@ public final class DeathRemainsService implements Listener, AutoCloseable {
         }
         Location base=item.point(world);
         if(item.noSafeLocation()){forget(item.death());return;}
-        // The SQL location retains the exact death coordinate, including
-        // fractional Y, but the visual stands on the FLOOR of that cell.
-        // Otherwise a death at Y+0.9 can put the skull into a 1x1 ceiling.
+        // The placement already returned the real floor: a full block, or the top of a slab or a stair.
         Location floor=base.clone();
-        floor.setY(DeathRemainsInteractionPolicy.floorY(base.getY()));
         Render render=visible.get(item.death());
         deduplicate(world,base,item.death());
         Location headAt=floor.clone().add(
@@ -486,6 +638,7 @@ public final class DeathRemainsService implements Listener, AutoCloseable {
     private void expireOne(UUID death,UUID owner,long occurredAt,byte[] bytes){
         long now=System.currentTimeMillis();
         if(closing||lostFound==null||escrow==null
+                ||pickups!=null&&(!pickups.ready()||pickups.holds(death)) // the owner may still collect it at spawn
                 ||now<transferRetryAt.getOrDefault(death,0L)
                 ||!transfersInFlight.add(death))return;
         // Cap SQL/codec retry traffic when /smieci is full or SQL is down.
@@ -757,9 +910,9 @@ public final class DeathRemainsService implements Listener, AutoCloseable {
                 if(claims!=null&&claims.canOffer(viewer,latest))
                     inventory.setItem(51,GuiTheme.button(Material.LIME_DYE,
                             "&#8FFFABODBIERZ DEPOZYT",
-                            "&#B8CFDAWyłącznie właściciel i potwierdzony escrow.",
-                            "&#B8CFDAOpróżnij ekwipunek, zbroję, offhand i kursor.",
-                            "&#FFCE8AZapis w SQL blokuje ponowne wydanie.",
+                            "&#B8CFDATylko Ty możesz to odebrać.",
+                            "&#B8CFDAZrób miejsce w ekwipunku na wszystkie rzeczy.",
+                            "&#FFCE8AOdbierzesz je tylko raz.",
                             "&#8FFFABKliknij, aby bezpiecznie odebrać całość."));
                 player.openInventory(inventory);
             }finally{

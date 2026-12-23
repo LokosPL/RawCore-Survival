@@ -198,6 +198,15 @@ public final class DeathRecordRepository {
             return List.copyOf(entries);
         });
     }
+    /** Custody of one death for /glowkadiag; null when SQL has no such record. */
+    public CompletableFuture<String> restoreState(UUID death){
+        return database.query("death:diagnostic-state",c->{
+            try(var p=c.prepareStatement("SELECT restore_state FROM core_death_records WHERE death_id=?")){
+                p.setString(1,death.toString());
+                try(ResultSet row=p.executeQuery()){return row.next()?row.getString(1):null;}
+            }
+        });
+    }
     /** Read-only byte retrieval; item components are decoded on the Paper thread. */
     public CompletableFuture<byte[]> inventory(UUID deathId,UUID target){
         Objects.requireNonNull(deathId);Objects.requireNonNull(target);

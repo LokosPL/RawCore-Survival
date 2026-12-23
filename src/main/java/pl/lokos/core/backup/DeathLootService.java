@@ -100,6 +100,62 @@ public final class DeathLootService implements Listener, AutoCloseable {
         return true;
     }
 
+    /** Items still waiting for this death; an unreadable one is not counted, it stays for the staff. */
+    public List<ItemStack> waiting(UUID death) {
+        DeathLootState.Entry entry = state().entry(death);
+        List<ItemStack> items = new ArrayList<>();
+        if (entry != null) for (String raw : entry.items()) {
+            ItemStack item = raw.isEmpty() ? null : decode(raw);
+            if (item != null) items.add(item);
+        }
+        return items;
+    }
+    /** The head appeared later or never: the items wait as long as the place they can be taken from. */
+    public void until(UUID death, long expires) {
+        if (!holds(death)) return;
+        store.updateCommitted(old -> {
+            DeathLootState.Entry e = old.entry(death);
+            return e == null || e.expires() == expires ? old : old.with(death, new DeathLootState.Entry(e.owner(), e.ownerName(),
+                    e.world(), e.x(), e.y(), e.z(), expires, e.items()));
+        }).exceptionally(error -> {
+            plugin.getLogger().log(Level.WARNING, "Łup z głowy " + death + ": nie zmieniono czasu odbioru.", error);
+            return null;
+        });
+    }
+    /**
+     * Takes everything out for one receiver. The caller must already hold the SQL lease of this death. The items are
+     * handed over only after the state without them is saved, so they can never be given twice.
+     */
+    public java.util.concurrent.CompletableFuture<List<ItemStack>> withdraw(UUID death) {
+        if (closed || !dropping.add(death))
+            return java.util.concurrent.CompletableFuture.failedFuture(new IllegalStateException("Łup jest właśnie przenoszony."));
+        DeathLootState.Entry now = state().entry(death);
+        List<ItemStack> items = new ArrayList<>();
+        Map<Integer, String> slots = new HashMap<>();
+        if (now != null) for (int slot = 0; slot < now.items().size(); slot++) {
+            ItemStack item = now.items().get(slot).isEmpty() ? null : decode(now.items().get(slot));
+            if (item == null) continue; // unreadable: stays here for the staff
+            items.add(item);
+            slots.put(slot, now.items().get(slot));
+        }
+        return store.updateCommitted(old -> {
+            DeathLootState.Entry e = old.entry(death);
+            if (e == null && slots.isEmpty()) return old;
+            List<String> left = e == null ? List.of() : new ArrayList<>(e.items());
+            for (var slot : slots.entrySet()) {
+                if (slot.getKey() >= left.size() || !left.get(slot.getKey()).equals(slot.getValue()))
+                    throw new IllegalStateException("Łup zmienił się w trakcie odbioru.");
+                left.set(slot.getKey(), "");
+            }
+            DeathLootState.Entry rest = new DeathLootState.Entry(e.owner(), e.ownerName(), e.world(), e.x(), e.y(), e.z(), e.expires(), left);
+            return old.with(death, rest.empty() ? null : rest);
+        }).handle((ignored, error) -> {
+            main(() -> { dropping.remove(death); refreshViewers(death); });
+            if (error != null) throw new java.util.concurrent.CompletionException(error);
+            return List.copyOf(items);
+        });
+    }
+
     // ------------------------------------------------------------------ GUI
     public void open(Player viewer, UUID death, String ownerName) {
         DeathLootState.Entry entry = state().entry(death);

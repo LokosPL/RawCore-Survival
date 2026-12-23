@@ -198,4 +198,22 @@ class DeathRemainsClaimRepositoryTest {
         assertFalse(repository.reserve(death,owner,NOW+100).join());
         assertEquals(1,repository.unresolvedCount().join());
     }
+
+    @Test void spawnPickupUsesTheSameLeaseForBothStores()throws Exception {
+        long window=DeathRemainsWindow.PICKUP_MILLIS;
+        // Ten minutes after the death: too late for the head, fine at spawn, and only once.
+        death("ESCROWED",false,NOW-600_000);
+        assertFalse(repository.reserve(death,owner,NOW).join());
+        assertFalse(repository.reserve(death,owner,NOW,window,"READ_ONLY").join());
+        assertTrue(repository.reserve(death,owner,NOW,window,"ESCROWED").join());
+        assertFalse(repository.reserve(death,owner,NOW,window,"ESCROWED").join());
+        assertTrue(repository.complete(death,owner,NOW).join());
+    }
+    @Test void lootOfAHeadlessDeathIsNotPaidAfterABackupRestore()throws Exception {
+        death("RESTORED",false,NOW-1000);
+        assertFalse(repository.reserve(death,owner,NOW,DeathRemainsWindow.PICKUP_MILLIS,"READ_ONLY").join());
+        try(Statement s=connection.createStatement()){s.execute("UPDATE core_death_records SET restore_state='READ_ONLY'");}
+        assertTrue(repository.reserve(death,owner,NOW,DeathRemainsWindow.PICKUP_MILLIS,"READ_ONLY").join());
+        assertEquals(DeathRemainsClaimRepository.RESERVED,status());
+    }
 }

@@ -60,13 +60,14 @@ public final class DeathRemainsClaimService {
     public void onSettledBatch(java.util.function.Consumer<Set<UUID>> callback){
         settledBatch=Objects.requireNonNull(callback);
     }
-    /** The existing escrow feature defaults to OFF. No silent opt-in. */
+    /** Whether every death goes through the vault. A death without a head does so regardless of this switch. */
     public boolean enabled(){
         return GeneralConfig.active().backupEscrowDropCapture();
     }
+    /** An ESCROWED head already took the items off the ground, so its owner may always collect them. */
     public boolean canOffer(UUID claimant,DeathRemainsService.Remains remains){
         return initialClaimsReconciled && remains!=null
-                && DeathRemainsClaimPolicy.allowed(enabled(),
+                && DeathRemainsClaimPolicy.allowed(true,
                 remains.escrowed(),remains.keepInventory(),remains.owner(),claimant,
                 remains.expires(),System.currentTimeMillis());
     }
@@ -81,17 +82,9 @@ public final class DeathRemainsClaimService {
         return at.getWorld()!=null && at.getWorld().getUID().equals(remains.world())
                 &&at.distanceSquared(remains.point(at.getWorld()))<=49.0;
     }
-    private static boolean empty(ItemStack[] contents){
-        for(ItemStack stack:contents)
-            if(stack!=null&&!stack.getType().isAir())return false;
-        return true;
-    }
-    private static boolean inventoryEmpty(Player player){
+    private static ItemStack[][] current(Player player){
         var inv=player.getInventory();
-        var cursor=player.getItemOnCursor();
-        return DeathRemainsClaimPolicy.inventoryEmpty(
-                empty(inv.getStorageContents()),empty(inv.getArmorContents()),
-                empty(inv.getExtraContents()),cursor==null||cursor.getType().isAir());
+        return new ItemStack[][]{inv.getStorageContents().clone(),inv.getArmorContents().clone(),inv.getExtraContents().clone()};
     }
     private static ItemStack[][] snapshotItems(DeathInventoryCodec.View view,
                                                PlayerInventory current)throws IOException{
@@ -124,47 +117,111 @@ public final class DeathRemainsClaimService {
             Messages.error(player,"Odbiór możliwy tylko dla właściciela aktywnego depozytu.");
             return;
         }
-        UUID claimant=player.getUniqueId(),death=remains.death();
+        grant(player,remains.death(),()->valid(player,remains),DeathRemainsWindow.TTL_MILLIS,ok->{});
+    }
+    /** Items of a death without a head, collected at spawn: the same vault, SQL lease and audit as the head and /backup. */
+    public void claimAtSpawn(Player player,UUID death,java.util.function.BooleanSupplier still,
+                             java.util.function.Consumer<Boolean> done){
+        grant(player,death,()->plugin.isEnabled()&&player.isOnline()&&!player.isDead()
+                &&authenticated.test(player.getUniqueId())&&still.getAsBoolean(),DeathRemainsWindow.PICKUP_MILLIS,done);
+    }
+    /**
+     * Items that were never put into the vault but wait in the head's loot store. The lease on the READ_ONLY record
+     * comes first, so /backup cannot restore the same death, then the store gives the items up, then the player gets them.
+     */
+    public void claimLoot(Player player,UUID death,DeathLootService loot,java.util.function.BooleanSupplier still,
+                          java.util.function.Consumer<Boolean> done){
+        UUID claimant=player.getUniqueId();
+        java.util.function.BooleanSupplier valid=()->plugin.isEnabled()&&player.isOnline()&&!player.isDead()
+                &&authenticated.test(claimant)&&still.getAsBoolean();
+        if(!valid.getAsBoolean()){done.accept(false);return;}
+        List<ItemStack> waiting=loot.waiting(death);
+        if(waiting.isEmpty()){Messages.error(player,"Tych przedmiotów już tu nie ma.");done.accept(false);return;}
+        if(!room(player,waiting.size())){done.accept(false);return;}
+        if(!inFlight.add(claimant)){Messages.info(player,"Odbiór już trwa.");done.accept(false);return;}
+        repository.reserve(death,claimant,System.currentTimeMillis(),DeathRemainsWindow.PICKUP_MILLIS,"READ_ONLY")
+                .whenComplete((reserved,error)->main(()->{
+            if(error!=null||!Boolean.TRUE.equals(reserved)){
+                inFlight.remove(claimant);done.accept(false);
+                Messages.error(player,"Nie udało się teraz wydać przedmiotów. Spróbuj za minutę.");
+                if(error!=null)plugin.getLogger().log(Level.WARNING,"Death loot pickup reservation "+death,error);
+                return;
+            }
+            loot.withdraw(death).whenComplete((items,failure)->main(()->{
+                if(failure!=null||items.isEmpty()){
+                    inFlight.remove(claimant);done.accept(false);
+                    manualReview(death,"Loot store did not release the items",failure);
+                    Messages.error(player,"Odbiór musi sprawdzić administracja. Napisz /helpop.");
+                    return;
+                }
+                // The items left the store for good: whatever no longer fits lands at the player's feet.
+                Location at=player.getLocation();
+                if(player.isOnline()&&!player.isDead())for(ItemStack left:player.getInventory().addItem(items.toArray(ItemStack[]::new)).values())
+                    at.getWorld().dropItemNaturally(at,left);
+                else for(ItemStack item:items)at.getWorld().dropItemNaturally(at,item);
+                if(player.isOnline())player.saveData();
+                repository.complete(death,claimant,System.currentTimeMillis()).whenComplete((ok,late)->main(()->{
+                    inFlight.remove(claimant);done.accept(true);
+                    if(late!=null||!Boolean.TRUE.equals(ok))manualReview(death,"Loot delivered; SQL finalization failed",late);
+                    Messages.success(player,"Odebrano przedmioty po śmierci.");
+                }));
+            }));
+        }));
+    }
+    private static boolean room(Player player,int stacks){
+        int free=0;
+        for(ItemStack slot:player.getInventory().getStorageContents())if(slot==null||slot.getType().isAir())free++;
+        if(free>=stacks)return true;
+        Messages.error(player,"Zrób miejsce w ekwipunku. Potrzebujesz jeszcze "+(stacks-free)+" wolnych pól.");
+        return false;
+    }
+    private void grant(Player player,UUID death,java.util.function.BooleanSupplier still,long window,
+                       java.util.function.Consumer<Boolean> done){
+        UUID claimant=player.getUniqueId();
         if(!inFlight.add(claimant)){
-            Messages.info(player,"Odbiór jest już przetwarzany.");return;
+            Messages.info(player,"Odbiór już trwa.");done.accept(false);return;
         }
         history.inventory(death,claimant).whenComplete((bytes,fetchError)->main(()->{
-            if(fetchError!=null||bytes==null||!valid(player,remains)){
-                inFlight.remove(claimant);
+            if(fetchError!=null||bytes==null||!still.getAsBoolean()){
+                inFlight.remove(claimant);done.accept(false);
                 Messages.error(player,"Depozyt niedostępny lub wygasł; nie wydano przedmiotów.");
                 return;
             }
             final DeathInventoryCodec.View view;
-            final ItemStack[][] items;
+            final ItemStack[][] result;
+            final int held=player.getInventory().getHeldItemSlot();
             final byte[] before,after;
             try {
-                view=DeathInventoryCodec.read(bytes);
-                items=snapshotItems(view,player.getInventory());
-                if(!inventoryEmpty(player)){
-                    inFlight.remove(claimant);
-                    Messages.error(player,"Aby odebrać cały depozyt, opróżnij ekwipunek, "
-                            +"zbroję, drugą rękę oraz kursor.");
+                view=BackupRestoreService.fitExtra(DeathInventoryCodec.read(bytes),player.getInventory().getExtraContents().length);
+                ItemStack[][] items=snapshotItems(view,player.getInventory());
+                ItemStack cursor=player.getItemOnCursor();
+                ItemStack[][] merged=current(player);
+                if(cursor!=null&&!cursor.getType().isAir()
+                        ||!InventoryMerge.into(merged,items,item->item==null||item.getType().isAir())){
+                    inFlight.remove(claimant);done.accept(false);
+                    Messages.error(player,"Zrób miejsce w ekwipunku i odłóż przedmiot z kursora. Wszystko musi się zmieścić.");
                     return;
                 }
                 // Disk receipt MUST match the exact SQL snapshot before reserving.
                 if(!escrow.matches(death,claimant,bytes)){
-                    inFlight.remove(claimant);
+                    inFlight.remove(claimant);done.accept(false);
                     Messages.error(player,"Depozyt nie ma zgodnego potwierdzenia na dysku.");
                     return;
                 }
                 before=BackupInventorySeal.capture(player);
-                after=BackupInventorySeal.fingerprint(items,view.selectedHotbarSlot(),null);
+                after=BackupInventorySeal.fingerprint(merged,held,null);
+                result=merged;
             }catch(IOException|RuntimeException invalid){
-                inFlight.remove(claimant);
+                inFlight.remove(claimant);done.accept(false);
                 Messages.error(player,"Nie można zweryfikować całego depozytu ("+BackupRestoreService.reason(invalid)+").");
                 plugin.getLogger().log(Level.WARNING,"Death head claim preflight "+death,invalid);
                 return;
             }
             // A SQL reservation is a one-way barrier to any further auto-grant.
-            repository.reserve(death,claimant,System.currentTimeMillis())
+            repository.reserve(death,claimant,System.currentTimeMillis(),window,"ESCROWED")
                     .whenComplete((reserved,reserveError)->main(()->{
                         if(reserveError!=null||!Boolean.TRUE.equals(reserved)){
-                            inFlight.remove(claimant);
+                            inFlight.remove(claimant);done.accept(false);
                             Messages.error(player,"Depozyt zarezerwowany wcześniej "
                                     +"lub trwa przywracanie backupu. Nie wydano rzeczy.");
                             if(reserveError!=null)
@@ -174,10 +231,11 @@ public final class DeathRemainsClaimService {
                         }
                         // Hide this head after SQL custody was consumed; never
                         // offer a second player a stale view as claimable.
+                        // Asked before settled(): hiding the head also closes the spawn pickup this check reads.
+                        boolean here=still.getAsBoolean();
                         settled.accept(death);
-                        if(!valid(player,remains)||!inventoryEmpty(player)
-                                ||!BackupInventorySeal.matches(player,before)){
-                            inFlight.remove(claimant);
+                        if(!here||!BackupInventorySeal.matches(player,before)){
+                            inFlight.remove(claimant);done.accept(false);
                             manualReview(death,"Player changed after SQL reservation",null);
                             Messages.error(player,"Operację zablokowano do ręcznego "
                                     +"rozliczenia; nie wydano rzeczy.");
@@ -187,16 +245,15 @@ public final class DeathRemainsClaimService {
                             // Move the durable receipt BEFORE touching the live inventory.
                             escrow.claimed(death);
                             PlayerInventory destination=player.getInventory();
-                            destination.setStorageContents(items[0]);
-                            destination.setArmorContents(items[1]);
-                            destination.setExtraContents(items[2]);
-                            destination.setHeldItemSlot(view.selectedHotbarSlot());
+                            destination.setStorageContents(result[0]);
+                            destination.setArmorContents(result[1]);
+                            destination.setExtraContents(result[2]);
                             player.updateInventory();
                             if(!BackupInventorySeal.matches(player,after))
                                 throw new IOException("Claim inventory verification mismatch");
                             player.saveData();
                         }catch(IOException|RuntimeException failed){
-                            inFlight.remove(claimant);
+                            inFlight.remove(claimant);done.accept(false);
                             manualReview(death,"Inventory or local receipt application failed",failed);
                             Messages.error(player,"Odbiór wymaga sprawdzenia przez administrację. "
                                     +"Nie próbuj odbierać ponownie.");
@@ -204,15 +261,14 @@ public final class DeathRemainsClaimService {
                         }
                         repository.complete(death,claimant,System.currentTimeMillis())
                                 .whenComplete((completed,completeError)->main(()->{
-                                    inFlight.remove(claimant);
+                                    inFlight.remove(claimant);done.accept(true);
                                     if(completeError!=null||!Boolean.TRUE.equals(completed)){
                                         manualReview(death,"Inventory applied; SQL finalization failed",completeError);
                                         Messages.error(player,"Przedmioty zapisano, ale audyt "
                                                 +"wymaga rozliczenia przez administrację.");
                                         return;
                                     }
-                                    Messages.success(player,"Odebrano depozyt po śmierci. "
-                                            +"Operację zapisano w SQL.");
+                                    Messages.success(player,"Odebrano przedmioty po śmierci.");
                                 }));
                     }));
         }));

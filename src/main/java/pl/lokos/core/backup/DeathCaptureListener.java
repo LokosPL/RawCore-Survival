@@ -34,11 +34,15 @@ public final class DeathCaptureListener implements Listener {
         }
     }
     public record Committed(DeathRecordRepository.Capture capture,Location at,
-                            boolean escrowed,Skin skin,boolean renderable){}
-    public record Position(Location point,boolean renderable){}
-    private java.util.function.Function<Location,Location> headPlacement=Location::clone;
+                            boolean escrowed,Skin skin,DeathHeadReason reason){}
+    /** The head's place, or the raw death point together with the reason why there is no head. */
+    public record Position(Location point,DeathHeadReason reason){
+        public boolean renderable(){return reason==DeathHeadReason.GLOWKA;}
+        Position because(DeathHeadReason why){return new Position(point,why);}
+    }
+    private java.util.function.Function<Location,Position> headPlacement=at->new Position(at.clone(),DeathHeadReason.GLOWKA);
     private java.util.function.BiConsumer<Player,String> emptyKillTitle=(player,nickname)->{};
-    public void setHeadPlacement(java.util.function.Function<Location,Location> placement){
+    public void setHeadPlacement(java.util.function.Function<Location,Position> placement){
         headPlacement=Objects.requireNonNull(placement);
     }
     /** Heads that hold the dropped items (anyone may take them); null keeps ordinary ground drops. */
@@ -70,7 +74,7 @@ public final class DeathCaptureListener implements Listener {
         Location copy=position.point().clone();
         if(plugin.isEnabled())Bukkit.getScheduler().runTask(plugin,
                 ()->committed.accept(new Committed(capture,copy,escrowed,skin,
-                        position.renderable())));
+                        position.reason())));
     }
     private static final int MAX_SNAPSHOT_BYTES=16*1024*1024;
     private record Pending(DeathRecordRepository.Capture record,
@@ -136,10 +140,23 @@ public final class DeathCaptureListener implements Listener {
         if(escrow!=null)try{escrow.history(capture);}catch(IOException failure){
             plugin.getLogger().log(Level.SEVERE,"Death history disk outbox failed "+capture.id(),failure);
         }
-        repository.record(capture).whenComplete((id,error)->{
-            if(error!=null)plugin.getLogger().log(Level.SEVERE,
-                    "Death history SQL failed "+capture.id(),error);
-            else published(capture,position,false,skin);
+        confirm("Death history SQL failed "+capture.id(),0,()->repository.record(capture).thenApply(id->null),
+                ok->published(capture,ok?position:position.because(DeathHeadReason.SQL),false,skin));
+    }
+    private static final long[] SQL_RETRY_TICKS={20,60,120,1200,2400,6000,12000};
+    private static final int SQL_QUICK_TRIES=3;
+    /**
+     * Repeats an SQL write that is safe to repeat. The result is reported once: as soon as SQL confirms, or as failed
+     * after the quick tries, so the player never waits for a broken database. Slow tries go on in the background.
+     */
+    private void confirm(String problem,int attempt,java.util.function.Supplier<java.util.concurrent.CompletableFuture<Void>> write,
+                         java.util.function.Consumer<Boolean> report){
+        write.get().whenComplete((done,error)->{
+            if(error==null){if(attempt<=SQL_QUICK_TRIES)report.accept(true);return;}
+            plugin.getLogger().log(attempt==0?Level.SEVERE:Level.WARNING,problem+" (próba "+(attempt+1)+")",error);
+            if(attempt==SQL_QUICK_TRIES)report.accept(false);
+            if(attempt<SQL_RETRY_TICKS.length&&plugin.isEnabled())Bukkit.getScheduler().runTaskLater(plugin,
+                    ()->confirm(problem,attempt+1,write,report),SQL_RETRY_TICKS[attempt]);
         });
     }
 
@@ -173,8 +190,7 @@ public final class DeathCaptureListener implements Listener {
         var where=player.getLocation();
         // This is on the death event main thread, NOT the async SQL callback.
         // Never query Bukkit blocks or load chunks from a database worker.
-        Location safe=headPlacement.apply(where.clone());
-        Position position=new Position(safe==null?where.clone():safe.clone(),safe!=null);
+        Position position=headPlacement.apply(where.clone());
         Skin skin=captureSkin(player);
         var capture=new DeathRecordRepository.Capture(UUID.randomUUID(),
                 player.getUniqueId(),player.getName(),System.currentTimeMillis(),
@@ -199,12 +215,10 @@ public final class DeathCaptureListener implements Listener {
             recordReadOnly(capture,position,skin);
             return;
         }
-        // A death with no safe head cell needs the /smieci fallback.
+        // A death with no head is collected by its owner at spawn (DeathPickupService), in every world.
         // Reserve its drops in the EXISTING disk+SQL escrow even if ordinary
         // on-ground escrow is disabled. Never mint a second copy of dropped items.
-        boolean needsFallback=!position.renderable()
-                &&where.getWorld().getEnvironment()==org.bukkit.World.Environment.NORMAL
-                &&pl.lokos.core.helpers.PlayableWorlds.contains(where.getWorld());
+        boolean needsFallback=!position.renderable();
         if(escrow==null||(!pl.lokos.core.config.GeneralConfig.active().backupEscrowDropCapture()
                 &&!needsFallback)||
                 event.getKeepInventory()||
@@ -212,10 +226,11 @@ public final class DeathCaptureListener implements Listener {
                 !DeathEscrowReceipt.allDropsMatch(storage,armor,extra,event.getDrops())){
             // Not escrowed: the drops go into the head instead of the ground, where any player can take them.
             DeathLootService heads=loot;
-            // No safe place for a head: the items go straight to the spawn treasure chest (expiry = now).
+            // No place for a head: they wait in the same store for the private pickup at spawn.
             if(heads!=null&&!event.getKeepInventory()&&!event.getDrops().isEmpty()){
                 try{
-                    long expires=position.renderable()?DeathRemainsWindow.expiresAt(capture.occurredAt()):0L;
+                    long expires=position.renderable()?DeathRemainsWindow.expiresAt(capture.occurredAt())
+                            :capture.occurredAt()+DeathRemainsWindow.PICKUP_MILLIS;
                     if(heads.capture(capture.id(),player,position.point(),new ArrayList<>(event.getDrops()),expires))
                         event.getDrops().clear();
                 }catch(RuntimeException failure){
@@ -267,27 +282,11 @@ public final class DeathCaptureListener implements Listener {
             escrow.discard(p.prepared());
             return;
         }
-        repository.recordEscrow(p.record()).whenComplete((id,error)->{
-            if(error!=null){
-                plugin.getLogger().log(Level.SEVERE,
-                        "ESCROW durable file saved but SQL offline: "+
-                        p.record().id()+" will reconcile on next scan.",error);
-                return;
-            }
-            // Only a LIVE death event can opt its exact escrow into
-            // the future LostFound transfer. Historical disk reconciliation
-            // does not add eligibility for unapproved legacy snapshots.
-            repository.markHeadEscrowEligible(p.record().id(),p.record().player(),
-                    p.record().occurredAt()).whenComplete((marked,markError)->{
-                if(markError!=null||!Boolean.TRUE.equals(marked)){
-                    plugin.getLogger().log(Level.SEVERE,
-                            "Nie potwierdzono SQL zgody na transfer do /smieci, "
-                            +"stary depozyt pozostaje w escrow: "+p.record().id(),
-                            markError);
-                    return;
-                }
-                published(p.record(),p.position(),true,p.skin());
-            });
-        });
+        // Only a LIVE death event can opt its exact escrow into the later LostFound transfer. Historical disk
+        // reconciliation does not add eligibility for unapproved legacy snapshots.
+        confirm("ESCROW durable file saved but SQL offline: "+p.record().id()+"; the receipt on disk is safe.",0,
+                ()->repository.recordEscrow(p.record()).thenCompose(id->repository.markHeadEscrowEligible(
+                        p.record().id(),p.record().player(),p.record().occurredAt())).thenApply(marked->null),
+                ok->published(p.record(),ok?p.position():p.position().because(DeathHeadReason.SQL),true,p.skin()));
     }
 }

@@ -132,13 +132,14 @@ public final class RawStoneService implements Listener,AutoCloseable,PlotsManage
         var at=pos(block);
         Player player=event.getPlayer();
         var plot=plots.at(block.getLocation());
-        if(!ready||!active.test(player)||player.getGameMode()!=org.bukkit.GameMode.SURVIVAL||plot==null
-                ||!plot.permitted(player.getUniqueId(),"buduj")||!plot.box().contains(at.x(),at.z())
-                ||at.y()+1>=block.getWorld().getMaxHeight()||devices.containsKey(at)||busy.contains(at)){
-            event.setCancelled(true);
-            Messages.error(player,"Postaw RawStone na działce, na której masz uprawnienie do budowania.");
-            return;
-        }
+        String problem=!ready?"Generatory jeszcze się wczytują. Spróbuj za chwilę."
+                :plot==null||!plot.box().contains(at.x(),at.z())?"RawStone postawisz tylko na działce."
+                :!plots.mayUse(player,plot,"buduj")?"Nie masz prawa budowania na tej działce. Włączy je właściciel: /dzialka → Ekipa i uprawnienia."
+                :player.getGameMode()!=org.bukkit.GameMode.SURVIVAL?"RawStone postawisz w trybie Survival."
+                :!active.test(player)?"Nie możesz teraz postawić generatora. Skończ walkę i spróbuj ponownie."
+                :at.y()+1>=block.getWorld().getMaxHeight()?"Postaw RawStone niżej. Nad nim musi być wolny blok."
+                :devices.containsKey(at)||busy.contains(at)?"To miejsce jeszcze się zapisuje. Spróbuj za chwilę.":null;
+        if(problem!=null){event.setCancelled(true);Messages.error(player,problem);return;}
         var rows=plotDevices(plot.id());
         int limit=plots.state().meta(plot.id()).rawStoneSlots();
         if(rows.size()>=limit){
@@ -170,8 +171,10 @@ public final class RawStoneService implements Listener,AutoCloseable,PlotsManage
                     return new long[]{1,0,0,0};
                 }
             }
-            try(var put=sql.prepareStatement("UPDATE core_rawstone_devices SET plot_id=?,owner_uuid=?,world_uuid=?,block_x=?,block_y=?,block_z=? WHERE device_id=? AND holder_uuid=? AND world_uuid=''")){
+            try(var put=sql.prepareStatement("UPDATE core_rawstone_devices SET plot_id=?,owner_uuid=?,world_uuid=?,block_x=?,block_y=?,block_z=?,holder_uuid=? WHERE device_id=? AND world_uuid=''")){
+                // Whoever holds the generator places it; one device id can stand in one place only.
                 bind(put,pending);
+                put.setString(7,pending.holder().toString());put.setString(8,pending.id().toString());
                 if(put.executeUpdate()!=1)return new long[4];
             }
             try(var read=sql.prepareStatement("SELECT tier,fuel,cycles,module FROM core_rawstone_devices WHERE device_id=?")){

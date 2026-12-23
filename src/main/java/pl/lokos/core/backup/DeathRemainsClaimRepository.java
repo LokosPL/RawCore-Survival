@@ -26,6 +26,15 @@ public final class DeathRemainsClaimRepository {
     }
 
     public CompletableFuture<Boolean> reserve(UUID death,UUID owner,long now){
+        return reserve(death,owner,now,DeathRemainsWindow.TTL_MILLIS,"ESCROWED");
+    }
+    /**
+     * {@code custody} is where the items are: ESCROWED (the vault) or READ_ONLY (the head's loot store, whose entry
+     * is withdrawn right after this succeeds). Either way the same row, audit key and player lock as /backup.
+     */
+    public CompletableFuture<Boolean> reserve(UUID death,UUID owner,long now,long window,String custody){
+        if(window<DeathRemainsWindow.TTL_MILLIS||!java.util.Set.of("ESCROWED","READ_ONLY").contains(custody))
+            return CompletableFuture.failedFuture(new IllegalArgumentException("Invalid claim window"));
         Objects.requireNonNull(death);
         Objects.requireNonNull(owner);
         if(now<=DeathRemainsWindow.TTL_MILLIS)
@@ -47,14 +56,15 @@ public final class DeathRemainsClaimRepository {
                 }
                 try(PreparedStatement update=c.prepareStatement("""
                         UPDATE core_death_records SET restore_state=?
-                        WHERE death_id=? AND player_uuid=? AND restore_state='ESCROWED'
+                        WHERE death_id=? AND player_uuid=? AND restore_state=?
                           AND keep_inventory=0 AND occurred_at>? AND occurred_at<=?
                         """)){
                     update.setString(1,RESERVED);
                     update.setString(2,death.toString());
                     update.setString(3,owner.toString());
-                    update.setLong(4,now-DeathRemainsWindow.TTL_MILLIS);
-                    update.setLong(5,now);
+                    update.setString(4,custody);
+                    update.setLong(5,now-window);
+                    update.setLong(6,now);
                     if(update.executeUpdate()!=1){
                         c.rollback();return false;
                     }

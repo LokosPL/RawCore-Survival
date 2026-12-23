@@ -53,6 +53,15 @@ class SpawnerRepositoryTest {
         assertFalse(repo.place(issued).join());
         var next=new SpawnerRepository.Device(replacement,owner,SpawnerCatalog.SKELETON,"plot",owner.toString(),position);
         assertTrue(repo.place(next).join());
+        // A plot member may place a spawner bought by someone else, and it becomes his token; a copy still fails.
+        UUID gift=UUID.randomUUID(),member=UUID.randomUUID();
+        database.query(sql->{repo.issue(sql,gift,owner,SpawnerCatalog.SKELETON);return null;}).join();
+        var there=new SpawnerRepository.Position(position.world(),5,64,15);
+        var byMember=new SpawnerRepository.Device(gift,member,SpawnerCatalog.SKELETON,"plot",owner.toString(),there);
+        assertTrue(repo.place(byMember).join());
+        assertTrue(repo.placed().join().contains(byMember));
+        assertFalse(repo.place(new SpawnerRepository.Device(gift,owner,SpawnerCatalog.SKELETON,"plot",owner.toString(),
+                new SpawnerRepository.Position(position.world(),9,64,15))).join());
     }
 
     @Test void levelsShortenTheWaitAndNeverWeakenASpawner() {

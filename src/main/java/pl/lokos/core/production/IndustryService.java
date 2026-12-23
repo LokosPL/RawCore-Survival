@@ -301,8 +301,10 @@ public final class IndustryService implements Listener,AutoCloseable {
         Player player=event.getPlayer();
         var plot=plots.at(event.getBlockPlaced().getLocation());
         String problem=null;
-        if(!active.test(player)||player.getGameMode()!=org.bukkit.GameMode.SURVIVAL||plot==null||!plot.permitted(player.getUniqueId(),"buduj"))
-            problem="Postaw to urządzenie na działce, na której możesz budować.";
+        if(plot==null)problem="To urządzenie postawisz tylko na działce.";
+        else if(!plots.mayUse(player,plot,"buduj"))problem="Nie masz prawa budowania na tej działce. Włączy je właściciel: /dzialka → Ekipa i uprawnienia.";
+        else if(player.getGameMode()!=org.bukkit.GameMode.SURVIVAL)problem="To urządzenie postawisz w trybie Survival.";
+        else if(!active.test(player))problem="Nie możesz teraz postawić urządzenia. Skończ walkę i spróbuj ponownie.";
         else{
             var industry=plots.state().meta(plot.id()).industry();
             if(industry.count(kind)>=kind.limit())problem=kind==Kind.SPRZEDAWCA?"Na działce może stać tylko jeden AutoSprzedawca.":"Limit na działkę: "+kind.limit()+"× "+kind.label()+".";

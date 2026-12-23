@@ -43,6 +43,7 @@ import pl.lokos.core.market.MarketCategory;
 import pl.lokos.core.market.MarketItemCodec;
 import pl.lokos.core.market.MarketService;
 import pl.lokos.core.plots.PlotsManager;
+import pl.lokos.core.plots.PlotsState;
 import pl.lokos.core.security.GuiInteractionPolicy;
 
 public final class SpawnerService implements Listener, AutoCloseable {
@@ -262,12 +263,14 @@ public final class SpawnerService implements Listener, AutoCloseable {
         event.setCancelled(true);
         Player player=event.getPlayer();
         var plot=plots.at(block.getLocation());
-        if(!ready||!active.test(player)||plot==null||!plot.permitted(player.getUniqueId(),"buduj")
-                ||player.getGameMode()!=org.bukkit.GameMode.SURVIVAL||event.getHand()!=EquipmentSlot.HAND
-                ||placed.containsKey(at)||!changing.add(at)){
-            Messages.error(player,"Spawner postawisz w trybie Survival na działce z uprawnieniami do budowania.");
-            return;
-        }
+        String problem=!ready?"Spawnery jeszcze się wczytują. Spróbuj za chwilę."
+                :plot==null?"Spawner postawisz tylko na działce."
+                :!plots.mayUse(player,plot,"buduj")?"Nie masz prawa budowania na tej działce. Włączy je właściciel: /dzialka → Ekipa i uprawnienia."
+                :player.getGameMode()!=org.bukkit.GameMode.SURVIVAL?"Spawner postawisz w trybie Survival."
+                :event.getHand()!=EquipmentSlot.HAND?"Weź spawner do głównej ręki, a nie do drugiej."
+                :!active.test(player)?"Nie możesz teraz postawić spawnera. Skończ walkę i spróbuj ponownie."
+                :placed.containsKey(at)||!changing.add(at)?"To miejsce jeszcze się zapisuje. Spróbuj za chwilę.":null;
+        if(problem!=null){Messages.error(player,problem);return;}
         long plotCount=placed.values().stream().filter(d->d.plot().equals(plot.id())).count();
         long ownerCount=placed.values().stream().filter(d->d.owner().equals(plot.owner())).count();
         if(plotCount>=4||ownerCount>=6){
@@ -291,7 +294,7 @@ public final class SpawnerService implements Listener, AutoCloseable {
             if(error!=null||stored==null){
                 clearPending(desired);
                 if(error!=null)failure(player,"Nie potwierdzono aktywacji spawnera.",error);
-                else Messages.error(player,"Ten spawner jest już aktywny lub należy do innego gracza.");
+                else Messages.error(player,"Ten spawner stoi już w innym miejscu.");
                 return;
             }
             placed.replace(at,desired,stored);
@@ -309,13 +312,18 @@ public final class SpawnerService implements Listener, AutoCloseable {
         }));
     }
 
+    /** Members with the right to break, or an ally taking back the spawner he put here himself. */
+    private boolean mayDismantle(Player player,PlotsState.Plot plot,SpawnerRepository.Device device){
+        return plot.permitted(player.getUniqueId(),"niszcz")
+                ||device.holder().equals(player.getUniqueId())&&plots.mayUse(player,plot,"niszcz");
+    }
     private boolean replay(Player player,Block block,Block against,SpawnerRepository.Device device){
         if(!player.isOnline()||!active.test(player)||player.getWorld()!=block.getWorld()
                 ||!block.getWorld().isChunkLoaded(block.getX()>>4,block.getZ()>>4)
                 ||player.getLocation().distanceSquared(block.getLocation())>49||!block.getType().isAir())return false;
         var plot=plots.at(block.getLocation());
         var held=player.getInventory().getItemInMainHand();
-        if(plot==null||!plot.id().equals(device.plot())||!plot.permitted(player.getUniqueId(),"buduj")
+        if(plot==null||!plot.id().equals(device.plot())||!plots.mayUse(player,plot,"buduj")
                 ||!device.serial().toString().equals(serial(held)))return false;
         var old=block.getState();
         block.setType(Material.SPAWNER,false);
@@ -361,7 +369,7 @@ public final class SpawnerService implements Listener, AutoCloseable {
         Player player=event.getPlayer();
         var plot=plots.at(block.getLocation());
         if(device==null||!marker.equals(device.serial().toString())||plot==null||!plot.id().equals(device.plot())
-                ||!plot.permitted(player.getUniqueId(),"niszcz")||!active.test(player)
+                ||!mayDismantle(player,plot,device)||!active.test(player)
                 ||player.getInventory().getItemInMainHand().getEnchantmentLevel(Enchantment.SILK_TOUCH)<1
                 ||!changing.add(at)){
             Messages.error(player,"Do demontażu potrzebujesz Jedwabnego Dotyku oraz uprawnień działki.");
