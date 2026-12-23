@@ -49,7 +49,7 @@ public final class CommandHelpMenu implements Listener {
     private boolean usable(Player p){return plugin.isEnabled()&&p.isOnline()&&allowed.test(p);}
     private List<CommandDocs.Doc> visible(Player p){
         return catalog.registeredIdentifiers().stream().filter(id->catalog.documentedFor(p,id))
-                .map(CommandDocs::get).filter(Objects::nonNull)
+                .map(id->catalog.docFor(p,id)).filter(Objects::nonNull)
                 .sorted(Comparator.comparing(CommandDocs.Doc::group).thenComparing(CommandDocs.Doc::id)).toList();
     }
     private View view(Player p,String caption){
@@ -130,7 +130,7 @@ public final class CommandHelpMenu implements Listener {
     }
     private void detail(Player p,String id,int groupPage,int requested){
         if(!usable(p)||!catalog.documentedFor(p,id))return;
-        var doc=CommandDocs.get(id);if(doc==null)return;
+        var doc=catalog.docFor(p,id);if(doc==null)return;
         var definition=catalog.get(id);
         List<Card> cards=new ArrayList<>();
         addCards(cards,"Składnia i argumenty",doc.usage(),4);

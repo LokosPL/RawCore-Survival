@@ -147,7 +147,9 @@ public final class CoreCommandVisibilityListener implements Listener {
         if("core.helpop.use".equals(legacy)||"core.event.info".equals(legacy))return true;
         if("core.antycheat.admin".equals(legacy))
             return CoreAccess.allowed(player,ranks,permission,true)
-                    || CoreAccess.allowed(player,ranks,"core.antycheat.alerts",false);
+                    || CoreAccess.allowed(player,ranks,"core.antycheat.alerts",false)
+                    || CoreAccess.allowed(player,ranks,"core.antycheat.view",false)
+                    || CoreAccess.allowed(player,ranks,"core.antycheat.punish",false);
         return CoreAccess.allowed(player,ranks,permission,adminNodes.contains(permission));
     }
 
