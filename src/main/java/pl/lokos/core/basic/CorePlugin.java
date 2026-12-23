@@ -1751,8 +1751,8 @@ public final class CorePlugin extends JavaPlugin {
             livingWorldGuide.section(33,org.bukkit.Material.BELL,"Powiadomienia","Ustaw własne ogłoszenia eventów i innych mechanik.",p->{if(notifications!=null)notifications.open(p);});
             events.setWorldGuide(livingWorldGuide::open);seasonEvents.setWorldGuide(livingWorldGuide::open);getServer().getPluginManager().registerEvents(livingWorldGuide,this);
             events.elites().setPassKills((id,source)->{battlePass.awardExpedition(id,source,2500);if(!eventBridge.enabled())journey.verified(id,"titan",source);});
-            abyss.setPassSinks((id,source)->{battlePass.awardExpedition(id,source,20000);journey.verified(id,"abyss",source);if(source.startsWith("dragon:"))journey.verified(id,"dragon",source);expeditions.verified(id,source);},
-                    (id,source)->{battlePass.awardExpedition(id,source,2000);journey.verified(id,"abyss",source);expeditions.verified(id,source);});
+            abyss.setPassSinks((id,source)->{battlePass.awardExpedition(id,source,20000);journey.verified(id,"abyss",source);{var member=getServer().getPlayer(id);if(member!=null)settlements.worked(member,"abyss",1);}if(source.startsWith("dragon:"))journey.verified(id,"dragon",source);expeditions.verified(id,source);},
+                    (id,source)->{battlePass.awardExpedition(id,source,2000);journey.verified(id,"abyss",source);{var member=getServer().getPlayer(id);if(member!=null)settlements.worked(member,"abyss",1);}expeditions.verified(id,source);});
             events.setSurvivalMeteor((id,source)->{if(!eventBridge.enabled())journey.verified(id,"meteor",source);});
         }catch(IOException error){
             getLogger().severe("Nie można uruchomić eventów, skrzyń lub granicy: "+error.getMessage());

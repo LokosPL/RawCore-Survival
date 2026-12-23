@@ -337,6 +337,9 @@ public final class QuestRepository {
             if(supplies)eventBridge.prepareProducer(c,id,m.name,at);
             String farm=supplies?memberFarm(c,id):"";
             new pl.lokos.core.journey.SurvivalProgressRepository(db).completedActivity(c,id,m.name,"contract",1,at);
+            // Joins the payout transaction: one finished job gives settlement points exactly once.
+            var home=pl.lokos.core.plots.PlotMembershipProjection.member(c,db.dialect().sqlite(),id,"",true);
+            if(home!=null)new pl.lokos.core.journey.SettlementRepository(db).contribute(c,home.plot(),"contract",1);
             if(!farm.isEmpty())eventBridge.confirmDuring(c,id,m.name,"supply:"+j.id,
                     pl.lokos.core.events.integration.EventActivityKind.SETTLEMENT_SUPPLY_ORDER_COMPLETED,Map.of("plot",farm));
             if(newRecord&&s.completed%10==0){CrateType key=s.completed==50?CrateType.SPECJALNA:s.completed>=30?CrateType.PREMIUM:CrateType.ZWYKLA;KeyInbox.creditInTransaction(c,db.dialect().sqlite(),id,key,1);}
