@@ -152,9 +152,8 @@ public final class CosmeticService implements Listener {
         Map<Slot,String> worn=equipped.getOrDefault(id,Map.of());
         Cosmetic hat=CosmeticCatalog.get(worn.get(Slot.HAT));
         Cosmetic wings=CosmeticCatalog.get(worn.get(Slot.WINGS));
-        // ItemDisplay models have no Bukkit collision box. Use their configured
-        // origin and scale to estimate how much of the head area they cover.
-        double hatSpace=hat==null?0:Math.clamp(hat.offsetY()+hat.scale()*.75,.40,1.15);
+        // Real top of every hat model. The name stands just above it; low hats leave the name where it always is.
+        double hatSpace=hat==null?0:CosmeticCatalog.nameLift(hat.id());
         double wingSpace=wings==null?0:Math.max(0,wings.offsetY()+wings.scale()*.5-.40);
         return Math.max(hatSpace,wingSpace);
     }

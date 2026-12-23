@@ -44,6 +44,11 @@ public final class CrateAdminCommand implements BasicCommand {
                 Messages.info(sender,manager.giveawayStatus());
                 return;
             }
+            if(args.length<=2&&args[0].equalsIgnoreCase("rozdanie")){
+                if(args.length==2&&!args[1].equalsIgnoreCase("stop"))throw new IllegalArgumentException("Użyj: /skrzynia rozdanie albo /skrzynia rozdanie stop.");
+                manager.keyRain(sender,args.length==1);
+                return;
+            }
             if(args.length==1&&args[0].equalsIgnoreCase("lista")){
                 Messages.info(sender,"Postawione skrzynie: "+manager.state().crates().size());
                 return;
@@ -126,6 +131,7 @@ public final class CrateAdminCommand implements BasicCommand {
         Messages.line(sender,"&#70D6E8/skrzynia usun &#A8B7C9— usuń skrzynię, na którą patrzysz");
         Messages.line(sender,"&#70D6E8/skrzynia klucz <typ> <nick> [1-64]");
         Messages.line(sender,"&#70D6E8/skrzynia klucz <typ> * <1-64> <sekundy> — rozdanie online");
+        Messages.line(sender,"&#70D6E8/skrzynia rozdanie [stop] &#A8B7C9— 10 minut: klucze zwykłe i specjalne pojawiają się na spawnie");
         Messages.line(sender,"&#70D6E8/skrzynia anuluj — anulowanie rozdania");
         Messages.line(sender,"&#A8B7C9Typy: &#FFE47A"+String.join(", ",CrateType.names()));
         Messages.line(sender,"&#A8B7C9W GUI: &#70D6E8LPM &#A8B7C9= blok skrzyni, &#FFE47APPM &#A8B7C9= klucz, &#FFE47AShift+PPM &#A8B7C9= 16 kluczy.");
@@ -133,7 +139,8 @@ public final class CrateAdminCommand implements BasicCommand {
     @Override public Collection<String> suggest(CommandSourceStack source,String[] args){
         if(!canUse(source.getSender())||args.length==0)return List.of();
         List<String> values=new ArrayList<>();
-        if(args.length==1)values.addAll(List.of("gui","lista","status","usun","klucz","anuluj"));
+        if(args.length==1)values.addAll(List.of("gui","lista","status","usun","klucz","rozdanie","anuluj"));
+        else if(args.length==2&&args[0].equalsIgnoreCase("rozdanie"))values.add("stop");
         else if(args.length==2&&args[0].equalsIgnoreCase("klucz"))
             values.addAll(CrateType.names());
         else if(args.length==3&&args[0].equalsIgnoreCase("klucz")){

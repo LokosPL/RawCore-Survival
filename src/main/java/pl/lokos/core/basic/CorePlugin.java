@@ -570,6 +570,7 @@ public final class CorePlugin extends JavaPlugin {
     private pl.lokos.core.production.SpawnerService spawnerService;
     private pl.lokos.core.production.RawStoneService rawStoneService;
     private pl.lokos.core.production.IndustryService industryService;
+    private pl.lokos.core.crates.KeyRain keyRain;
     private pl.lokos.core.onboarding.StarterKitService starterKits;
     private pl.lokos.core.market.CoinflipService coinflipService;
     private pl.lokos.core.market.BankSafeService bankSafe;
@@ -1510,6 +1511,9 @@ public final class CorePlugin extends JavaPlugin {
             events.setKeyInbox(inbox);
             seasonEvents.setKeyInbox(inbox);
             crates.setKeyInbox(inbox);
+            keyRain=new pl.lokos.core.crates.KeyRain(this,crates,regionManager,bossBars,
+                    p->(sessionGate==null||sessionGate.authenticated(p.getUniqueId()))&&(staffChecks==null||!staffChecks.restricted(p.getUniqueId())));
+            crates.setKeyRain((sender,start)->{if(start)keyRain.start(sender);else keyRain.stop(sender);},keyRain::running);
             crateBattles=services.register(pl.lokos.core.crates.CrateBattles.class,
                     new pl.lokos.core.crates.CrateBattles(this,crates,database,getDataFolder().toPath()));
             crates.setBattles(crateBattles);
@@ -3177,6 +3181,7 @@ public final class CorePlugin extends JavaPlugin {
         if(marketOrders!=null)marketOrders.close();
         if(buildingShopMenu!=null)buildingShopMenu.close();
         if(industryService!=null)industryService.close();
+        if(keyRain!=null)keyRain.close();
         if(spawnerService!=null)spawnerService.close();
         if(rawStoneService!=null)rawStoneService.close();
         buildingShop=null;buildingShopMenu=null;

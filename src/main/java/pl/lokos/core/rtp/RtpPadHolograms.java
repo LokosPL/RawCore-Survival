@@ -129,11 +129,25 @@ public final class RtpPadHolograms implements Listener,AutoCloseable {
                 long now=System.currentTimeMillis();
                 if(standing>=2&&now-activationTimes.getOrDefault(pad.id(),0L)>=8_000L){
                     activationTimes.put(pad.id(),now);
-                    groupActivator.accept(block);
+                    // One pad that cannot start must not freeze the counters of the pads after it.
+                    try{groupActivator.accept(block);}
+                    catch(RuntimeException failure){plugin.getLogger().log(Level.WARNING,"RTP: start grupy na płycie "+pad.id()+" nie powiódł się",failure);}
                 }
             }
         }
     }
+
+    /**
+     * Who is counted on the sign. A session is renewed over the network every few seconds; during a short gap in the
+     * renewal the player still stands there, so the sign must not drop to 0. The teleport itself checks strictly.
+     */
+    private final Map<UUID,Long> confirmed=new HashMap<>();
+    private boolean present(org.bukkit.entity.Player player){
+        long now=System.currentTimeMillis();
+        if(eligible.test(player)){confirmed.put(player.getUniqueId(),now);return true;}
+        return now-confirmed.getOrDefault(player.getUniqueId(),0L)<30_000L;
+    }
+    @EventHandler public void forget(org.bukkit.event.player.PlayerQuitEvent event){confirmed.remove(event.getPlayer().getUniqueId());}
 
     private void createOrUpdate(RtpPadRepository.Pad pad,World world){
         TextDisplay display=displays.get(pad.id());
@@ -174,7 +188,7 @@ public final class RtpPadHolograms implements Listener,AutoCloseable {
             Location origin=new Location(world,pad.x(),pad.y(),pad.z());
             long nearby=world.getNearbyPlayers(center,7.0).stream()
                     .filter(p->p.isOnline()&&!p.isDead()
-                            &&eligible.test(p)&&RtpTransferService.inGroupArea(p.getLocation(),origin)).count();
+                            &&present(p)&&RtpTransferService.inGroupArea(p.getLocation(),origin)).count();
             label+="\n&#FFE47AW obszarze: &#89E5B0"+Math.min(25,nearby)+"&#BBC8D7/25";
         }
         var text=Colors.color(label);

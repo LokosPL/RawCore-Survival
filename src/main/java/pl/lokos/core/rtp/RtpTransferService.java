@@ -110,14 +110,14 @@ public final class RtpTransferService implements Listener {
                 Objects.equals(t.signature,signedTile(block));
     }
     /**
-     * RTP group footprint: a 7x7 horizontal square around the barrel, with
-     * a tolerant vertical band. All scanning, holograms and countdown checks
+     * RTP group footprint: a 7x7 horizontal square around the barrel (with the
+     * width of a player standing on its edge) and a tolerant vertical band. All scanning, holograms and countdown checks
      * must use this SAME predicate (no sneaking or clicking).
      */
     static boolean inGroupArea(Location point,Location pad){
         return point!=null&&pad!=null&&point.getWorld()==pad.getWorld()
-                &&Math.abs(point.getX()-(pad.getBlockX()+0.5))<=3.5
-                &&Math.abs(point.getZ()-(pad.getBlockZ()+0.5))<=3.5
+                &&Math.abs(point.getX()-(pad.getBlockX()+0.5))<=3.8
+                &&Math.abs(point.getZ()-(pad.getBlockZ()+0.5))<=3.8
                 &&Math.abs(point.getY()-(pad.getBlockY()+0.5))<=3.0;
     }
     private boolean membersPresent(Transfer t) {
