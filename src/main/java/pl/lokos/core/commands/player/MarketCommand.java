@@ -37,7 +37,7 @@ public final class MarketCommand implements BasicCommand {
             }
             case "obserwuj" -> {
                 if(args.length!=2){
-                    service.message(player,"&#FFE47A/market obserwuj <DIAMOND|MINERALS>");
+                    service.message(player,"&#70D6E8/ah obserwuj <przedmiot>&#E8EEF6, np. &#70D6E8/ah obserwuj diamond");
                     return;
                 }
                 service.watch(player,args[1]);
@@ -60,7 +60,7 @@ public final class MarketCommand implements BasicCommand {
             case "szukaj" -> {
                 String text=String.join(" ",java.util.Arrays.copyOfRange(args,1,args.length)).strip();
                 if(text.isBlank()||text.length()>40){
-                    service.message(player,"&#FFE47AUżyj: /market szukaj <nazwa lub nick>");
+                    service.message(player,"&#70D6E8/ah szukaj <nazwa lub nick>&#E8EEF6, np. &#70D6E8/ah szukaj diament");
                     return;
                 }
                 menu.browse(player,MarketCategory.ALL,MarketSort.NEWEST,0,text);
@@ -73,8 +73,8 @@ public final class MarketCommand implements BasicCommand {
         var orders=menu.orders();
         if(orders==null){service.message(player,"&#FF727FZamówienia kupna są teraz wyłączone.");return;}
         if(args.length!=4){
-            service.message(player,"&#FFE47AUżyj: /rynek kupie <przedmiot|reka> <ilość> <cena za sztukę>");
-            service.message(player,"&#A8B7C9Przykład: &f/rynek kupie diamond 64 9 &#A8B7C9(64 diamenty po 9 $)");
+            service.message(player,"&#70D6E8/ah kupie <przedmiot|reka> <ilość> <cena za sztukę>");
+            service.message(player,"&#BBC8D7Przykład: &#70D6E8/ah kupie diamond 64 9 &#BBC8D7(64 diamenty po 9 $)");
             return;
         }
         org.bukkit.Material material=args[1].equalsIgnoreCase("reka")||args[1].equalsIgnoreCase("ręka")
@@ -95,29 +95,38 @@ public final class MarketCommand implements BasicCommand {
         // Market owns the order lifecycle; the command only parses input.
         orders.service().create(player,material,amount,unit,null);
     }
-    private static final List<String> ORDER_HINTS=List.of("reka","diamond","iron_ingot","gold_ingot",
-            "emerald","coal","redstone","lapis_lazuli","obsidian","oak_log","wheat","sugar_cane");
+    static final List<String> ACTIONS=List.of("moje","skrzynka","szukaj","kupie","zamowienia","sklep","promocje","skup","obserwuj","obserwowane");
+    /** "reka" and every item with a Polish name, written as the game writes it. */
+    static final List<String> ORDER_HINTS=java.util.stream.Stream.concat(java.util.stream.Stream.of("reka"),
+            pl.lokos.core.market.MarketMaterialNames.known().stream().map(m->m.toLowerCase(java.util.Locale.ROOT)).sorted()).toList();
+    /** Single words of the Polish names: /ah szukaj żel → żelaza. */
+    static final List<String> SEARCH_WORDS=pl.lokos.core.market.MarketMaterialNames.known().stream()
+            .flatMap(m->java.util.Arrays.stream(pl.lokos.core.market.MarketMaterialNames.name(m).split(" ")))
+            .filter(word->word.length()>2).map(word->word.toLowerCase(java.util.Locale.ROOT)).distinct().sorted().toList();
     private void usage(Player player){
-        service.message(player,"&#FFE47A/market, /market moje, "+
-                "/market skrzynka, /market szukaj <tekst>, /market obserwuj <typ>");
-        service.message(player,"&#FFE47A/market kupie <przedmiot> <ilość> <cena>, /market zamowienia, /sklep rotacja");
-        service.message(player,"&#FFE47A/sklep kup, /sklep promocje, /sklep skup");
-    }
-    public static List<String> filterSuggestions(Collection<String> candidates,String input){
-        if(input==null)return List.of();
-        String prefix=input.toLowerCase(java.util.Locale.ROOT);
-        return candidates.stream().filter(s->s.toLowerCase(java.util.Locale.ROOT)
-                .startsWith(prefix)).distinct().sorted().toList();
+        service.message(player,"&#70D6E8/ah &#BBC8D7otwiera rynek. To samo robi &#70D6E8/rynek&#BBC8D7.");
+        service.message(player,"&#70D6E8/ah moje &#BBC8D7• &#70D6E8/ah skrzynka &#BBC8D7• &#70D6E8/ah szukaj <nazwa>");
+        service.message(player,"&#70D6E8/ah kupie <przedmiot> <ilość> <cena> &#BBC8D7• &#70D6E8/ah zamowienia");
+        service.message(player,"&#70D6E8/ah sklep &#BBC8D7• &#70D6E8/ah promocje &#BBC8D7• &#70D6E8/ah skup &#BBC8D7• &#70D6E8/wystaw <ilość> <cena>");
     }
     @Override public Collection<String> suggest(CommandSourceStack source,String[] args){
         if(!(source.getSender() instanceof Player player)||!service.allowed(player))return List.of();
-        if(args.length==1)return filterSuggestions(
-                List.of("moje","skrzynka","szukaj","obserwuj","obserwowane","kupie","zamowienia"),args[0]);
-        if(args.length==2&&args[0].equalsIgnoreCase("kupie"))return filterSuggestions(ORDER_HINTS,args[1]);
-        if(args.length==3&&args[0].equalsIgnoreCase("kupie"))return filterSuggestions(List.of("16","32","64","128","256"),args[2]);
-        if(args.length==4&&args[0].equalsIgnoreCase("kupie"))return filterSuggestions(List.of("1","5","10"),args[3]);
-        if(args.length==2&&args[0].equalsIgnoreCase("obserwuj"))
-            return filterSuggestions(MarketService.watchSuggestions(),args[1]);
-        return List.of();
+        String action=args.length==0?"":args[0].toLowerCase(java.util.Locale.ROOT),typed=args.length==0?"":args[args.length-1];
+        if(args.length<=1)return pl.lokos.core.helpers.Suggest.filter(ACTIONS,typed);
+        return pl.lokos.core.helpers.Suggest.filter(switch(action){
+            case "szukaj" -> {
+                var hints=new java.util.ArrayList<>(SEARCH_WORDS);
+                if(args.length==2)hints.addAll(pl.lokos.core.helpers.Suggest.players(player));
+                yield hints;
+            }
+            case "kupie","kup","zamow" -> switch(args.length){
+                case 2 -> ORDER_HINTS;
+                case 3 -> List.of("16","32","64","128","256","576","2304");
+                case 4 -> List.of("1","2","5","10","25","50","100");
+                default -> List.<String>of();
+            };
+            case "obserwuj" -> args.length==2?MarketService.watchSuggestions():List.<String>of();
+            default -> List.<String>of();
+        },typed);
     }
 }

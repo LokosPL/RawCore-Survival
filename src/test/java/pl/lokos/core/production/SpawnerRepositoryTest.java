@@ -62,6 +62,13 @@ class SpawnerRepositoryTest {
         assertTrue(repo.placed().join().contains(byMember));
         assertFalse(repo.place(new SpawnerRepository.Device(gift,owner,SpawnerCatalog.SKELETON,"plot",owner.toString(),
                 new SpawnerRepository.Position(position.world(),9,64,15))).join());
+        // A bought spawner gets its number when it is placed; a cancelled placing leaves nothing behind.
+        var bought=new SpawnerRepository.Device(UUID.randomUUID(),member,SpawnerCatalog.SKELETON,"plot",owner.toString(),
+                new SpawnerRepository.Position(position.world(),12,64,15));
+        assertTrue(repo.placeNew(bought).join());
+        assertEquals(bought,repo.stored(bought).join());
+        assertTrue(repo.forget(bought).join());
+        assertFalse(repo.placed().join().contains(bought));
     }
 
     @Test void levelsShortenTheWaitAndNeverWeakenASpawner() {

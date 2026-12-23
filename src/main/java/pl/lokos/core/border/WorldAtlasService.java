@@ -504,7 +504,7 @@ public final class WorldAtlasService implements Listener,AutoCloseable {
             marker=world.spawn(d.anchor,TextDisplay.class,e->{
                 e.setPersistent(false);e.setVisibleByDefault(false);e.setGravity(false);e.setInvulnerable(true);
                 e.setBillboard(Display.Billboard.VERTICAL);e.setSeeThrough(true);e.setShadowed(true);e.setAlignment(TextDisplay.TextAlignment.CENTER);
-                e.setDefaultBackground(false);e.setBackgroundColor(Color.fromARGB(150,12,16,22));e.setTextOpacity((byte)-1);
+                e.setDefaultBackground(false);e.setBackgroundColor(Color.fromARGB(0,0,0,0));e.setTextOpacity((byte)-1);
                 e.setLineWidth(200);e.setViewRange(4f);e.setBrightness(new Display.Brightness(15,15));
                 e.setTransformation(new org.bukkit.util.Transformation(new org.joml.Vector3f(),new org.joml.Quaternionf(),new org.joml.Vector3f(4f),new org.joml.Quaternionf()));
             });

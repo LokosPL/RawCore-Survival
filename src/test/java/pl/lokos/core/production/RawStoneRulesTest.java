@@ -5,6 +5,14 @@ import java.util.HashMap;
 import static org.junit.jupiter.api.Assertions.*;
 
 class RawStoneRulesTest {
+    @Test void refuellingCostsSeveralCoalButNeverMoreThanTheGeneratorDigs(){
+        int[] cost={4,6,8,10,12};
+        for(int tier=1;tier<=5;tier++){
+            assertEquals(cost[tier-1],RawStoneRules.coal(tier));
+            for(RawStoneModule module:RawStoneModule.values())
+                assertTrue(module.hourly(tier,"COAL")/2>RawStoneRules.coal(tier),module+" "+tier);
+        }
+    }
     @Test void exactBasisPointsAndBoundedCombo(){
         var counts=new HashMap<String,Integer>();
         for(int i=0;i<10000;i++){

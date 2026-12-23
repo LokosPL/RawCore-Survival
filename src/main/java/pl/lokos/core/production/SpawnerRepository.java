@@ -58,6 +58,28 @@ final class SpawnerRepository {
         });
     }
 
+    /** The first placing of a bought spawner: it is registered together with its place, under a new number. */
+    CompletableFuture<Boolean> placeNew(Device device) {
+        return database.query("spawner_place_new",sql->{
+            var at=device.position();
+            try(var insert=sql.prepareStatement("INSERT INTO core_purchased_spawners(serial,holder_uuid,mob,plot_id,plot_owner,world_uuid,block_x,block_y,block_z) VALUES(?,?,?,?,?,?,?,?,?)")){
+                insert.setString(1,device.serial().toString());insert.setString(2,device.holder().toString());insert.setString(3,device.mob().name());
+                insert.setString(4,device.plot());insert.setString(5,device.owner());
+                insert.setString(6,at.world().toString());insert.setInt(7,at.x());insert.setInt(8,at.y());insert.setInt(9,at.z());
+                return insert.executeUpdate()==1;
+            }
+        });
+    }
+    /** The block could not be set, so the player still holds the bought item and its number never existed. */
+    CompletableFuture<Boolean> forget(Device device) {
+        return database.query("spawner_forget",sql->{
+            try(var delete=sql.prepareStatement("DELETE FROM core_purchased_spawners WHERE serial=?")){
+                delete.setString(1,device.serial().toString());
+                return delete.executeUpdate()==1;
+            }
+        });
+    }
+
     /** Level, statistics and pause belong to the serial, so they come back with a spawner placed again. */
     CompletableFuture<Device> stored(Device device) {
         return database.query("spawner_stored",sql->{

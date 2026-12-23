@@ -56,6 +56,7 @@ public final class KeyRain implements AutoCloseable {
         this.plugin=plugin;this.crates=crates;this.regions=regions;this.bars=bars;this.allowed=allowed;
     }
     static CrateType pick(int roll){return roll<SPECIAL_PERCENT?CrateType.SPECJALNA:CrateType.ZWYKLA;}
+    private static String heading(){return pl.lokos.core.helpers.TextWave.gradient("🔑 DESZCZ KLUCZY NA SPAWNIE",0xFFD06E,0xFFF0A9,true);}
     static String clock(long seconds){return seconds/60+":"+(seconds%60<10?"0":"")+seconds%60;}
     public boolean running(){return task!=null;}
 
@@ -64,7 +65,7 @@ public final class KeyRain implements AutoCloseable {
         if(!crates.giveawayFree()){Messages.error(sender,"Trwa inne rozdanie kluczy. Sprawdź /skrzynia status.");return;}
         if(centre()==null){Messages.error(sender,"Najpierw ustaw główny region spawnu i jego punkt startu.");return;}
         endsAt=System.currentTimeMillis()+SECONDS*1000L;nextDrop=0;spawned=0;taken=0;step=0;
-        bar=BossBar.bossBar(Colors.color("&#FFE47ADeszcz kluczy na spawnie!"),1f,BossBar.Color.YELLOW,BossBar.Overlay.PROGRESS);
+        bar=BossBar.bossBar(Colors.color(heading()),1f,BossBar.Color.YELLOW,BossBar.Overlay.NOTCHED_10);
         bars.setGlobal(BossBarHub.Slot.GIVEAWAY,bar,null);
         task=Bukkit.getScheduler().runTaskTimer(plugin,this::tick,1L,4L);
         var title=Title.title(Colors.color("&#FFE47A&lDESZCZ KLUCZY"),Colors.color("&#E8EEF6Szukaj kluczy na spawnie przez 10 minut!"),
@@ -93,7 +94,7 @@ public final class KeyRain implements AutoCloseable {
         if(now>=endsAt){finish(true);return;}
         long left=(endsAt-now+999)/1000;
         if(step++%5==0){
-            bar.name(Colors.color("&#FFE47ADeszcz kluczy na spawnie &#BBC8D7• &#E8EEF6leży teraz: &#89E5B0"+drops.size()+" &#BBC8D7• &#E8EEF6koniec za &#FFE47A"+clock(left)));
+            bar.name(Colors.color(heading()+" &r&#BBC8D7• &#FFFFFFleży teraz: &#89E5B0&l"+drops.size()+" &r&#BBC8D7• &#FFFFFFkoniec za &#FFE47A&l"+clock(left)));
             bar.progress(Math.clamp(left/(float)SECONDS,0f,1f));
         }
         if(now>=nextDrop&&drops.size()<MAX_ON_GROUND){nextDrop=now+EVERY_SECONDS*1000L;spawn(now);}

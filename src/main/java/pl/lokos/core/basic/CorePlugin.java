@@ -2489,8 +2489,7 @@ public final class CorePlugin extends JavaPlugin {
             buildingShopMenu=new pl.lokos.core.gui.market.BuildingShopMenu(this,marketService,sharedMarketMenu,buildingShop);
             sharedMarketMenu.setBuildingShop(buildingShopMenu);
             spawnerService=new pl.lokos.core.production.SpawnerService(this,database,economy,marketService,plots,canTravel);
-            buildingShopMenu.setSpawnerShop(spawnerService::open);
-            spawnerService.shopNavigation(buildingShopMenu::open,sharedMarketMenu::inbox);
+            buildingShopMenu.setSpawnerShop(spawnerService);
             getServer().getPluginManager().registerEvents(spawnerService,this);
             getServer().getScheduler().runTaskTimer(this,spawnerService::tick,20L,10L);
             rawStoneService=new pl.lokos.core.production.RawStoneService(this,database,plots,specialItems,marketService,economy,canTravel);
@@ -2499,6 +2498,7 @@ public final class CorePlugin extends JavaPlugin {
             getServer().getScheduler().runTaskTimer(this,rawStoneService::tick,20L,2L);
             industryService=new pl.lokos.core.production.IndustryService(this,plots,specialItems,economy,()->marketOrders,rawStoneService,spawnerService,canTravel);
             getServer().getPluginManager().registerEvents(industryService,this);
+            getServer().getPluginManager().registerEvents(new pl.lokos.core.production.DeviceJobSites(this),this);
             getServer().getPluginManager().registerEvents(buildingShopMenu,this);
             getServer().getPluginManager().registerEvents(marketService,this);
             getServer().getPluginManager().registerEvents(sharedMarketMenu,this);
@@ -2519,7 +2519,7 @@ public final class CorePlugin extends JavaPlugin {
                 String action=args.length==0?"kup":args[0].toLowerCase(java.util.Locale.ROOT);
                 switch(action){
                     case "kup","bloki" -> buildingShopMenu.open(player);
-                    case "spawnery" -> spawnerService.open(player);
+                    case "spawnery" -> buildingShopMenu.openSpawners(player);
                     case "rotacja","skup" -> {if(marketOrdersMenu!=null)marketOrdersMenu.openDemand(player);}
                     case "promocje" -> serverMarketMenu.openBuildingShop(player,true);
                     default -> pl.lokos.core.helpers.Messages.usage(player,"/sklep [kup|spawnery|rotacja|promocje]");

@@ -28,14 +28,13 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.block.*;
 import org.bukkit.event.entity.EntityExplodeEvent;
 import org.bukkit.event.entity.SpawnerSpawnEvent;
-import org.bukkit.event.inventory.InventoryClickEvent;
-import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.inventory.*;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
 import pl.lokos.core.database.DatabaseExecutor;
 import pl.lokos.core.economy.EconomyManager;
+import pl.lokos.core.gui.market.BuildingShopMenu;
 import pl.lokos.core.helpers.Colors;
 import pl.lokos.core.helpers.GuiTheme;
 import pl.lokos.core.helpers.Messages;
@@ -44,13 +43,11 @@ import pl.lokos.core.market.MarketItemCodec;
 import pl.lokos.core.market.MarketService;
 import pl.lokos.core.plots.PlotsManager;
 import pl.lokos.core.plots.PlotsState;
-import pl.lokos.core.security.GuiInteractionPolicy;
 
-public final class SpawnerService implements Listener, AutoCloseable {
+public final class SpawnerService implements Listener, AutoCloseable, BuildingShopMenu.SpawnerShop {
     private static final NamespacedKey SERIAL = new NamespacedKey("core","production_spawner");
     private static final NamespacedKey MOB = new NamespacedKey("core","production_spawner_mob");
-    private static final int[] SLOTS={28,29,30,31,32,33,34,37,38,39,40,41,42,43};
-    private static final int[] QUANTITIES={1,16,64};
+    private static final int PLOT_LIMIT=4,OWNER_LIMIT=6;
     private final JavaPlugin plugin;
     private final SpawnerRepository repository;
     private final EconomyManager economy;
@@ -81,13 +78,6 @@ public final class SpawnerService implements Listener, AutoCloseable {
         }));
     }
 
-    private record Order(SpawnerCatalog mob,int quantity,int unit,UUID id){}
-    private static final class Menu implements InventoryHolder {
-        Inventory inventory;
-        final Map<Integer,java.util.function.Consumer<Player>> actions=new HashMap<>();
-        boolean submitted;
-        @Override public Inventory getInventory(){return inventory;}
-    }
     private int price(SpawnerCatalog mob){return Math.clamp(plugin.getConfig().getInt("production.spawners."+mob.name()+".price",mob.dollars),mob.dollars,1_000_000);}
     private int interval(SpawnerCatalog mob){return Math.clamp(plugin.getConfig().getInt("production.spawners."+mob.name()+".seconds",mob.seconds),mob.seconds,3600);}
     private int nearbyLimit(){return Math.clamp(plugin.getConfig().getInt("production.spawners.nearby-limit",6),1,12);}
@@ -97,142 +87,66 @@ public final class SpawnerService implements Listener, AutoCloseable {
     }
     private boolean performance(){return Bukkit.getTPS()[0]>=18&&Bukkit.getAverageTickTime()<45;}
 
-    private java.util.function.Consumer<Player> shop=Player::closeInventory,inbox=Player::closeInventory;
-    public void shopNavigation(java.util.function.Consumer<Player> shop,java.util.function.Consumer<Player> inbox){
-        this.shop=shop;
-        this.inbox=inbox;
-    }
-
-    private Menu frame(Player player,java.util.function.Consumer<Player> back){
-        Menu menu=new Menu();
-        menu.inventory=Bukkit.createInventory(menu,54,Colors.guiTitle("SKLEP SERWERA"));
-        pl.lokos.core.helpers.ProfileGuiStyle.fill(menu.inventory);
-        put(menu,4,GuiTheme.button(Material.GOLD_INGOT,"&#FFE47A&lTWOJE PIENIĄDZE",
-                "&#E8EEF6Saldo: &#FFE47A"+money(economy.money(player.getUniqueId()))),null);
-        put(menu,6,GuiTheme.button(Material.SPAWNER,"&#FFE47A&lSPAWNERY MOBÓW"),this::open);
-        put(menu,8,GuiTheme.action(Material.BARRIER,"&#FF727FZamknij sklep"),Player::closeInventory);
-        put(menu,48,GuiTheme.action(Material.ARROW,"&#70D6E8Powrót"),back);
-        put(menu,50,GuiTheme.button(Material.CHEST,"&#FFE47ASKRZYNKA RYNKU"),inbox);
-        return menu;
-    }
-
-    private static void put(Menu menu,int slot,ItemStack icon,java.util.function.Consumer<Player> action){
-        menu.inventory.setItem(slot,icon);
-        if(action!=null)menu.actions.put(slot,action);
-    }
-
     private static String money(long cents){return EconomyManager.format(cents)+" $";}
 
-    public void open(Player player){
-        if(!ready||!market.allowed(player)){
-            Messages.info(player,"Sklep spawnerów chwilowo niedostępny.");
-            return;
-        }
-        Menu menu=frame(player,shop);
-        int index=0;
-        for(var mob:SpawnerCatalog.values()){
-            put(menu,SLOTS[index++],GuiTheme.button(Material.SPAWNER,"&#FFE47ASpawner • "+mob.label,
-                    "&#E8EEF6Cena: &#FFE47A"+money(price(mob)*100L),
-                    "&#BBC8D7Próba spawnu co "+interval(mob)+" s.",
-                    "&#89E5B0Kliknij, aby wybrać ilość."),p->quantity(p,mob));
-        }
-        player.openInventory(menu.inventory);
+    // ---- sale: the same pages, quantities and delivery as every other product of /sklep --------------------------
+    @Override public List<BuildingShopMenu.Offer> offers(){
+        return java.util.Arrays.stream(SpawnerCatalog.values()).map(mob->new BuildingShopMenu.Offer(mob.name(),mob.label,price(mob)*100L,List.of(
+                "&#E8EEF6Moby co: &#FFE47A"+interval(mob)+" s",
+                "&#E8EEF6Ile naraz: &#FFE47A"+SpawnerCatalog.fewest(1)+"–"+SpawnerCatalog.most(1),
+                "&#BBC8D7Działa, gdy ktoś z ekipy stoi do 16 bloków od niego.",
+                "&#89E5B0Po postawieniu ulepszysz go do "+SpawnerCatalog.MAX_LEVEL+". poziomu.",
+                "&#FFB366Na działce mogą stać "+PLOT_LIMIT+" spawnery, razem masz ich "+OWNER_LIMIT+"."))).toList();
     }
-
-    private void quantity(Player player,SpawnerCatalog mob){
-        Menu menu=frame(player,this::open);
-        put(menu,22,GuiTheme.button(Material.SPAWNER,"&#FFE47ASpawner • "+mob.label,
-                "&#BBC8D7Urządzenie produkcyjne na działkę."),null);
-        for(int i=0;i<QUANTITIES.length;i++){
-            int count=QUANTITIES[i],unit=price(mob);
-            ItemStack icon=GuiTheme.button(Material.SPAWNER,"&#FFE47A"+count+" szt.",
-                    "&#E8EEF6Do zapłaty: &#FFE47A"+money(unit*100L*count));
-            icon.setAmount(count);
-            put(menu,29+i*2,icon,p->confirmation(p,new Order(mob,count,price(mob),UUID.randomUUID())));
-        }
-        player.openInventory(menu.inventory);
-    }
-
-    private void confirmation(Player player,Order order){
-        Menu menu=frame(player,p->quantity(p,order.mob()));
-        long cost=order.unit()*100L*order.quantity();
-        put(menu,22,GuiTheme.button(Material.SPAWNER,"&#FFE47ASpawner • "+order.mob().label,
-                "&#E8EEF6Ilość: &#FFE47A"+order.quantity()+" szt.",
-                "&#E8EEF6Cena: &#FFE47A"+money(cost),
-                "&#BBC8D7Zakupy trafią do skrzynki rynku."),null);
-        if(economy.money(player.getUniqueId())<cost){
-            put(menu,30,GuiTheme.button(Material.GRAY_DYE,"&#FFB366ZA MAŁO PIENIĘDZY",
-                    "&#E8EEF6Potrzebujesz: "+money(cost)),null);
-        }else put(menu,30,GuiTheme.button(Material.LIME_DYE,"&#89E5B0&lPOTWIERDŹ ZAKUP",
-                "&#E8EEF6Do zapłaty: &#FFE47A"+money(cost)),p->buy(p,menu,order));
-        player.openInventory(menu.inventory);
-    }
-
-    @EventHandler(priority=EventPriority.HIGHEST)
-    public void click(InventoryClickEvent event){
-        if(!(event.getView().getTopInventory().getHolder() instanceof Menu view))return;
-        event.setCancelled(true);
-        if(!(event.getWhoClicked() instanceof Player player)||!GuiInteractionPolicy.action(event.getRawSlot(),54,event.getClick(),
-                event.getCursor()==null||event.getCursor().getType().isAir()))return;
-        var action=view.actions.get(event.getRawSlot());
-        if(action!=null)main(()->{
-            if(player.isOnline()&&player.getOpenInventory().getTopInventory()==view.inventory&&market.allowed(player))
-                action.accept(player);
-        });
-    }
-
-    @EventHandler public void drag(InventoryDragEvent event){
-        if(event.getView().getTopInventory().getHolder() instanceof Menu)event.setCancelled(true);
-    }
-
-    private record SpawnerDelivery(UUID serial,byte[] payload){}
-
-    private void buy(Player player,Menu menu,Order order){
+    @Override public void buy(Player player,String id,int amount,long quotedUnitCents,UUID purchaseId,Runnable completed){
+        if(!ready){Messages.info(player,"Spawnery jeszcze się wczytują. Spróbuj za chwilę.");return;}
+        SpawnerCatalog mob=SpawnerCatalog.valueOf(id);
+        if(price(mob)*100L!=quotedUnitCents){Messages.info(player,"Cena się zmieniła. Sprawdź ją przed zakupem.");return;}
+        if(!Set.of(1,16,64).contains(amount)||!market.allowed(player))return;
         UUID buyer=player.getUniqueId();
-        int current=price(order.mob());
-        if(current!=order.unit()){
-            Messages.info(player,"Cena się zmieniła. Sprawdź ją przed zakupem.");
-            confirmation(player,new Order(order.mob(),order.quantity(),current,UUID.randomUUID()));
-            return;
+        if(!market.beginCheckout(buyer)){Messages.info(player,"Poczekaj na zakończenie poprzedniego zakupu.");return;}
+        long total;byte[] payload;
+        try{
+            total=Math.multiplyExact(quotedUnitCents,(long)amount);
+            ItemStack stack=fresh(mob);stack.setAmount(amount);
+            payload=MarketItemCodec.encode(stack);
+        }catch(RuntimeException invalid){
+            market.finishCheckout(buyer);failure(player,"Nie udało się przygotować zakupu. Nic nie zapłaciłeś.",invalid);return;
         }
-        if(!ready||menu.submitted||!market.allowed(player)||!market.beginCheckout(buyer))return;
-        menu.submitted=true;
-        long cost=order.unit()*100L;
-        List<SpawnerDelivery> items=new ArrayList<>(order.quantity());
-        for(int i=0;i<order.quantity();i++){
-            UUID serial=UUID.randomUUID();
-            items.add(new SpawnerDelivery(serial,MarketItemCodec.encode(token(serial,order.mob()))));
-        }
-        economy.purchaseBuilding(buyer,player.getName(),cost*order.quantity(),order.id(),(sql,before,after)->{
-            for(var item:items){
-                repository.issue(sql,item.serial(),buyer,order.mob());
-                market.repository().recordServerDelivery(sql,item.serial(),buyer,"SPAWNER","Spawner • "+order.mob().label,
-                        MarketCategory.SPECIAL,1,cost,System.currentTimeMillis(),item.payload());
-            }
-        }).whenComplete((result,error)->main(()->{
+        economy.purchaseBuilding(buyer,player.getName(),total,purchaseId,(sql,before,after)->
+                market.repository().recordServerDelivery(sql,purchaseId,buyer,"SPAWNER","Spawner • "+mob.label,
+                        MarketCategory.SPECIAL,amount,total,System.currentTimeMillis(),payload)).whenComplete((result,error)->main(()->{
             market.finishCheckout(buyer);
             if(error!=null){
                 Throwable cause=error;
                 while(cause.getCause()!=null)cause=cause.getCause();
-                if(cause instanceof EconomyManager.InsufficientFundsException){
-                    if(player.isOnline())Messages.error(player,"Brakuje pieniędzy na spawnery.");
-                }else failure(player,"Nie potwierdzono zakupu spawnerów. Sprawdź skrzynkę rynku.",error);
-                if(player.isOnline()&&player.getOpenInventory().getTopInventory()==menu.inventory)
-                    open(player);
+                if(cause instanceof EconomyManager.InsufficientFundsException)Messages.error(player,"Brakuje pieniędzy. Zakup kosztuje "+money(total)+". Nic nie zapłaciłeś.");
+                else failure(player,"Nie potwierdzono zakupu. Sprawdź pieniądze i skrzynkę rynku.",error);
                 return;
             }
-            if(player.isOnline()){
-                Messages.success(player,"Zakupione spawnery czekają w skrzynce rynku.");
-                if(player.getOpenInventory().getTopInventory()==menu.inventory)inbox.accept(player);
-            }
+            if(!result.changed())return;
+            Messages.success(player,"Kupiono "+amount+"× Spawner • "+mob.label+" za "+money(total)+". Odbiór: /rynek → Skrzynka odbiorcza.");
+            if(player.isOnline()&&market.allowed(player)&&completed!=null)completed.run();
         }));
+    }
+    /** A new spawner has no number yet, so it stacks and trades like a block. It gets its number when it is placed. */
+    private ItemStack fresh(SpawnerCatalog mob){
+        ItemStack stack=token(new UUID(0,0),mob);
+        stack.editMeta(meta->meta.getPersistentDataContainer().remove(SERIAL));
+        return stack;
+    }
+    private static SpawnerCatalog freshMob(ItemStack item){
+        if(item==null||item.getType()!=Material.SPAWNER||!item.hasItemMeta()||serial(item)!=null)return null;
+        String name=item.getItemMeta().getPersistentDataContainer().get(MOB,PersistentDataType.STRING);
+        try{return name==null?null:SpawnerCatalog.valueOf(name);}catch(IllegalArgumentException unknown){return null;}
     }
 
     private ItemStack token(UUID id,SpawnerCatalog mob){return token(id,mob,1);}
     private ItemStack token(UUID id,SpawnerCatalog mob,int level){
         ItemStack stack=GuiTheme.button(Material.SPAWNER,"&#FFE47ASpawner • "+mob.label,
                 "&#E8EEF6Poziom: &#FFE47A"+level+"/"+SpawnerCatalog.MAX_LEVEL,
-                "&#E8EEF6Moby co &#FFE47A"+SpawnerCatalog.interval(interval(mob),level)+" s","&#BBC8D7Postaw na swojej działce.");
+                "&#E8EEF6Moby co &#FFE47A"+SpawnerCatalog.interval(interval(mob),level)+" s","&#E8EEF6Ile naraz: &#FFE47A"+SpawnerCatalog.fewest(level)+"–"+SpawnerCatalog.most(level),
+                "&#70D6E8Postaw na swojej działce i kliknij prawym.");
         stack.editMeta(meta->{
             var data=meta.getPersistentDataContainer();
             data.set(SERIAL,PersistentDataType.STRING,id.toString());
@@ -259,7 +173,8 @@ public final class SpawnerService implements Listener, AutoCloseable {
         String raw=serial(event.getItemInHand());
         Block block=event.getBlockPlaced();
         var at=position(block);
-        if(raw==null||replaying.contains(at))return;
+        SpawnerCatalog bought=freshMob(event.getItemInHand());
+        if(raw==null&&bought==null||replaying.contains(at))return;
         event.setCancelled(true);
         Player player=event.getPlayer();
         var plot=plots.at(block.getLocation());
@@ -273,23 +188,23 @@ public final class SpawnerService implements Listener, AutoCloseable {
         if(problem!=null){Messages.error(player,problem);return;}
         long plotCount=placed.values().stream().filter(d->d.plot().equals(plot.id())).count();
         long ownerCount=placed.values().stream().filter(d->d.owner().equals(plot.owner())).count();
-        if(plotCount>=4||ownerCount>=6){
+        if(plotCount>=PLOT_LIMIT||ownerCount>=OWNER_LIMIT){
             changing.remove(at);
-            Messages.error(player,"Osiągnięto limit 4 spawnerów na działkę lub 6 na jej właściciela.");
+            Messages.error(player,"Na działce mogą stać "+PLOT_LIMIT+" spawnery, a właściciel może mieć ich razem "+OWNER_LIMIT+".");
             return;
         }
         UUID id;
         SpawnerCatalog mob;
         try{
-            id=UUID.fromString(raw);
-            mob=SpawnerCatalog.valueOf(event.getItemInHand().getItemMeta().getPersistentDataContainer().get(MOB,PersistentDataType.STRING));
+            id=bought!=null?UUID.randomUUID():UUID.fromString(raw);
+            mob=bought!=null?bought:SpawnerCatalog.valueOf(event.getItemInHand().getItemMeta().getPersistentDataContainer().get(MOB,PersistentDataType.STRING));
         }catch(IllegalArgumentException|NullPointerException invalid){changing.remove(at);return;}
         if(!movingTokens.add(id)){changing.remove(at);return;}
         var desired=new SpawnerRepository.Device(id,player.getUniqueId(),mob,plot.id(),plot.owner(),at);
         // Include pending placements in the next limit decision.
         placed.put(at,desired);
         Block against=event.getBlockAgainst();
-        repository.place(desired).thenCompose(ok->Boolean.TRUE.equals(ok)?repository.stored(desired)
+        (bought!=null?repository.placeNew(desired):repository.place(desired)).thenCompose(ok->Boolean.TRUE.equals(ok)?repository.stored(desired)
                 :CompletableFuture.<SpawnerRepository.Device>completedFuture(null)).whenComplete((stored,error)->main(()->{
             if(error!=null||stored==null){
                 clearPending(desired);
@@ -298,8 +213,8 @@ public final class SpawnerService implements Listener, AutoCloseable {
                 return;
             }
             placed.replace(at,desired,stored);
-            if(!replay(player,block,against,stored)){
-                repository.release(desired,id,desired.holder(),null).whenComplete((released,failed)->main(()->{
+            if(!replay(player,block,against,stored,bought!=null)){
+                (bought!=null?repository.forget(desired):repository.release(desired,id,desired.holder(),null)).whenComplete((released,failed)->main(()->{
                     if(failed==null&&Boolean.TRUE.equals(released))clearPending(desired);
                     else failure(player,"Spawner wymaga weryfikacji po nieudanym postawieniu.",failed);
                 }));
@@ -317,14 +232,14 @@ public final class SpawnerService implements Listener, AutoCloseable {
         return plot.permitted(player.getUniqueId(),"niszcz")
                 ||device.holder().equals(player.getUniqueId())&&plots.mayUse(player,plot,"niszcz");
     }
-    private boolean replay(Player player,Block block,Block against,SpawnerRepository.Device device){
+    private boolean replay(Player player,Block block,Block against,SpawnerRepository.Device device,boolean bought){
         if(!player.isOnline()||!active.test(player)||player.getWorld()!=block.getWorld()
                 ||!block.getWorld().isChunkLoaded(block.getX()>>4,block.getZ()>>4)
                 ||player.getLocation().distanceSquared(block.getLocation())>49||!block.getType().isAir())return false;
         var plot=plots.at(block.getLocation());
         var held=player.getInventory().getItemInMainHand();
         if(plot==null||!plot.id().equals(device.plot())||!plots.mayUse(player,plot,"buduj")
-                ||!device.serial().toString().equals(serial(held)))return false;
+                ||(bought?freshMob(held)!=device.mob():!device.serial().toString().equals(serial(held))))return false;
         var old=block.getState();
         block.setType(Material.SPAWNER,false);
         replaying.add(device.position());
@@ -372,7 +287,7 @@ public final class SpawnerService implements Listener, AutoCloseable {
                 ||!mayDismantle(player,plot,device)||!active.test(player)
                 ||player.getInventory().getItemInMainHand().getEnchantmentLevel(Enchantment.SILK_TOUCH)<1
                 ||!changing.add(at)){
-            Messages.error(player,"Do demontażu potrzebujesz Jedwabnego Dotyku oraz uprawnień działki.");
+            Messages.error(player,"Spawner zdejmiesz kilofem z Jedwabnym Dotykiem. Potrzebujesz też prawa niszczenia na działce.");
             return;
         }
         UUID replacement=UUID.randomUUID();
@@ -496,11 +411,18 @@ public final class SpawnerService implements Listener, AutoCloseable {
             if(plot==null||!plots.mayUse(player,plot,"magazyn"))throw new ProductionMenu.Gone();
             var rows=of(plotId);
             view.put(4,Material.SPAWNER,"&#FFE47ASpawnery działki",List.of("&#E8EEF6Postawione: &#FFE47A"+rows.size()+"/4",
-                    rows.isEmpty()?"&#BBC8D7Kupisz je w /sklep → Rzeczy z mobów.":"&#BBC8D7Wybierz spawner, aby go sprawdzić i ulepszyć."),null);
+                    "&#BBC8D7Jeden właściciel może mieć ich razem "+OWNER_LIMIT+".",
+                    rows.isEmpty()?"&#BBC8D7Kupisz je w /sklep → Spawnery.":"&#BBC8D7Wybierz spawner, aby go sprawdzić i ulepszyć."),null);
+            view.put(38,Material.BOOK,"&#9CF2FFJak to działa?",List.of(
+                    "&#E8EEF61. &#BBC8D7Kup spawner w /sklep → Spawnery i odbierz go ze skrzynki rynku.",
+                    "&#E8EEF62. &#BBC8D7Postaw go na działce i zostań do 16 bloków od niego.",
+                    "&#E8EEF63. &#BBC8D7Pokonuj moby. Gdy obok jest ich "+nearbyLimit()+", nowe czekają.",
+                    "&#E8EEF64. &#BBC8D7Ulepszaj: moby pojawiają się częściej i jest ich więcej."),null);
             int slot=19;
             for(var row:rows){
                 String problem=problem(row);
                 view.put(slot,Material.SPAWNER,"&#FFE47A"+row.mob().label,List.of("&#E8EEF6Poziom: &#FFE47A"+row.level()+"/5",
+                        "&#E8EEF6Daje: &#FFE47A"+SpawnerCatalog.fewest(row.level())+"–"+SpawnerCatalog.most(row.level())+" co "+interval(row)+" s",
                         "&#E8EEF6Stan: "+(problem==null?"&#89E5B0pracuje":"&#FF727Fstoi"),problem==null?"&#BBC8D7Moby pojawiają się regularnie.":"&#FFB366"+problem,
                         "&#BBC8D7Stoi na: "+row.position().x()+", "+row.position().y()+", "+row.position().z(),"&#70D6E8Kliknij, aby otworzyć"),(p,click)->open(p,row.serial()));
                 slot+=2;
@@ -540,6 +462,12 @@ public final class SpawnerService implements Listener, AutoCloseable {
                 lines.add(can?"&#70D6E8Kliknij, aby ulepszyć":"&#FF727FUlepsza właściciel albo zarządca.");
             }else lines.add("&#89E5B0Najwyższy poziom.");
             view.put(25,Material.NETHER_STAR,"&#FFE47AUlepsz spawner",lines,can?(p,click)->upgrade(p,serial,level):null);
+            var levels=new ArrayList<String>();
+            for(int step=1;step<=SpawnerCatalog.MAX_LEVEL;step++)levels.add((step==level?"&#89E5B0":"&#E8EEF6")+"Poziom "+step+": &#FFE47A"
+                    +SpawnerCatalog.fewest(step)+"–"+SpawnerCatalog.most(step)+" co "+SpawnerCatalog.interval(interval(device.mob()),step)+" s"
+                    +(step==1?"":" &#BBC8D7• &#FFE47A"+money(SpawnerCatalog.upgradeCents(price(device.mob()),step))));
+            levels.add("&#BBC8D7Płacisz za każdy poziom osobno, po kolei.");
+            view.put(42,Material.EXPERIENCE_BOTTLE,"&#9CF2FFWszystkie poziomy",levels,null);
             view.put(38,Material.BOOK,"&#9CF2FFPrzenoszenie",List.of("&#BBC8D7Zdejmiesz go kilofem z Jedwabnym Dotykiem.",
                     "&#BBC8D7Trafi do skrzynki rynku razem z poziomem.","&#BBC8D7Rodzaju moba nie można zmienić."),null);
             view.back(40,"Wróć do listy",p->openPlot(p,device.plot()));
@@ -632,6 +560,8 @@ public final class SpawnerService implements Listener, AutoCloseable {
                     entity.setPersistent(false);
                     entity.setBillboard(Display.Billboard.CENTER);
                     entity.setShadowed(true);
+                    entity.setDefaultBackground(false);
+                    entity.setBackgroundColor(org.bukkit.Color.fromARGB(0,0,0,0));
                     entity.setViewRange(.6f);
                 });
                 labels.put(at,label);

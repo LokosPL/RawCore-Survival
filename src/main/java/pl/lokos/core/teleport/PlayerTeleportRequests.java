@@ -9,7 +9,6 @@ import org.bukkit.event.*;
 import org.bukkit.event.player.PlayerQuitEvent;
 import pl.lokos.core.helpers.Messages;
 import pl.lokos.core.manager.*;
-import pl.lokos.core.security.CoreAccess;
 
 /** Main-thread requests bind both exact connections; acceptance is consumed once. */
 public final class PlayerTeleportRequests implements Listener, AutoCloseable {
@@ -88,18 +87,6 @@ public final class PlayerTeleportRequests implements Listener, AutoCloseable {
             .clickEvent(pl.lokos.core.helpers.ClickCommands.run("/akceptuje " + from.getName())));
   }
 
-  public static boolean instant(RankSnapshot snapshot, UUID id, boolean op) {
-    if (CoreAccess.allowed(op, snapshot, id, "core.tpa.instant", false)) return true;
-    if (snapshot == null) return false;
-    var admin = snapshot.ranks().get("admin");
-    var rank = snapshot.forPlayer(id);
-    return admin != null
-        && rank != null
-        && admin.position() != null
-        && rank.position() != null
-        && rank.position() <= admin.position();
-  }
-
   public void accept(Player to, String name) {
     prune(System.currentTimeMillis());
     if (!current(to)) {
@@ -121,9 +108,11 @@ public final class PlayerTeleportRequests implements Listener, AutoCloseable {
     for (Request r : chosen) {
       if (!requests.remove(r.from().getUniqueId(), r)) continue;
       if (!current(r.from()) || !current(r.to()) || protectedDestination(to)) continue;
+      // The same rule as /spawn: five seconds of standing still.
+      boolean instant = RegionTeleportManager.instantAllowed(ranks.snapshot(), r.from().getUniqueId(), r.from().isOp());
       Messages.info(to, "Zaakceptowano prośbę gracza " + r.from().getName() + ".");
       pl.lokos.core.helpers.ChatIcons.spaced(r.from(), pl.lokos.core.helpers.Colors.color("&#70D6E8"
-          + pl.lokos.core.helpers.ChatIcons.TELEPORT + " &#FFD58A" + to.getName() + " &#D8E1EDzaakceptował Twoją prośbę. &#89E5B0Teleportacja…"));
+          + pl.lokos.core.helpers.ChatIcons.TELEPORT + " &#FFD58A" + to.getName() + " &#D8E1EDzaakceptował Twoją prośbę. &#89E5B0" + (instant ? "Teleportacja…" : "Stój spokojnie, teleport ruszy za 5 sekund.")));
       travel.startCustom(
           r.from(),
           to.getName(),
@@ -136,7 +125,7 @@ public final class PlayerTeleportRequests implements Listener, AutoCloseable {
             return at.getWorld().getWorldBorder().isInside(at)
                 && (region == null || regions.canEnter(r.from(), region));
           },
-          instant(ranks.snapshot(), r.from().getUniqueId(), r.from().isOp()),
+          instant,
           ok -> {});
     }
   }

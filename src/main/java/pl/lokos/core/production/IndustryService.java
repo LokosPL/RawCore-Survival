@@ -123,10 +123,6 @@ public final class IndustryService implements Listener,AutoCloseable {
         for(var entry:plots.state().metadata().entrySet()){
             var industry=entry.getValue().industry();
             if(industry.seller().placed()&&industry.seller().enabled())needed=true;
-            if(industry.count(Kind.PORT)>0){
-                var coal=industry.coalReceivers(at->rawStone.generatorAt(entry.getKey(),at));
-                if(!coal.isEmpty())rawStone.autoFuel(entry.getKey(),coal::contains,industry.reserve("COAL"));
-            }
         }
         if(!needed)return;
         moving=true;
@@ -282,6 +278,8 @@ public final class IndustryService implements Listener,AutoCloseable {
     private static String tag(Block block){
         return block.getState(false) instanceof TileState tile?tile.getPersistentDataContainer().get(DEVICE,PersistentDataType.STRING):null;
     }
+    /** Is this block one of the plot devices (port, hopper, seller)? */
+    public static boolean device(Block block){return kind(block)!=null;}
     private static Kind kind(Block block){
         String name=switch(block.getType()){case HOPPER,DROPPER,BARREL,BLAST_FURNACE->tag(block);default->null;};
         if(name==null)return null;
@@ -479,7 +477,7 @@ public final class IndustryService implements Listener,AutoCloseable {
             view.put(12,Material.ALLAY_SPAWN_EGG,"&#89E5B0Duszek Farmer",List.of("&#E8EEF6Poziom: &#FFE47A"+now.plot().farmer()+"/10",
                     "&#E8EEF6Stan: "+(farmer.reason()==null?"&#89E5B0pracuje":"&#FFB366"+farmer.status()),"&#BBC8D7"+(farmer.reason()==null?"Zbiera plony i sadzi nowe.":farmer.reason()),
                     "&#70D6E8Kliknij, aby otworzyć"),(p,c)->plots.show(p,id,"farmer"));
-            view.put(14,Material.SPAWNER,"&#FFE47ASpawnery",status(mobs.working(),mobs.all(),mobs.problems(),"Kupisz je w /sklep → Rzeczy z mobów."),(p,c)->spawners.openPlot(p,id));
+            view.put(14,Material.SPAWNER,"&#FFE47ASpawnery",status(mobs.working(),mobs.all(),mobs.problems(),"Kupisz je w /sklep → Spawnery."),(p,c)->spawners.openPlot(p,id));
             var seller=industry.seller();String trouble=sellerProblem(id,industry);
             view.put(16,Material.BLAST_FURNACE,"&#FFB366AutoSprzedawca",seller.placed()?List.of("&#E8EEF6Poziom: &#FFE47A"+seller.level()+"/5",
                     "&#E8EEF6Stan: "+(trouble==null?"&#89E5B0pracuje":"&#FF727Fstoi"),"&#BBC8D7"+(trouble==null?"Sprzedaje wybrane materiały.":trouble),"&#70D6E8Kliknij, aby otworzyć")
@@ -487,14 +485,17 @@ public final class IndustryService implements Listener,AutoCloseable {
             long bad=industry.devices().entrySet().stream().filter(e->e.getValue().kind()!=Kind.SPRZEDAWCA&&industry.problem(Pos.parse(e.getKey()),at->generator(id,at))!=null).count();
             long lines=industry.devices().size()-industry.count(Kind.SPRZEDAWCA);
             view.put(28,Material.HOPPER,"&#9CF2FFLinie transportowe",List.of("&#E8EEF6Urządzenia: &#FFE47A"+lines,
-                    lines==0?"&#BBC8D7Połącz magazyn z AutoSprzedawcą lub generatorem.":bad==0?"&#89E5B0Wszystkie są połączone.":"&#FFB366Wymagają uwagi: "+bad,
+                    lines==0?"&#BBC8D7Połącz magazyn z AutoSprzedawcą.":bad==0?"&#89E5B0Wszystkie są połączone.":"&#FFB366Wymagają uwagi: "+bad,
                     "&#70D6E8Kliknij, aby zobaczyć połączenia"),(p,c)->devices(p,id,false));
             view.put(30,Material.CHEST,"&#89E5B0Porty magazynu",List.of("&#E8EEF6Postawione: &#FFE47A"+industry.count(Kind.PORT)+"/"+Kind.PORT.limit(),
                     "&#BBC8D7Wybierasz w nich, co i ile może opuścić magazyn.","&#70D6E8Kliknij, aby otworzyć listę"),(p,c)->devices(p,id,true));
             view.put(32,Material.COAL,"&#FFE47APaliwo generatorów",List.of("&#E8EEF6Zapas we wszystkich: &#FFE47A"+generators.fuelMinutes()+" min",
                     "&#E8EEF6Węgiel w magazynie: &#FFE47A"+now.plot().warehouse().getOrDefault("COAL",0),
-                    "&#BBC8D7Jeden węgiel to 30 minut pracy jednego generatora.",generators.all()==0?"&#BBC8D7Nie masz jeszcze generatora.":"&#70D6E8Kliknij, aby dołożyć po 1 węglu"),
-                    generators.all()==0?null:(p,c)->rawStone.refuelAll(p,id));
+                    "&#E8EEF6Minimalny zapas węgla: &#FFE47A"+industry.reserve("COAL"),
+                    "&#BBC8D7Generatory same biorą węgiel z magazynu działki.","&#BBC8D7Na 30 minut: &#FFE47A"+RawStoneRules.coal(1)+"&#BBC8D7 na 1. poziomie, &#FFE47A"+RawStoneRules.coal(5)+"&#BBC8D7 na 5.",
+                    generators.all()==0?"&#BBC8D7Nie masz jeszcze generatora.":"&#70D6E8Lewy klik: dołóż paliwo wszystkim",
+                    now.manager()?"&#70D6E8Prawy klik: ustaw minimalny zapas":"&#BBC8D7Zapas ustawia właściciel albo zarządca."),
+                    (p,c)->{if(c.isRightClick()){if(open(p,id).manager())reserve(p,id,"COAL",q->centre(q,id));}else if(generators.all()>0)rawStone.refuelAll(p,id);});
             view.put(34,Material.NETHER_STAR,"&#FFE47AUlepszenia działki",List.of("&#BBC8D7Teren, magazyn, farmer i miejsca na generatory.",
                     now.manager()?"&#70D6E8Kliknij, aby otworzyć":"&#FF727FUlepsza właściciel albo zarządca."),now.manager()?(p,c)->plots.show(p,id,"upgrades"):null);
             view.put(39,Material.CLOCK,"&#9CF2FFOstatnie 24 godziny",totals(industry,false,time),null);
@@ -575,7 +576,7 @@ public final class IndustryService implements Listener,AutoCloseable {
             if(!device.kind().filters()){
                 view.put(22,Material.BOOK,"&#9CF2FFJak to działa?",device.kind()==Kind.LEJ?List.of("&#BBC8D7Lej podaje materiały do urządzenia,","&#BBC8D7na które wskazuje jego wylot.",
                         "&#BBC8D7Aby zmienić kierunek, zdejmij go","&#BBC8D7i postaw na innej ścianie bloku."):List.of("&#BBC8D7Rozdzielacz wysyła materiały do wszystkich","&#BBC8D7urządzeń, które się z nim stykają.",
-                        "&#BBC8D7Generator RawStone przyjmie z niego węgiel."),null);
+                        "&#BBC8D7Generator RawStone nie potrzebuje linii: sam bierze węgiel."),null);
             }else materials(view,now,device.filters(),device.kind()==Kind.PORT,(p,material,click)->{
                 if(device.kind()==Kind.PORT&&click.isRightClick())reserve(p,id,material,q->device(q,id,at));
                 else change(p,id,i->i.toggleFilter(at,material));
@@ -606,7 +607,7 @@ public final class IndustryService implements Listener,AutoCloseable {
         menus.open(player,27,"Minimalny zapas",view->{
             Open now=open(player,id);int kept=now.industry().reserve(material);
             view.put(4,icon(material),"&#FFE47A"+name(material),List.of("&#E8EEF6Zawsze zostaje na działce: &#FFE47A"+kept+" szt.",
-                    "&#E8EEF6Teraz w magazynie: &#FFE47A"+now.plot().warehouse().getOrDefault(material,0),"&#BBC8D7Linie wysyłają tylko nadwyżkę ponad ten zapas."),null);
+                    "&#E8EEF6Teraz w magazynie: &#FFE47A"+now.plot().warehouse().getOrDefault(material,0),material.equals("COAL")?"&#BBC8D7Generatory i linie nie wezmą węgla poniżej tego zapasu.":"&#BBC8D7Linie wysyłają tylko nadwyżkę ponad ten zapas."),null);
             int[] steps={-500,-64,-1,1,64,500},slots={10,11,12,14,15,16};
             for(int i=0;i<steps.length;i++){
                 int step=steps[i];

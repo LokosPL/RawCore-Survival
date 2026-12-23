@@ -13,6 +13,10 @@ public final class RawStoneRules {
             new Reward("GOLD_NUGGET",50),new Reward("DIAMOND",10));
     private RawStoneRules() {}
     public static Tier tier(int tier){return TIERS.get(tier-1);}
+    /** Minutes of work one refuelling gives. */
+    public static final int REFUEL_MINUTES=30;
+    /** Coal from the plot warehouse for {@link #REFUEL_MINUTES} minutes: 4, 6, 8, 10 and 12. A generator always digs more than it burns. */
+    public static int coal(int tier){return 2+2*tier;}
     static int points(int tier){return 250*tier;}
     static int weight(String material){for(Reward reward:DROPS)if(reward.material().equals(material))return reward.weight();return 0;}
     static List<String> minerals(){return DROPS.stream().map(Reward::material).toList();}
