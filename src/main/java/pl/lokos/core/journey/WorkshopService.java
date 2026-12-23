@@ -78,7 +78,7 @@ public final class WorkshopService implements Listener,AutoCloseable {
         String target=WorkshopRecoveryPolicy.state(op.id().toString(),receipt,uncertain);
         UUID id=p.getUniqueId();if(!busy.add(id))return;
         repository.acknowledge(op.id(),id,target).whenComplete((done,error)->main(()->{busy.remove(id);load(p);
-            if(target.equals("REVIEW")&&allowed(p))Messages.error(p,"Praca warsztatu wymaga kontroli obsługi po przerwanym zapisie ekwipunku.");
+            if(target.equals("REVIEW")&&allowed(p))Messages.error(p,"Twoja praca w warsztacie została przerwana. Napisz na /helpop — administracja ją sprawdzi.");
         }));
     }
     private int quote(Player p,int base){var at=plots.at(p.getLocation());return energyQuote.applyAsInt(at==null?"":at.id(),base);}
@@ -152,7 +152,7 @@ public final class WorkshopService implements Listener,AutoCloseable {
             op=new WorkshopRepository.Operation(nonce,id,p.getName(),at.id(),recipe.id(),input.parent,"PREPARED",input.consumed,product(recipe,nonce,p.getName()).serializeAsBytes(),recipe.fee(),quote(p,recipe.energy()),System.currentTimeMillis());
         }catch(RuntimeException error){busy.remove(id);Messages.error(p,error.getMessage());return;}
         repository.prepare(op).whenComplete((saved,error)->main(()->{
-            if(error!=null){busy.remove(id);load(p);if(allowed(p))Messages.error(p,"Nie zarezerwowano pracy. Materiały pozostały w ekwipunku.");return;}
+            if(error!=null){busy.remove(id);load(p);if(allowed(p))Messages.error(p,"Praca się nie rozpoczęła. Materiały zostały w ekwipunku.");return;}
             if(!calm(p)||!atStation(p,op.plot())||!Arrays.equals(input.before,p.getInventory().getStorageContents())){
                 repository.acknowledge(op.id(),id,"CANCELLED").whenComplete((v,e)->main(()->{busy.remove(id);load(p);}));return;
             }
@@ -182,7 +182,7 @@ public final class WorkshopService implements Listener,AutoCloseable {
                     busy.remove(id);load(p);journey.refresh(p);
                     if(!allowed(p))return;
                     if(error==null)Messages.success(p,"Wykonano: "+WorkshopRecipes.get(op.recipe()).title()+". Odbierz przez /odbierz.");
-                    else Messages.info(p,"Praca czeka na rozliczenie. Uzupełnij pieniądze/energię lub anuluj ją w /dzialka → Rozwój. Materiały są zabezpieczone.");
+                    else Messages.info(p,"Brakuje pieniędzy lub energii. Uzupełnij je i dokończ pracę w warsztacie albo ją anuluj. Materiały są bezpieczne.");
                 }));
     }
     private void cancel(Player p){
@@ -190,7 +190,7 @@ public final class WorkshopService implements Listener,AutoCloseable {
         CompletableFuture<?> work;
         if(op.state().equals("INPUTS"))work=repository.cancelUnpaid(op.id(),id);
         else if(op.state().equals("PAID"))work=economy.journeyTransaction(id,p.getName(),op.fee(),"journey:refund:"+op.id(),repository.cancelPaid(op.id(),id));
-        else{busy.remove(id);Messages.error(p,"Niepewną operację może rozstrzygnąć obsługa; nie będzie powielana.");return;}
+        else{busy.remove(id);Messages.error(p,"Tę pracę musi sprawdzić administracja. Napisz na /helpop.");return;}
         work.whenComplete((done,error)->main(()->{busy.remove(id);load(p);if(allowed(p)){
             if(error==null)Messages.success(p,"Anulowano pracę. Materiały: /odbierz. Pobrana opłata została zwrócona.");else Messages.error(p,"Nie anulowano pracy; spróbuj ponownie po wczytaniu stanu.");
         }}));
@@ -219,35 +219,35 @@ public final class WorkshopService implements Listener,AutoCloseable {
         SurvivalProgress profile=journey.profile(p.getUniqueId());if(profile==null||plots.memberPlot(p)==null)return;
         Menu holder=new Menu(p.getUniqueId(),relics);Inventory inv=Bukkit.createInventory(holder,54,Colors.guiTitle(GuiTheme.title(relics?"RELIKTY KOMETY":"WARSZTAT DZIAŁKI")));holder.inventory=inv;ProfileGuiStyle.fill(inv);
         inv.setItem(4,GuiTheme.button(Material.CRAFTING_TABLE,"&#70D6E8"+(relics?"Osobiste próby i rozwój":"Warsztat Twojej działki"),
-                relics?"&#BBC8D7Próby: meteoryt "+profile.count("meteor")+", Tytan "+profile.count("titan")+", Otchłań "+profile.count("abyss"):"&#BBC8D7Twoja rola w zapleczu działki: "+plots.memberPlot(p).ownerName(),
-                "&#BBC8D7Praca: zarządca przy urządzeniu własnej działki.","&#BBC8D7Materiały + pieniądze + energia reaktora działki.","&#BBC8D7Gotowy przedmiot i zwroty trafiają do /odbierz."));
+                relics?"&#BBC8D7Próby: meteoryt "+profile.count("meteor")+", Tytan "+profile.count("titan")+", Otchłań "+profile.count("abyss"):"&#BBC8D7Robisz tu przedmioty, których nie zrobisz w stole.",
+                "&#E8EEF6Potrzebujesz: &#FFE47Amateriałów, pieniędzy i energii reaktora","&#BBC8D7Pracę zaczyna właściciel lub zarządca, stojąc na działce.","&#89E5B0Gotowy przedmiot odbierzesz przez /odbierz."));
         int[] slots={19,20,21,22,23,24,25,28,29,30,31,32,33,34};int n=0;
         for(var recipe:WorkshopRecipes.ALL){if(recipe.output().startsWith("relic:")!=relics)continue;
-            List<String> lore=new ArrayList<>();lore.add("&#FFE47A"+EconomyManager.format(recipe.fee())+" $ • "+quote(p,recipe.energy())+" energii");
-            lore.add("&#BBC8D7"+WorkshopRecipes.station(recipe.module())+" • poziom "+recipe.level());
-            if(recipe.output().equals("potion:fire"))lore.add("&#71DC93180 s odporności na ogień + 90 s absorpcji I.");
-            if(recipe.output().equals("potion:fall"))lore.add("&#71DC93180 s powolnego opadania + 90 s szybkości I.");
-            for(var trial:recipe.trials().entrySet())lore.add("&#BBC8D7Próba: "+WorkshopRecipes.trialName(trial.getKey())+" × "+trial.getValue());
+            List<String> lore=new ArrayList<>();lore.add("&#E8EEF6Koszt: &#FFE47A"+EconomyManager.format(recipe.fee())+" $ i "+quote(p,recipe.energy())+" energii");
+            lore.add("&#E8EEF6Reaktor: &#FFE47Amoduł "+WorkshopRecipes.station(recipe.module())+", poziom "+recipe.level()+" lub wyższy");
+            if(recipe.output().equals("potion:fire"))lore.add("&#71DC93Odporność na ogień 3 minuty i dodatkowe serca 90 s.");
+            if(recipe.output().equals("potion:fall"))lore.add("&#71DC93Powolne opadanie 3 minuty i szybkość 90 s.");
+            for(var trial:recipe.trials().entrySet())lore.add((profile.count(trial.getKey())>=trial.getValue()?"&#89E5B0":"&#FF727F")+"Najpierw pokonaj lub zdobądź: "+WorkshopRecipes.trialName(trial.getKey())+" "+Math.min(profile.count(trial.getKey()),trial.getValue())+"/"+trial.getValue());
             for(var ingredient:recipe.ingredients())lore.add("&#BBC8D7"+ingredient.amount()+" × "+WorkshopRecipes.ingredientName(ingredient.id()));
             if(pl.lokos.core.journey.events.EventWorkshopCatalog.get(recipe.id())!=null){
                 lore.add("&#B58AFFWymaga ukończonego projektu Twojej osady.");
                 lore.add("&#BBC8D7"+pl.lokos.core.journey.events.EventWorkshopCatalog.requirement(recipe.id()));
-                lore.add("&#BBC8D7Jedna pamiątka na gracza i sesję projektu; odbiór w /odbierz.");
+                lore.add("&#BBC8D7Jedna sztuka na gracza w jednym wydarzeniu.");
             }
             var souvenir=pl.lokos.core.journey.events.EventWorkshopCatalog.get(recipe.id());var right=rights.get(recipe.id());
             var config=pl.lokos.core.config.GeneralConfig.active();
             boolean selectable=souvenir==null||config.eventIntegration().enabled()&&config.eventDevelopment().enabled()&&config.eventDevelopment().workshopEnabled()&&right!=null&&!right.alreadyCrafted();
-            lore.add(!selectable?right!=null&&right.alreadyCrafted()?"&#A8B7C9Pamiątka tej sesji wykonana lub zarezerwowana.":"&#FFBB58Receptura zablokowana • sprawdź projekty osady.":recipe.available(profile)?"&#71DC93Kliknij: sprawdź koszt przed wykonaniem.":"&#FF737FBrakuje wymaganych prób.");
+            lore.add(!selectable?right!=null&&right.alreadyCrafted()?"&#89E5B0Masz już pamiątkę z tego wydarzenia.":"&#FF727FZablokowane. Ukończcie projekt osady.":recipe.available(profile)?"&#70D6E8Kliknij, aby wykonać":"&#FF727FNajpierw spełnij czerwone wymagania.");
             int slot=slots[n++];if(selectable)holder.recipes.put(slot,recipe.id());
             Material icon=souvenir!=null?Material.valueOf(souvenir.material()):relics?Material.NETHERITE_SWORD:Material.CRAFTING_TABLE;
             ItemStack card=selectable?GuiTheme.action(icon,"&#70D6E8"+recipe.title(),lore.toArray(String[]::new)):GuiTheme.button(icon,"&#A8B7C9"+recipe.title(),lore.toArray(String[]::new));
             if(souvenir!=null&&!souvenir.model().isEmpty()){var meta=card.getItemMeta();pl.lokos.core.items.CoreItemModels.apply(meta,souvenir.model());card.setItemMeta(meta);}inv.setItem(slot,card);
         }
         SystemPanels.explain(inv,relics?"relics":"workshop","Wybierz recepturę. Potrzebujesz materiałów, pieniędzy i energii reaktora.");
-        var op=pending(p);inv.setItem(40,GuiTheme.button(Material.CLOCK,"&#FFE47A"+(op==null?"Brak pracy w toku":"Praca: "+switch(op.state()){case "PREPARED"->"przygotowanie";case "INPUTS"->"materiały zabezpieczone";case "PAID"->"opłacona, czeka na energię";default->"kontrola obsługi";}),"&#BBC8D7Kliknij, aby wznowić na właściwej działce."));
-        if(eventProjects!=null)inv.setItem(42,GuiTheme.action(Material.AMETHYST_SHARD,"&#B58AFFProjekty osady i odblokowania","&#BBC8D7Sprawdź, które receptury odblokował wspólny wysiłek."));
+        var op=pending(p);inv.setItem(40,GuiTheme.button(Material.CLOCK,"&#FFE47A"+(op==null?"Brak pracy w toku":"Praca: "+switch(op.state()){case "PREPARED"->"przygotowanie";case "INPUTS"->"materiały oddane, brakuje pieniędzy";case "PAID"->"opłacona, brakuje energii";default->"sprawdza ją administracja";}),op==null?"&#BBC8D7Wybierz recepturę, aby zacząć.":"&#70D6E8Uzupełnij, czego brakuje, i kliknij, aby dokończyć"));
+        if(eventProjects!=null)inv.setItem(42,GuiTheme.action(Material.AMETHYST_SHARD,"&#B58AFFProjekty osady","&#BBC8D7Ukończone projekty odblokowują pamiątki z wydarzeń.","&#70D6E8Kliknij, aby otworzyć"));
         inv.setItem(45,GuiTheme.action(Material.COMPASS,"&#70D6E8Rozwój działki"));inv.setItem(49,GuiTheme.action(Material.BARRIER,"&#FF737FZamknij"));
-        inv.setItem(50,GuiTheme.action(Material.RED_DYE,"&#FF737FAnuluj pracę","&#BBC8D7Zwrot materiałów do /odbierz; zwrot pobranej opłaty."));p.openInventory(inv);
+        inv.setItem(50,GuiTheme.action(Material.RED_DYE,"&#FF737FAnuluj pracę","&#BBC8D7Materiały wrócą do /odbierz, a pieniądze na konto."));p.openInventory(inv);
     }
     @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=false)public void click(InventoryClickEvent e){
         if(!(e.getView().getTopInventory().getHolder() instanceof Menu m))return;e.setCancelled(true);

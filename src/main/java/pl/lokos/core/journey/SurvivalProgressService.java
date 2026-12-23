@@ -20,7 +20,7 @@ public final class SurvivalProgressService implements Listener,AutoCloseable{
  private final Map<UUID,SurvivalProgressRepository.Snapshot> cache=new HashMap<>();private final Set<UUID> loading=new HashSet<>();
  private record Section(String title,Material icon,List<String> lore,Consumer<Player> action){}
  private final Map<Integer,Section> sections=new LinkedHashMap<>();private Consumer<Player> reactor=p->{};
- private static final class Menu implements InventoryHolder{UUID owner;Inventory inv;public Inventory getInventory(){return inv;}}
+ private static final class Menu implements InventoryHolder{UUID owner;Inventory inv;final Map<Integer,Consumer<Player>> actions=new HashMap<>();public Inventory getInventory(){return inv;}}
  public SurvivalProgressService(JavaPlugin plugin,DatabaseExecutor db,PlotsManager plots,Predicate<UUID> blocked,BooleanSupplier ready){this.plugin=plugin;repository=new SurvivalProgressRepository(db);this.plots=plots;this.blocked=blocked;this.ready=ready;}
  public CompletableFuture<Void> ready(){return repository.ready();}
  private boolean allowed(Player p){return !closed&&ready.getAsBoolean()&&p.isOnline()&&!blocked.test(p.getUniqueId());}
@@ -33,13 +33,25 @@ public final class SurvivalProgressService implements Listener,AutoCloseable{
  public void section(int slot,String title,Material icon,List<String> lore,Consumer<Player> action){sections.put(slot,new Section(title,icon,lore,action));}
  public void openSection(Player p,int slot){if(allowed(p)&&plots.memberPlot(p)!=null&&sections.containsKey(slot))sections.get(slot).action().accept(p);}
  public void setReactorOpener(Consumer<Player> opener){reactor=opener;}
- public void open(Player p){if(!allowed(p))return;if(plots.memberPlot(p)==null){plots.open(p);return;}Menu h=new Menu();h.owner=p.getUniqueId();h.inv=Bukkit.createInventory(h,54,Colors.guiTitle(GuiTheme.title("Rozwój działki")));ProfileGuiStyle.frame(h.inv);
-  h.inv.setItem(4,GuiTheme.button(Material.LODESTONE,"Rozwijaj swoją bazę","Wybierz urządzenie lub projekt. Zlecenia przyjmujesz osobno u NPC na spawnie."));
-  h.inv.setItem(13,GuiTheme.action(Material.RESPAWN_ANCHOR,"Reaktor działki","Urządzenie, moduły i energia."));
-  int[] slots={20,22,24,29,31,33,40};int n=0;for(var entry:sections.entrySet()){if(n>=slots.length)break;var v=entry.getValue();h.inv.setItem(slots[n++],GuiTheme.action(v.icon(),v.title(),v.lore().toArray(String[]::new)));}
-  h.inv.setItem(45,GuiTheme.action(Material.ARROW,"Wróć do działki"));h.inv.setItem(49,GuiTheme.action(Material.BARRIER,"Zamknij"));p.openInventory(h.inv);
+ private java.util.function.BiFunction<Player,pl.lokos.core.plots.PlotsState.Plot,DevelopmentPath.State> path;private BiConsumer<Player,DevelopmentPath.Step> pathOpener=(p,step)->{};
+ public void setPath(java.util.function.BiFunction<Player,pl.lokos.core.plots.PlotsState.Plot,DevelopmentPath.State> reader,BiConsumer<Player,DevelopmentPath.Step> opener){path=reader;pathOpener=opener;}
+ private void put(Menu m,int slot,Material icon,String title,List<String> lines,Consumer<Player> action){
+  m.inv.setItem(slot,action==null?GuiTheme.button(icon,title,lines.toArray(String[]::new)):GuiTheme.action(icon,title,lines.toArray(String[]::new)));if(action!=null)m.actions.put(slot,action);
  }
- @EventHandler public void click(InventoryClickEvent e){if(!(e.getView().getTopInventory().getHolder() instanceof Menu m))return;e.setCancelled(true);if(!(e.getWhoClicked() instanceof Player p)||!p.getUniqueId().equals(m.owner)||!allowed(p)||!GuiInteractionPolicy.action(e.getRawSlot(),54,e.getClick(),e.getCursor()==null||e.getCursor().getType().isAir()))return;int slot=e.getRawSlot();main(()->{if(p.getOpenInventory().getTopInventory()!=m.inv)return;if(slot==49)p.closeInventory();else if(slot==45)plots.open(p);else if(slot==13)reactor.accept(p);else{int[] cells={20,22,24,29,31,33,40};int n=0;for(var entry:sections.entrySet()){if(n<cells.length&&cells[n++]==slot){entry.getValue().action().accept(p);break;}}}});}
+ public void open(Player p){if(!allowed(p))return;var plot=plots.memberPlot(p);if(plot==null){plots.open(p);return;}Menu h=new Menu();h.owner=p.getUniqueId();h.inv=Bukkit.createInventory(h,54,Colors.guiTitle(GuiTheme.title("Technologie i rozwój")));ProfileGuiStyle.frame(h.inv);
+  if(path!=null){
+   var state=path.apply(p,plot);var steps=DevelopmentPath.Step.values();var next=DevelopmentPath.next(state);
+   int done=(int)java.util.Arrays.stream(steps).filter(x->DevelopmentPath.status(x,state)==DevelopmentPath.Status.DONE).count();
+   put(h,4,Material.COMPASS,next==null?"&#89E5B0Cała ścieżka ukończona":"&#FFE47ANastępny krok: "+next.title,next==null?List.of("&#BBC8D7Ulepszaj urządzenia i rozwijaj osadę."):java.util.stream.Stream.concat(java.util.stream.Stream.of("&#E8EEF6Ukończone kroki: &#FFE47A"+done+"/"+steps.length),DevelopmentPath.lines(next,state).stream()).toList(),next==null?null:x->pathOpener.accept(x,next));
+   for(int i=0;i<steps.length;i++){var step=steps[i];var status=DevelopmentPath.status(step,state);
+    put(h,19+i,status==DevelopmentPath.Status.LOCKED?Material.GRAY_DYE:step.icon,(status==DevelopmentPath.Status.DONE?"&#89E5B0":step==next?"&#FFE47A":status==DevelopmentPath.Status.READY?"&#9CF2FF":"&#FF727F")+(i+1)+". "+step.title,DevelopmentPath.lines(step,state),x->pathOpener.accept(x,step));}
+  }
+  put(h,37,Material.RESPAWN_ANCHOR,"&#FFB366Reaktor działki",List.of("&#BBC8D7Energia, moduły i poziom reaktora.","&#70D6E8Kliknij, aby otworzyć"),reactor);
+  int slot=38;for(var v:sections.values())if(slot<=43)put(h,slot++,v.icon(),v.title(),v.lore(),v.action());
+  put(h,31,Material.BOOK,"&#9CF2FFJak to działa?",List.of("&#BBC8D7Górny rząd to kolejne kroki rozwoju działki.","&#89E5B0Zielony: masz. &#FFE47AZłoty: zrób teraz.","&#FF727FCzerwony: najpierw wcześniejszy krok.","&#BBC8D7Dolny rząd otwiera gotowe panele."),null);
+  h.inv.setItem(45,GuiTheme.action(Material.ARROW,"&#70D6E8Wróć do działki"));h.inv.setItem(49,GuiTheme.action(Material.BARRIER,"&#FF727FZamknij"));p.openInventory(h.inv);
+ }
+ @EventHandler public void click(InventoryClickEvent e){if(!(e.getView().getTopInventory().getHolder() instanceof Menu m))return;e.setCancelled(true);if(!(e.getWhoClicked() instanceof Player p)||!p.getUniqueId().equals(m.owner)||!allowed(p)||!GuiInteractionPolicy.action(e.getRawSlot(),54,e.getClick(),e.getCursor()==null||e.getCursor().getType().isAir()))return;int slot=e.getRawSlot();main(()->{if(p.getOpenInventory().getTopInventory()!=m.inv)return;if(slot==49)p.closeInventory();else if(slot==45)plots.open(p);else{var action=m.actions.get(slot);if(action!=null)action.accept(p);}});}
  @EventHandler public void drag(InventoryDragEvent e){if(e.getView().getTopInventory().getHolder() instanceof Menu)e.setCancelled(true);}
  @EventHandler public void quit(PlayerQuitEvent e){cache.remove(e.getPlayer().getUniqueId());loading.remove(e.getPlayer().getUniqueId());}
  public void close(){closed=true;cache.clear();}

@@ -1703,21 +1703,36 @@ public final class CorePlugin extends JavaPlugin {
             expeditions=services.register(pl.lokos.core.journey.ExpeditionService.class,
                     new pl.lokos.core.journey.ExpeditionService(this,database,economy,journey,abyss,combat,
                             id->sessionGate!=null&&sessionGate.locked(id)||staffChecks!=null&&staffChecks.restricted(id),()->persistentModulesReady));
-            journey.section(41,"Wyprawy Otchłani",org.bukkit.Material.ECHO_SHARD,java.util.List.of("&#BBC8D7Wyrusz po pieczęcie i wróć z nagrodą."),expeditions::open);
+            journey.section(41,"&#B58AFFWyprawy Otchłani",org.bukkit.Material.ECHO_SHARD,java.util.List.of("&#BBC8D7Przejdź trasę w 20 minut i wróć po nagrodę.","&#E8EEF6Wejście: &#FFE47A500 $&#E8EEF6, nagroda: &#89E5B01 500 $ i Esencja","&#70D6E8Kliknij, aby zobaczyć warunki"),expeditions::open);
             settlements=services.register(pl.lokos.core.journey.SettlementService.class,
                     new pl.lokos.core.journey.SettlementService(this,database,economy,journey,plots,combat,
                             id->sessionGate!=null&&sessionGate.locked(id)||staffChecks!=null&&staffChecks.restricted(id),()->persistentModulesReady));
-            journey.section(42,"Osada i dostawy",org.bukkit.Material.BELL,java.util.List.of("&#BBC8D7Wspólny rozwój działki i transport zapasów."),settlements::open);
+            journey.section(42,"&#70D6E8Osada i dostawy",org.bukkit.Material.BELL,java.util.List.of("&#BBC8D7Zbierajcie punkty, rozwijajcie osadę","&#BBC8D7i zarabiajcie na dostawach.","&#70D6E8Kliknij, aby otworzyć"),settlements::open);
             workshop.energyQuote((plot,base)->worldCampaign.energy(settlements.energy(plot,base)));
-            journey.section(40,"Kampania świata",org.bukkit.Material.NETHER_STAR,java.util.List.of("&#BBC8D7Wspólne rozdziały i trwałe następstwa."),worldCampaign::open);
-            journey.section(39,"Zamówienia rzemieślnicze",org.bukkit.Material.WRITABLE_BOOK,java.util.List.of("&#BBC8D7Zamawiaj wyroby i zarabiaj na dostawach."),craftingOrders::open);
+            journey.section(40,"&#FFE47AKampania świata",org.bukkit.Material.NETHER_STAR,java.util.List.of("&#BBC8D7Cały serwer pracuje na wspólny cel.","&#89E5B0Za 30 punktów wkładu dostaniesz 500 $ po rozdziale.","&#70D6E8Kliknij, aby zobaczyć cel"),worldCampaign::open);
+            journey.section(39,"&#89E5B0Zamówienia rzemieślnicze",org.bukkit.Material.WRITABLE_BOOK,java.util.List.of("&#BBC8D7Zamów wyrób z warsztatu u innego gracza","&#BBC8D7albo zrób go i odbierz zapłatę.","&#70D6E8Kliknij, aby otworzyć"),craftingOrders::open);
             plots.setDevelopmentOpener(journey::open);
             plotReactorMenu=new pl.lokos.core.gui.plots.PlotReactorMenu(this,plots,abyssReactors,journey,
                     p->persistentModulesReady&&(sessionGate==null||!sessionGate.locked(p.getUniqueId()))&&(staffChecks==null||!staffChecks.restricted(p.getUniqueId()))&&!combat.tagged(p.getUniqueId(),System.currentTimeMillis()));
             journey.setReactorOpener(plotReactorMenu::open);
+            journey.setPath((p,plot)->{
+                var reactor=abyssReactors.state().get(plot.id());var profile=journey.profile(p.getUniqueId());
+                return new pl.lokos.core.journey.DevelopmentPath.State(plot,rawStoneService==null?0:rawStoneService.generators(plot.id()).size(),
+                        plots.state().meta(plot.id()).industry().seller().placed(),settlements.settlement(plot.id()),reactor==null?0:reactor.level(),profile==null?0:profile.count("workshop"));
+            },(p,step)->{
+                var plot=plots.memberPlot(p);if(plot==null)return;
+                switch(step){
+                    case GENERATOR->{if(rawStoneService!=null&&!rawStoneService.generators(plot.id()).isEmpty()&&industryService!=null)industryService.centre(p,plot.id());else crafting.openRecipe(p,"rawstone");}
+                    case SELLER->{if(plots.state().meta(plot.id()).industry().seller().placed()&&industryService!=null)industryService.centre(p,plot.id());else crafting.openRecipe(p,"autosprzedawca");}
+                    case FARMER->plots.show(p,plot.id(),"farmer");
+                    case SETTLEMENT,DELIVERIES->settlements.open(p);
+                    case REACTOR->plotReactorMenu.open(p);
+                    case WORKSHOP->{var reactor=abyssReactors.state().get(plot.id());if(reactor==null)plotReactorMenu.open(p);else workshop.open(p,false);}
+                }
+            });
             getServer().getPluginManager().registerEvents(plotReactorMenu,this);
-            journey.section(37,"Warsztat działki",org.bukkit.Material.ANVIL,java.util.List.of("&#BBC8D7Receptury, składniki i energia urządzenia."),p->workshop.open(p,false));
-            journey.section(38,"Relikty Komety",org.bukkit.Material.NETHERITE_SWORD,java.util.List.of("&#BBC8D7Przejdź osobiste próby i przebudź ostrze."),p->workshop.open(p,true));
+            journey.section(37,"&#FFE47AWarsztat działki",org.bukkit.Material.ANVIL,java.util.List.of("&#BBC8D7Kompasy, toniki i narzędzia specjalne.","&#BBC8D7Wymaga reaktora z energią.","&#70D6E8Kliknij, aby zobaczyć receptury"),p->workshop.open(p,false));
+            journey.section(38,"&#FFB366Relikty Komety",org.bukkit.Material.NETHERITE_SWORD,java.util.List.of("&#BBC8D7Jeden miecz, który rozwijasz etapami.","&#BBC8D7Zaczynasz od Odłamka Komety z meteorytu.","&#70D6E8Kliknij, aby zobaczyć etapy"),p->workshop.open(p,true));
             var eventBridge=services.register(pl.lokos.core.events.integration.EventProgressBridge.class,
                     new pl.lokos.core.events.integration.EventProgressBridge(database,generalConfig.eventIntegration(),generalConfig.eventContracts(),generalConfig.eventDevelopment()));
             settlementEvents=new pl.lokos.core.journey.events.SettlementEventService(this,database,generalConfig.eventDevelopment(),plots,settlements,workshop,events,

@@ -30,10 +30,10 @@ public final class PlotReactorMenu implements Listener {
     public void setConfirmations(ActionConfirmation value){confirmations=Objects.requireNonNull(value);}
     public static String action(int slot){return switch(slot){case 10->"instaluj";case 12->"laduj";case 14->"ulepsz";case 28->"kuznia";case 30->"destylator";case 32->"obserwatorium";default->null;};}
     public static String quote(AbyssReactors.Reactor reactor,String action){return switch(action){
-        case "instaluj"->"1 podpisany Reaktor Otchłani z craftingu. Zwykła kotwica nie wystarczy.";
-        case "laduj"->"1 Esencja Otchłani → 200 energii. Limit reaktora: 10000.";
-        case "ulepsz"->reactor==null?"Najpierw zainstaluj reaktor.":reactor.level()>=5?"Osiągnięto maksymalny poziom.":reactor.upgradeScales()+" łusek Smoka oraz "+reactor.upgradeEnergy()+" energii reaktora.";
-        case "kuznia","destylator","obserwatorium"->"Zmiana aktywnego modułu jest bezpłatna. Nie daje poziomu, energii ani gotowego wyrobu.";
+        case "instaluj"->"&#E8EEF6Koszt: &#FFE47A1 Serce Reaktora";
+        case "laduj"->"&#E8EEF6Koszt: &#FFE47A1 Esencja Otchłani&#E8EEF6, zysk: &#89E5B0+200 energii";
+        case "ulepsz"->reactor==null?"&#FF727FNajpierw zainstaluj reaktor.":reactor.level()>=5?"&#89E5B0Masz już najwyższy poziom.":"&#E8EEF6Koszt: &#FFE47A"+reactor.upgradeScales()+" łusek Smoka i "+reactor.upgradeEnergy()+" energii";
+        case "kuznia","destylator","obserwatorium"->"&#89E5B0Zmiana modułu nic nie kosztuje.";
         default->"Sprawdź wymagania działania.";
     };}
     private boolean valid(Player p,String id){var plot=plots.memberPlot(p);return p.isOnline()&&allowed.test(p)&&plot!=null&&plot.id().equals(id);}
@@ -42,17 +42,17 @@ public final class PlotReactorMenu implements Listener {
         if(!p.isOnline()||!allowed.test(p))return;var plot=plots.memberPlot(p);if(plot==null){journey.open(p);return;}
         var reactor=reactors.state().get(plot.id());Menu menu=new Menu(p.getUniqueId(),plot.id());
         menu.inventory=Bukkit.createInventory(menu,54,Colors.guiTitle(GuiTheme.title("Reaktor • "+plot.ownerName())));ProfileGuiStyle.fill(menu.inventory);var inv=menu.inventory;
-        inv.setItem(4,GuiTheme.button(Material.RESPAWN_ANCHOR,"Reaktor należy do działki",reactor==null?"Jeszcze nie zainstalowano.":"Poziom "+reactor.level()+"/5 • energia "+reactor.energy()+"/10000",
-                reactor==null?"Najpierw zdobądź łupy Smoka i sprawdź crafting.":"Aktywny moduł: "+WorkshopRecipes.station(reactor.module().equals("OBSERWATORIUM")?"OBSERVATORY":reactor.module()),
-                "Operacje wykonuje zarządca stojący na tej działce.","Instalacja i zużycie materiałów wymagają potwierdzenia."));
-        inv.setItem(10,GuiTheme.action(reactor==null?Material.LODESTONE:Material.GRAY_DYE,"1 • Zainstaluj urządzenie",quote(reactor,"instaluj"),"Recepturę znajdziesz w /crafting.","Wymagane materiały pokazuje receptura."));
-        inv.setItem(12,GuiTheme.action(Material.ECHO_SHARD,"2 • Uzupełnij energię",quote(reactor,"laduj"),"Energię zużywa produkcja i działanie modułu."));
-        inv.setItem(14,GuiTheme.action(Material.DRAGON_BREATH,"3 • Rozwiń poziom",quote(reactor,"ulepsz"),"Poziom i aktywny moduł muszą pasować do receptury."));
-        inv.setItem(28,GuiTheme.action(Material.ANVIL,"Moduł Kuźni","Włącz FORGE dla receptur kowala i reliktów.","Ten sam moduł naprawia Włócznię Piekieł za energię.","To nie Kuźnia osady, która daje tylko premię zużycia."));
-        inv.setItem(30,GuiTheme.action(Material.BREWING_STAND,"Moduł Destylatora","Włącz DISTILLER dla receptur toników.","Osobna funkcja destylacji łusek na energię działa od poziomu II."));
-        inv.setItem(32,GuiTheme.action(Material.SPYGLASS,"Moduł Obserwatorium","Włącz OBSERVATORY dla receptur kompasów.","Informacje o walce ze Smokiem są dodatkową funkcją."));
-        inv.setItem(38,GuiTheme.action(Material.CRAFTING_TABLE,"Warsztat działki","Po przygotowaniu urządzenia wybierz recepturę.","Materiały, opłata i energia są wymagane przy produkcji."));
-        inv.setItem(42,GuiTheme.action(Material.WRITTEN_BOOK,"Receptury urządzenia i łupów","Otwórz katalog. Podgląd nie pobiera materiałów."));
+        inv.setItem(4,GuiTheme.button(Material.RESPAWN_ANCHOR,"&#FFB366Reaktor działki",reactor==null?"&#FF727FNie ma jeszcze reaktora.":"&#E8EEF6Poziom: &#FFE47A"+reactor.level()+"/5",
+                reactor==null?"&#BBC8D7Zrób Serce Reaktora z 8 łusek Smoka i Esencji.":"&#E8EEF6Energia: &#FFE47A"+reactor.energy()+"/10000 &#BBC8D7• moduł: "+WorkshopRecipes.station(reactor.module().equals("OBSERWATORIUM")?"OBSERVATORY":reactor.module()),
+                "&#BBC8D7Daje energię do warsztatu działki.","&#BBC8D7Zmienia go właściciel lub zarządca, stojąc na działce."));
+        inv.setItem(10,GuiTheme.action(reactor==null?Material.LODESTONE:Material.GRAY_DYE,reactor==null?"&#89E5B01. Zainstaluj reaktor":"&#89E5B01. Reaktor zainstalowany",quote(reactor,"instaluj"),reactor==null?"&#BBC8D7Zrobisz je według receptury niżej.":"&#89E5B0Gotowe.",reactor==null?"&#70D6E8Miej je przy sobie i kliknij":"&#BBC8D7Teraz ładuj energię."));
+        inv.setItem(12,GuiTheme.action(Material.ECHO_SHARD,"&#9CF2FF2. Dodaj energię",quote(reactor,"laduj"),"&#BBC8D7Energię zużywa warsztat. Najwięcej zmieści się 10 000.","&#70D6E8Kliknij, aby naładować"));
+        inv.setItem(14,GuiTheme.action(Material.DRAGON_BREATH,"&#FFE47A3. Ulepsz reaktor"+(reactor==null||reactor.level()>=5?"":": poziom "+reactor.level()+" → "+(reactor.level()+1)),quote(reactor,"ulepsz"),"&#89E5B0Wyższy poziom odblokowuje lepsze receptury warsztatu.","&#70D6E8Kliknij, aby ulepszyć"));
+        inv.setItem(28,GuiTheme.action(Material.ANVIL,(reactor!=null&&reactor.module().equals("FORGE")?"&#89E5B0":"&#E8EEF6")+"Moduł Kuźnia","&#BBC8D7Narzędzia specjalne i relikty Komety.","&#BBC8D7Naprawia też Włócznię Piekieł.",reactor!=null&&reactor.module().equals("FORGE")?"&#89E5B0Włączony":"&#70D6E8Kliknij, aby włączyć"));
+        inv.setItem(30,GuiTheme.action(Material.BREWING_STAND,(reactor!=null&&reactor.module().equals("DISTILLER")?"&#89E5B0":"&#E8EEF6")+"Moduł Destylator","&#BBC8D7Toniki ognia i lekkiego kroku.","&#BBC8D7Od 2. poziomu zamienia łuski na energię.",reactor!=null&&reactor.module().equals("DISTILLER")?"&#89E5B0Włączony":"&#70D6E8Kliknij, aby włączyć"));
+        inv.setItem(32,GuiTheme.action(Material.SPYGLASS,(reactor!=null&&Set.of("OBSERVATORY","OBSERWATORIUM").contains(reactor.module())?"&#89E5B0":"&#E8EEF6")+"Moduł Obserwatorium","&#BBC8D7Kompasy meteorytów i Tytanów.","&#BBC8D7Pokazuje też informacje o walce ze Smokiem.",reactor!=null&&Set.of("OBSERVATORY","OBSERWATORIUM").contains(reactor.module())?"&#89E5B0Włączony":"&#70D6E8Kliknij, aby włączyć"));
+        inv.setItem(38,GuiTheme.action(Material.CRAFTING_TABLE,"&#FFE47AWarsztat działki","&#BBC8D7Tu wykorzystasz energię reaktora.","&#70D6E8Kliknij, aby wybrać wyrób"));
+        inv.setItem(42,GuiTheme.action(Material.WRITTEN_BOOK,"&#9CF2FFReceptury","&#BBC8D7Serce Reaktora i inne przedmioty Otchłani.","&#70D6E8Kliknij, aby otworzyć"));
         inv.setItem(49,GuiTheme.action(Material.ARROW,"Wróć do rozwoju działki"));p.openInventory(inv);
     }
     @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=false)public void click(InventoryClickEvent e){
@@ -66,10 +66,10 @@ public final class PlotReactorMenu implements Listener {
             if(!editable(p,m.plot)){Messages.info(p,"Stań na tej działce jako właściciel lub zarządca, aby zmieniać reaktor.");return;}
             var reactor=reactors.state().get(m.plot);
             if((action.equals("instaluj")&&reactor!=null)||(!action.equals("instaluj")&&reactor==null)){
-                Messages.info(p,reactor==null?"Najpierw zainstaluj urządzenie z craftingu.":"Reaktor jest już zainstalowany.");return;
+                Messages.info(p,reactor==null?"Najpierw zainstaluj reaktor (krok 1).":"Reaktor jest już zainstalowany.");return;
             }
             if(confirmations==null){Messages.info(p,"Panel potwierdzeń jest przygotowywany.");return;}
-            confirmations.open(p,"Reaktor działki • "+action,quote(reactor,action),"Serwer ponownie sprawdzi stan, prawa, energię i podpisane materiały.",
+            confirmations.open(p,switch(action){case "instaluj"->"Zainstaluj reaktor";case "laduj"->"Dodaj energię";case "ulepsz"->"Ulepsz reaktor";default->"Zmień moduł reaktora";},quote(reactor,action),"Materiały muszą być w Twoim ekwipunku.",
                     ()->editable(p,m.plot),()->reactors.command(p,action),()->open(p));
         });
     }

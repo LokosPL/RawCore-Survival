@@ -355,9 +355,9 @@ public final class PiggybankService implements Listener,AutoCloseable {
             inv.setItem(10+row*9+column,GuiTheme.border(Material.GRAY_STAINED_GLASS_PANE));
         inv.setItem(45,GuiTheme.border(Material.GRAY_STAINED_GLASS_PANE));
         inv.setItem(52,GuiTheme.border(Material.GRAY_STAINED_GLASS_PANE));
-        String total=sum==null?"&#FF727FBrak odczytu SQL":
+        String total=sum==null?"&#FF727FBrak danych":
                 "&#FFE47A"+EconomyManager.format(sum.lifetimeCents())+" $";
-        String pool=sum==null?"&#FF727FBrak odczytu SQL":
+        String pool=sum==null?"&#FF727FBrak danych":
                 "&#89E5B0"+EconomyManager.format(sum.availableCents())+" $";
         // Private, current-player odds: one base ticket plus one per sale,
         // using the same capped weight as the SQL-authoritative raffle.
@@ -409,14 +409,14 @@ public final class PiggybankService implements Listener,AutoCloseable {
         }else if(selectingWinner){
             inv.setItem(49,GuiTheme.button(Material.CLOCK,
                     "&#FFE47A&lWERYFIKACJA SPRZEDAŻY",
-                    "&#A8B7C9Trwa odczyt najnowszego rankingu SQL.",
+                    "&#A8B7C9Trwa sprawdzanie rankingu.",
                     "&#A8B7C9Szanse obejmują sprzedaż do końca losowania.",
                     "&#687A8CŚrodki nie są jeszcze wypłacane."));
         }else if(pendingDraw!=null&&!drawing){
             inv.setItem(49,GuiTheme.button(Material.CLOCK,
                     "&#FFE47A&lTRWA ROZLICZANIE",
                     "&#A8B7C9Wynik losowania jest już zapisany.",
-                    "&#A8B7C9Oczekuje na potwierdzenie bazy SQL.",
+                    "&#A8B7C9Czeka na zapis.",
                     "&#687A8CPowtórzenie wypłaty nie losuje nowego zwycięzcy."));
         }else if(drawing){
             inv.setItem(49,GuiTheme.button(Material.CLOCK,
@@ -583,15 +583,15 @@ public final class PiggybankService implements Listener,AutoCloseable {
                 display.setDefaultBackground(false);display.setBackgroundColor(org.bukkit.Color.fromARGB(0,0,0,0));
             });
         }
-        String all=cached==null?"&#FF727FBrak odczytu SQL":
+        String all=cached==null?"&#FF727FBrak danych":
                 "&#FFE47A"+EconomyManager.format(cached.lifetimeCents())+" $";
-        String pending=cached==null?"&#FF727FBrak odczytu SQL":
+        String pending=cached==null?"&#FF727FBrak danych":
                 "&#89E5B0"+EconomyManager.format(cached.availableCents())+" $";
         String status=recoveryBlocked?"&#FF727FLOSOWANIE WSTRZYMANE • AUDYT DZIENNIKA":
-                selectingWinner?"&#FFE47AWERYFIKACJA RANKINGU SQL":
+                selectingWinner?"&#FFE47ASPRAWDZANIE RANKINGU":
                 drawing?"&#FFE47A&lTRWA LOSOWANIE • "+
                 Math.max(0,(endsAt-System.currentTimeMillis())/1000)+"s":
-                pendingDraw!=null?"&#FFB65CTRWA ROZLICZANIE PULI W SQL":
+                pendingDraw!=null?"&#FFB65CTRWA WYPŁATA PULI":
                 "&#9CF2FFLosowanie za: &#FFE47A"+timeToDraw(System.currentTimeMillis());
         String last=cached==null||cached.winners().isEmpty()?"brak":
                 publicName(cached.winners().getFirst().id(),

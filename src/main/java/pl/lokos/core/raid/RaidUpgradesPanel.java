@@ -24,15 +24,15 @@ public final class RaidUpgradesPanel implements PlotsManager.RaidUpgrades {
         RaidState.Plot raid = raids.state().plot(plot.id()).settled(now);
         int guard = raid.guard();
         boolean owner = plot.owner(viewer.getUniqueId());
-        String next = guard >= RaidRules.MAX_GUARD ? "&#89E5B0Maksymalny poziom Strażnika."
-                : "&7Następny poziom: &f" + RaidRules.sealsFor(guard + 1) + " Pieczęci Strażnika"
-                + (owner ? " &7(masz " + raids.count(viewer, "raid_guard_seal") + ")" : "");
-        return GuiTheme.action(Material.SHIELD, "&#89E5BESTRAŻNIK ZAMKA: poziom " + guard + "/" + RaidRules.MAX_GUARD,
-                "&7Łup z udanego napadu: &f" + percent(guard) + " &7surowców z magazynu",
-                "&7Zamek złodzieja: &f" + RaidRules.pins(guard) + " zapadek&7, strefa &f" + RaidRules.zoneWidth(guard) + "&7, &f" + RaidRules.timeLimitSeconds(guard) + " s",
+        String next = guard >= RaidRules.MAX_GUARD ? "&#89E5B0Masz już najwyższy poziom."
+                : "&#E8EEF6Koszt: &#FFE47A" + RaidRules.sealsFor(guard + 1) + " Pieczęci Strażnika"
+                + (owner ? " &#BBC8D7(masz " + raids.count(viewer, "raid_guard_seal") + ")" : "");
+        return GuiTheme.action(Material.SHIELD, "&#89E5B0Strażnik zamka: poziom " + guard + "/" + RaidRules.MAX_GUARD,
+                "&#BBC8D7Złodziej zabierze najwyżej &#FFE47A" + percent(guard) + " &#BBC8D7surowców" + (guard >= RaidRules.MAX_GUARD ? "" : " &#89E5B0→ " + percent(guard + 1)),
+                "&#BBC8D7Otwarcie zamka: &#FFE47A" + RaidRules.pins(guard) + " zapadek w " + RaidRules.timeLimitSeconds(guard) + " s",
                 next,
                 rest(raid, now),
-                owner ? "&#70D6E8» Kliknij, aby wzmocnić zamek." : "&8Wzmacnia go właściciel działki.");
+                owner ? "&#70D6E8Kliknij, aby ulepszyć. Pieczęć zrobisz w /crafting" : "&#FF727FUlepsza właściciel działki.");
     }
 
     @Override
@@ -43,27 +43,27 @@ public final class RaidUpgradesPanel implements PlotsManager.RaidUpgrades {
         boolean owner = plot.owner(viewer.getUniqueId());
         String pending = raid.pendingStart() != 0
                 ? "&7Zmiana na &f" + RaidRules.windowText(raid.pendingStart()) + " &7za " + RaidRules.hours(Math.max(0, raid.pendingAt() - now))
-                : "&7Zmiana okna wchodzi w życie po 24 h.";
+                : "&#BBC8D7Zmiana działa po 24 godzinach.";
         int next = RaidRules.nextPreset(raid.pendingStart() != 0 ? raid.pendingStart() : start);
         if (!raid.windowUnlocked()) {
-            return GuiTheme.action(Material.CLOCK, "&#FFE47AOKNO NAPADÓW: " + RaidRules.windowText(start) + " &8(zablokowane)",
-                    "&7Tylko w tych godzinach (czas serwera)",
-                    "&7ktoś może spróbować okraść magazyn.",
-                    "&7Zmianę okna trzeba najpierw odblokować.",
-                    "&7Odblokowanie: &f" + PlotsManager.costText(RaidRules.WINDOW_UNLOCK_COST),
-                    "&7Potem każde przesunięcie o &f" + RaidRules.WINDOW_STEP + " h&7: &f"
+            return GuiTheme.action(Material.CLOCK, "&#FFE47AGodziny napadów: " + RaidRules.windowText(start),
+                    "&#BBC8D7Tylko w tych godzinach ktoś może",
+                    "&#BBC8D7próbować okraść Wasz magazyn.",
+                    "&#BBC8D7Wybierz porę, gdy ekipa gra. Najpierw odblokuj zmianę.",
+                    "&#E8EEF6Koszt odblokowania: &#FFE47A" + PlotsManager.costText(RaidRules.WINDOW_UNLOCK_COST),
+                    "&#E8EEF6Potem zmiana o " + RaidRules.WINDOW_STEP + " h: &#FFE47A"
                             + PlotsManager.costText(RaidRules.WINDOW_MOVE_COST),
                     stockLine(plot, RaidRules.WINDOW_UNLOCK_COST),
-                    owner ? "&#70D6E8» Kliknij, aby odblokować (z magazynu działki)." : "&8Odblokowuje je właściciel działki.");
+                    owner ? "&#70D6E8Kliknij, aby odblokować" : "&#FF727FOdblokowuje właściciel działki.");
         }
-        return GuiTheme.action(Material.CLOCK, "&#FFE47AOKNO NAPADÓW: " + RaidRules.windowText(start),
-                "&7Tylko w tych godzinach (czas serwera)",
-                "&7ktoś może spróbować okraść magazyn.",
+        return GuiTheme.action(Material.CLOCK, "&#FFE47AGodziny napadów: " + RaidRules.windowText(start),
+                "&#BBC8D7Tylko w tych godzinach ktoś może",
+                "&#BBC8D7próbować okraść Wasz magazyn.",
                 pending,
-                "&7Następne okno: &f" + RaidRules.windowText(next) + " &7(+" + RaidRules.WINDOW_STEP + " h)",
-                "&7Koszt przesunięcia: &f" + PlotsManager.costText(RaidRules.WINDOW_MOVE_COST),
+                "&#E8EEF6Po zmianie: &#FFE47A" + RaidRules.windowText(next) + "",
+                "&#E8EEF6Koszt: &#FFE47A" + PlotsManager.costText(RaidRules.WINDOW_MOVE_COST),
                 stockLine(plot, RaidRules.WINDOW_MOVE_COST),
-                owner ? "&#70D6E8» Kliknij, aby przesunąć (z magazynu działki)." : "&8Zmienia je właściciel działki.");
+                owner ? "&#70D6E8Kliknij, aby zmienić" : "&#FF727FZmienia właściciel działki.");
     }
 
     /** "Magazyn: wystarczy" or what is missing, so the owner knows before clicking. */
@@ -73,7 +73,7 @@ public final class RaidUpgradesPanel implements PlotsManager.RaidUpgrades {
             int have = PlotsManager.stock(plot, entry.getKey());
             if (have < entry.getValue()) missing.put(entry.getKey(), entry.getValue() - have);
         }
-        return missing.isEmpty() ? "&#89E5B0✔ Magazyn działki ma wystarczająco surowców."
+        return missing.isEmpty() ? "&#89E5B0Masz wystarczająco surowców."
                 : "&#FF727FBrakuje w magazynie: &f" + PlotsManager.costText(missing);
     }
 

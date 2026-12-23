@@ -48,15 +48,15 @@ public final class SettlementEventService implements Listener,AutoCloseable {
             if(error!=null){Messages.error(p,"Nie wczytano projektów osady. Spróbuj ponownie po połączeniu z SQL.");return;}
             Menu menu=new Menu(p.getUniqueId(),plot.id(),page);menu.inventory=Bukkit.createInventory(menu,54,Colors.guiTitle(GuiTheme.title("OSADA • ŻYJĄCY ŚWIAT")));ProfileGuiStyle.frame(menu.inventory);
             var settlement=view.settlement();
-            button(menu,4,Material.CAMPFIRE,"&#89E5B0"+(settlement==null?"Załóż osadę":settlement.title()+" • wspólny wysiłek"),null,List.of("&#BBC8D7Postęp tylko z potwierdzonych działań aktualnych członków.","&#BBC8D7Bez dopisywania przedmiotów do magazynu.","&#BBC8D7Ukończenie: prestiż osady, receptura i tematyczny kurs."));
+            button(menu,4,Material.CAMPFIRE,"&#89E5B0"+(settlement==null?"Załóż osadę":settlement.title()+" • wspólny wysiłek"),null,List.of("&#BBC8D7Wspólne cele ekipy podczas wydarzeń.","&#BBC8D7Punkty liczą się same, gdy bierzecie w nich udział.","&#89E5B0Nagroda: receptura pamiątki i specjalna dostawa."));
             button(menu,45,Material.COMPASS,"&#70D6E8Osada i dostawy",()->deliveries.open(p),List.of());
-            button(menu,48,Material.ANVIL,"&#FFE47AIstniejący warsztat",()->workshop.open(p,false),List.of("&#BBC8D7Koszt, materiały, stanowisko i próba osobista pozostają wymagane."));
+            button(menu,48,Material.ANVIL,"&#FFE47AWarsztat działki",()->workshop.open(p,false),List.of("&#BBC8D7Tu zrobisz odblokowane pamiątki."));
             button(menu,49,Material.BARRIER,"&#FF737FZamknij",p::closeInventory,List.of());
             button(menu,53,Material.CLOCK,"&#70D6E8Odśwież",()->open(p,page),List.of());
             if(!settings.enabled()||!settings.settlementProjectsEnabled()||!events.integratedProgress()){
                 button(menu,22,Material.GRAY_DYE,"&#A8B7C9Projekty są czasowo wyłączone",null,List.of("&#BBC8D7Dotychczasowy postęp pozostaje zapisany."));p.openInventory(menu.inventory);return;
             }
-            if(settlement==null){button(menu,22,Material.BELL,"&#FFE47AWybierz specjalizację osady",()->deliveries.open(p),List.of("&#BBC8D7Spichlerz, Kuźnia lub Strażnica w istniejącym panelu."));p.openInventory(menu.inventory);return;}
+            if(settlement==null){button(menu,22,Material.BELL,"&#FFE47AWybierz specjalizację osady",()->deliveries.open(p),List.of("&#BBC8D7Najpierw załóż osadę.","&#70D6E8Kliknij, aby wybrać jej rodzaj"));p.openInventory(menu.inventory);return;}
             if(page==0){int preview=10;
                 for(var session:sessions){var definition=SettlementEventCatalog.find(settlement.focus(),session.event());if(definition==null||settings.disabledProjects().contains(definition.id()))continue;
                     boolean exists=view.projects().stream().anyMatch(v->v.seasonal()==session.seasonal()&&v.session()==session.started());if(exists)continue;
