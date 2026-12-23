@@ -43,6 +43,7 @@ import pl.lokos.core.items.SpecialItemService;
 import pl.lokos.core.market.MarketCategory;
 import pl.lokos.core.market.MarketItemCodec;
 import pl.lokos.core.market.MarketService;
+import pl.lokos.core.plots.PlotIndustry;
 import pl.lokos.core.plots.PlotsManager;
 import pl.lokos.core.helpers.TextWave;
 
@@ -51,7 +52,10 @@ public final class RawStoneService implements Listener,AutoCloseable,PlotsManage
     private static final NamespacedKey ORIGIN=new NamespacedKey("core","rawstone_cycle");
     private static final NamespacedKey HANDOFF=new NamespacedKey("core","rawstone_handoff");
     private record Pos(UUID world,int x,int y,int z) {}
-    private record Device(UUID id,UUID holder,String plot,String owner,Pos pos,int tier) {}
+    private record Device(UUID id,UUID holder,String plot,String owner,Pos pos,int tier,RawStoneModule module) {
+        Device withTier(int value){return new Device(id,holder,plot,owner,pos,value,module);}
+        Device withModule(RawStoneModule value){return new Device(id,holder,plot,owner,pos,tier,value);}
+    }
     private record Progress(long blocks,boolean bonus,boolean newReceipt) {}
     private final Map<Pos,Device> devices=new HashMap<>();
     private final Map<Pos,Long> deadlines=new HashMap<>();
@@ -79,10 +83,10 @@ public final class RawStoneService implements Listener,AutoCloseable,PlotsManage
         plots.ready().thenRun(()->main(plots::retireRawStoneFragments));
         database.query("rawstone_load",sql->{
             var results=new java.util.LinkedHashMap<Device,Power>();
-            try(var read=sql.prepareStatement("SELECT device_id,holder_uuid,plot_id,owner_uuid,world_uuid,block_x,block_y,block_z,tier,fuel,cycles FROM core_rawstone_devices WHERE world_uuid<>''");
+            try(var read=sql.prepareStatement("SELECT device_id,holder_uuid,plot_id,owner_uuid,world_uuid,block_x,block_y,block_z,tier,fuel,cycles,module FROM core_rawstone_devices WHERE world_uuid<>''");
                 var rows=read.executeQuery()){
                 while(rows.next())results.put(new Device(UUID.fromString(rows.getString(1)),UUID.fromString(rows.getString(2)),
-                        rows.getString(3),rows.getString(4),new Pos(UUID.fromString(rows.getString(5)),rows.getInt(6),rows.getInt(7),rows.getInt(8)),rows.getInt(9)),new Power(rows.getInt(10),rows.getLong(11)));
+                        rows.getString(3),rows.getString(4),new Pos(UUID.fromString(rows.getString(5)),rows.getInt(6),rows.getInt(7),rows.getInt(8)),rows.getInt(9),RawStoneModule.of(rows.getString(12))),new Power(rows.getInt(10),rows.getLong(11)));
             }
             return results;
         }).whenComplete((rows,error)->main(()->{
@@ -156,23 +160,23 @@ public final class RawStoneService implements Listener,AutoCloseable,PlotsManage
         UUID id=token==null?UUID.randomUUID():UUID.fromString(token);
         mark(block,ID,id.toString());
         UUID holder=event.getPlayer().getUniqueId();
-        Device pending=new Device(id,holder,plot.id(),plot.owner(),pos,1);
+        Device pending=new Device(id,holder,plot.id(),plot.owner(),pos,1,RawStoneModule.BRAK);
         devices.put(pos,pending);
         database.query("rawstone_register",sql->{
             if(token==null){
                 try(var put=sql.prepareStatement("INSERT INTO core_rawstone_devices (plot_id,owner_uuid,world_uuid,block_x,block_y,block_z,device_id,holder_uuid,tier) VALUES (?,?,?,?,?,?,?,?,1)")){
                     bind(put,pending);
                     put.executeUpdate();
-                    return new long[]{1,0,0};
+                    return new long[]{1,0,0,0};
                 }
             }
             try(var put=sql.prepareStatement("UPDATE core_rawstone_devices SET plot_id=?,owner_uuid=?,world_uuid=?,block_x=?,block_y=?,block_z=? WHERE device_id=? AND holder_uuid=? AND world_uuid=''")){
                 bind(put,pending);
-                if(put.executeUpdate()!=1)return new long[3];
+                if(put.executeUpdate()!=1)return new long[4];
             }
-            try(var read=sql.prepareStatement("SELECT tier,fuel,cycles FROM core_rawstone_devices WHERE device_id=?")){
+            try(var read=sql.prepareStatement("SELECT tier,fuel,cycles,module FROM core_rawstone_devices WHERE device_id=?")){
                 read.setString(1,id.toString());
-                try(var rows=read.executeQuery()){return rows.next()?new long[]{rows.getInt(1),rows.getInt(2),rows.getLong(3)}:new long[3];}
+                try(var rows=read.executeQuery()){return rows.next()?new long[]{rows.getInt(1),rows.getInt(2),rows.getLong(3),RawStoneModule.of(rows.getString(4)).ordinal()}:new long[4];}
             }
         }).whenComplete((stored,error)->main(()->{
             int level=stored==null?0:(int)stored[0];
@@ -183,7 +187,7 @@ public final class RawStoneService implements Listener,AutoCloseable,PlotsManage
                 Messages.error(event.getPlayer(),"Nie potwierdzono aktywacji RawStone. Zgłoś urządzenie do sprawdzenia.");
                 return;
             }
-            devices.put(pos,new Device(id,holder,plot.id(),plot.owner(),pos,level));
+            devices.put(pos,new Device(id,holder,plot.id(),plot.owner(),pos,level,RawStoneModule.values()[(int)stored[3]]));
             power.put(pos,new Power((int)stored[1],stored[2]));
             delay(pos,level);
             queue.addLast(pos);
@@ -221,7 +225,7 @@ public final class RawStoneService implements Listener,AutoCloseable,PlotsManage
             // If it is loaded, also verify that the physical barrel still exists.
             boolean registered=plot!=null&&plot.id().equals(device.plot())&&plot.owner().equals(device.owner())
                     &&(block==null||device.id().toString().equals(tag(block,ID)));
-            boolean healthy=Bukkit.getTPS()[0]>=18&&Bukkit.getAverageTickTime()<45;
+            boolean healthy=healthy();
             updateHologram(device,block,registered,supply,healthy,now);
             if(registered&&healthy&&supply.fuel()>0&&!busy.contains(at)
                     &&deadlines.getOrDefault(at,0L)<=now)produce(device,supply,plot.ownerName());
@@ -255,8 +259,8 @@ public final class RawStoneService implements Listener,AutoCloseable,PlotsManage
         int phase=(int)(frame%GLOW.length);
         boolean working=supply.fuel()>0&&healthy&&!blockedStorage.contains(at);
         String status=working?TextWave.gradient("Zbiera"+".".repeat(phase+1),GLOW[phase],0xFFD976,true)
-                :supply.fuel()==0?"&#FFCB71Brak węgla • PPM, aby zasilić"
-                :blockedStorage.contains(at)?"&#FFCB71Oczekuje na magazyn":"&#FFCB71Przerwa wydajnościowa";
+                :supply.fuel()==0?"&#FFCB71Brak węgla • kliknij prawym"
+                :blockedStorage.contains(at)?"&#FFCB71Magazyn jest pełny":"&#FFCB71Krótka przerwa serwera";
         hologram.text(Colors.color("&#FFE47A&lRAWSTONE &r&#687A8C• &#E8EEF6Poziom "+device.tier()
                 +"\n"+status));
     }
@@ -282,14 +286,8 @@ public final class RawStoneService implements Listener,AutoCloseable,PlotsManage
     private void produce(Device device,Power supply,String ownerName){
         Pos at=device.pos();
         if(!busy.add(at))return;
-        int blocks=1200/RawStoneRules.tier(device.tier()).ticks();
-        Map<String,Integer> output=new HashMap<>();
-        output.put("COBBLESTONE",blocks);
-        for(int i=0;i<blocks;i++){
-            String drop=RawStoneRules.draw(ThreadLocalRandom.current());
-            if(!drop.isEmpty())output.merge(drop,1,Integer::sum);
-        }
-        var next=new Power(supply.fuel()-1,supply.cycles()+1);
+        Map<String,Integer> output=device.module().produce(device.tier(),ThreadLocalRandom.current());
+        var next=new Power(supply.fuel()-(device.module().burns(supply.cycles()+1)?1:0),supply.cycles()+1);
         deadlines.put(at,System.currentTimeMillis()+60_000L);
         plots.rawStoneWarehouse(device.plot(),device.owner(),Map.of(),output,productionPoints(device.plot()),
                 (sql,before,after)->writePower(sql,device,supply,next)).whenComplete((ok,error)->main(()->{
@@ -297,6 +295,7 @@ public final class RawStoneService implements Listener,AutoCloseable,PlotsManage
             if(error!=null){blockedStorage.add(at);return;}
             blockedStorage.remove(at);
             power.put(at,next);
+            produced.merge(at,output,(old,fresh)->{var sum=new HashMap<>(old);fresh.forEach((k,v)->sum.merge(k,v,Integer::sum));return sum;});
             if(next.cycles()%30==0){
                 UUID owner=UUID.fromString(device.owner());
                 String window="rawstone:"+owner+":"+(System.currentTimeMillis()/1_800_000L);
@@ -314,6 +313,194 @@ public final class RawStoneService implements Listener,AutoCloseable,PlotsManage
         }
     }
 
+    /** Coal brought by a transport line: one piece when less than ten minutes are left. Silent; the panel shows the fuel. */
+    public void autoFuel(String plotId,Predicate<PlotIndustry.Pos> connected,int coalReserve){
+        var plot=plots.state().plots().get(plotId);
+        if(plot==null||plot.warehouse().getOrDefault("COAL",0)<=coalReserve)return;
+        for(Device device:plotDevices(plotId)){
+            Pos at=device.pos();var supply=power.getOrDefault(at,new Power(0,0));
+            if(supply.fuel()>10||!connected.test(industry(at))||!busy.add(at))continue;
+            var next=new Power(supply.fuel()+CYCLES_PER_COAL,supply.cycles());
+            plots.rawStoneWarehouse(device.plot(),device.owner(),Map.of("COAL",1),Map.of(),productionPoints(device.plot()),
+                    (sql,before,after)->writePower(sql,device,supply,next)).whenComplete((ok,error)->main(()->{
+                busy.remove(at);
+                if(error!=null)return;
+                power.put(at,next);
+                if(supply.fuel()==0)deadlines.put(at,System.currentTimeMillis()+60_000L);
+            }));
+            return;
+        }
+    }
+    private static PlotIndustry.Pos industry(Pos at){return new PlotIndustry.Pos(at.x(),at.y(),at.z());}
+    public boolean generatorAt(String plotId,PlotIndustry.Pos at){
+        return devices.values().stream().anyMatch(d->d.plot().equals(plotId)&&industry(d.pos()).equals(at));
+    }
+    /** Every generator of the plot that has room for coal gets one piece. */
+    public void refuelAll(Player player,String plotId){
+        var plot=plots.state().plots().get(plotId);
+        if(plot==null||!plots.mayUse(player,plot,"magazyn"))return;
+        var hungry=plotDevices(plotId).stream().filter(d->power.getOrDefault(d.pos(),new Power(0,0)).fuel()<=120).toList();
+        if(hungry.isEmpty()){Messages.info(player,"Wszystkie generatory mają zapas paliwa.");return;}
+        hungry.forEach(device->refuel(player,device));
+    }
+    /** The count of working generators, all generators and the reasons of the ones that stand. */
+    public record Summary(int working,int all,int fuelMinutes,List<String> problems){}
+    public Summary summary(String plotId){
+        int working=0,fuel=0;var problems=new java.util.LinkedHashMap<String,Integer>();
+        var rows=plotDevices(plotId);
+        for(Device device:rows){
+            fuel+=power.getOrDefault(device.pos(),new Power(0,0)).fuel();
+            String problem=problem(device);
+            if(problem==null)working++;else problems.merge(problem,1,Integer::sum);
+        }
+        return new Summary(working,rows.size(),fuel,problems.entrySet().stream().map(e->e.getValue()+"× "+e.getKey()).toList());
+    }
+    /** Why the generator stands and what to do; null while it works. */
+    private String problem(Device device){
+        var plot=plots.state().plots().get(device.plot());
+        if(plot==null||!plot.owner().equals(device.owner()))return "Działka zmieniła właściciela. Zdejmij i postaw generator ponownie.";
+        if(power.getOrDefault(device.pos(),new Power(0,0)).fuel()<=0)return "Brak paliwa. Włóż węgiel do magazynu i zasil generator.";
+        if(blockedStorage.contains(device.pos()))return "Magazyn jest pełny. Zrób miejsce albo go powiększ.";
+        Block block=loaded(device.pos());
+        if(block!=null&&!device.id().toString().equals(tag(block,ID)))return "Nie widać generatora w zapisanym miejscu. Napisz /helpop.";
+        if(!healthy())return "Krótka przerwa, bo serwer jest przeciążony. Paliwo nie ubywa.";
+        return null;
+    }
+    private static boolean healthy(){return Bukkit.getTPS()[0]>=18&&Bukkit.getAverageTickTime()<45;}
+
+    // ---- generator panel ---------------------------------------------------------------------------------------
+    private final Map<Pos,Map<String,Integer>> produced=new HashMap<>();
+    private ProductionMenu menus;
+    private java.util.function.BiConsumer<Player,String> back=(player,plot)->player.closeInventory();
+    public void menus(ProductionMenu menus,java.util.function.BiConsumer<Player,String> back){this.menus=menus;this.back=back;}
+
+    @Override public void open(Player player,String plotId,PlotsManager.RawStoneUpgrade target){
+        for(Device device:plotDevices(plotId))if(device.id().equals(target.device())){open(player,device);return;}
+        plots.refreshRawStone(player,plotId);
+    }
+    private Device current(UUID id){
+        for(Device device:devices.values())if(device.id().equals(id))return device;
+        throw new ProductionMenu.Gone();
+    }
+    private void open(Player player,Device opened){
+        if(menus==null)return;
+        menus.open(player,45,"Generator RawStone",view->{
+            Device device=current(opened.id());
+            var plot=plots.state().plots().get(device.plot());
+            if(plot==null||!plots.mayUse(player,plot,"magazyn"))throw new ProductionMenu.Gone();
+            var supply=power.getOrDefault(device.pos(),new Power(0,0));
+            String problem=problem(device);
+            long left=Math.max(0,(deadlines.getOrDefault(device.pos(),0L)-System.currentTimeMillis()+999)/1000);
+            view.put(4,Material.BARREL,"&#70D6E8Generator RawStone",List.of(
+                    "&#E8EEF6Poziom: &#FFE47A"+device.tier()+"/5",
+                    "&#E8EEF6Stan: "+(problem==null?"&#89E5B0pracuje":"&#FF727Fstoi"),
+                    problem==null?"&#E8EEF6Następna porcja za: &#FFE47A"+Math.min(60,left)+" s":"&#FFB366"+problem,
+                    "&#BBC8D7Wszystko trafia do magazynu działki."),null);
+            var rate=new ArrayList<String>();
+            rate.add("&#E8EEF6Jeden cykl trwa minutę.");
+            rate.add("&#BBC8D7Średnio na godzinę:");
+            rate.add("&#E8EEF6Bruk: &#FFE47A"+Math.round(device.module().hourly(device.tier(),"COBBLESTONE")));
+            for(String mineral:RawStoneRules.minerals())
+                rate.add("&#E8EEF6"+pl.lokos.core.helpers.PolishMaterials.name(mineral)+": &#FFE47A"+String.format(java.util.Locale.forLanguageTag("pl-PL"),"%.1f",device.module().hourly(device.tier(),mineral)));
+            view.put(10,Material.CLOCK,"&#9CF2FFWydajność",rate,null);
+            boolean full=supply.fuel()>120;
+            view.put(12,Material.COAL,"&#FFE47APaliwo",List.of(
+                    "&#E8EEF6Zapas: "+(supply.fuel()>0?"&#89E5B0":"&#FF727F")+supply.fuel()+" min pracy",
+                    "&#E8EEF6Węgiel w magazynie: &#FFE47A"+plot.warehouse().getOrDefault("COAL",0),
+                    "&#BBC8D7Jeden węgiel to "+CYCLES_PER_COAL+" minut pracy.",
+                    full?"&#89E5B0Zapas jest pełny.":"&#70D6E8Kliknij, aby dołożyć 1 węgiel"),full?null:(p,click)->refuel(p,current(device.id())));
+            var made=new ArrayList<String>();
+            var output=produced.getOrDefault(device.pos(),Map.of());
+            if(output.isEmpty())made.add("&#BBC8D7Od uruchomienia serwera jeszcze nic.");
+            new java.util.TreeMap<>(output).forEach((k,v)->made.add("&#E8EEF6"+pl.lokos.core.helpers.PolishMaterials.name(k)+": &#FFE47A"+v));
+            made.add("&#E8EEF6Minuty pracy łącznie: &#FFE47A"+supply.cycles());
+            view.put(14,Material.CHEST,"&#89E5B0Wydobyte materiały",made,null);
+            int next=device.tier()+1;
+            boolean owner=plot.owner(player.getUniqueId());
+            var better=new ArrayList<String>();
+            better.add("&#E8EEF6Poziom: &#FFE47A"+device.tier()+(next>5?"":" → "+next));
+            if(next<=5){
+                better.add("&#E8EEF6Bruk na godzinę: &#FFE47A"+Math.round(device.module().hourly(device.tier(),"COBBLESTONE"))+" → "+Math.round(device.module().hourly(next,"COBBLESTONE")));
+                long price=RawStoneRules.tier(next).dollars()*100L,money=economy.money(player.getUniqueId());
+                better.add("&#E8EEF6Koszt: "+(money>=price?"&#89E5B0":"&#FF727F")+RawStoneRules.tier(next).dollars()+" $"+(money>=price?"":" (brakuje "+EconomyManager.format(price-money)+" $)"));
+                better.add(owner?"&#70D6E8Kliknij, aby ulepszyć":"&#FF727FUlepsza właściciel działki.");
+            }else better.add("&#89E5B0Najwyższy poziom.");
+            view.put(16,Material.NETHER_STAR,"&#FFE47AUlepsz generator",better,next>5||!owner?null:(p,click)->{
+                Device now=current(device.id());
+                upgrade(p,now.plot(),new PlotsManager.RawStoneUpgrade(now.id(),now.pos().x(),now.pos().y(),now.pos().z(),now.tier(),0,0));
+            });
+            boolean fits=device.tier()>=RawStoneModule.REQUIRED_TIER,manager=plots.mayManage(player,plot);
+            int slot=28;
+            for(RawStoneModule module:RawStoneModule.values()){
+                boolean selected=module==device.module();
+                int owned=module==RawStoneModule.BRAK?0:count(player,module);
+                var lines=new ArrayList<String>();
+                for(String effect:module.effects())lines.add((effect.startsWith("-")?"&#FF727F":effect.startsWith("+")||effect.contains("bez zużycia")||effect.startsWith("Dwa")?"&#89E5B0":"&#BBC8D7")+effect);
+                lines.add(" ");
+                if(selected)lines.add("&#89E5B0Używany teraz.");
+                else if(!fits)lines.add("&#FF727FModuły działają od "+RawStoneModule.REQUIRED_TIER+". poziomu generatora.");
+                else if(!manager)lines.add("&#FF727FModuł zmienia właściciel albo zarządca.");
+                else if(module==RawStoneModule.BRAK)lines.add("&#70D6E8Kliknij, aby wyjąć moduł");
+                else if(owned<1){lines.add("&#FF727FNie masz tego modułu przy sobie.");lines.add("&#BBC8D7Recepta: /crafting → Działkowe.");}
+                else lines.add("&#70D6E8Kliknij, aby zamontować (masz "+owned+")");
+                boolean can=!selected&&fits&&manager&&(module==RawStoneModule.BRAK||owned>0);
+                view.put(slot++,switch(module){case BRAK->Material.BARRIER;case GORNIK->Material.COBBLESTONE;case RUDNIK->Material.RAW_IRON;case OSZCZEDNY->Material.CHARCOAL;case GEOLOG->Material.AMETHYST_SHARD;},
+                        (selected?"&#89E5B0":"&#FFE47A")+(module==RawStoneModule.BRAK?"Bez modułu":module.label()),lines,can?(p,click)->module(p,device.id(),module):null);
+            }
+            view.put(34,Material.BOOK,"&#9CF2FFJak to działa?",List.of(
+                    "&#E8EEF61. &#BBC8D7Włóż węgiel do magazynu działki.",
+                    "&#E8EEF62. &#BBC8D7Zasil generator tutaj, prawym klikiem na beczce",
+                    "&#BBC8D7albo linią transportową z węglem.",
+                    "&#E8EEF63. &#BBC8D7Co minutę urobek trafia do magazynu.",
+                    "&#BBC8D7Generator pracuje także, gdy nikogo nie ma,",
+                    "&#BBC8D7ale tylko gdy serwer jest włączony.",
+                    "&#BBC8D7Wyjęty moduł wraca do Ciebie."),null);
+            view.back(40,"Wróć do przemysłu",p->back.accept(p,device.plot()));
+        });
+    }
+    private int count(Player player,RawStoneModule module){
+        int sum=0;
+        for(ItemStack item:player.getInventory().getStorageContents())if(items.isSpecial(item,module.item()))sum+=item.getAmount();
+        return sum;
+    }
+    /** Swaps the module: the new item leaves the inventory before the write and the old one is given after the commit. */
+    private void module(Player player,UUID id,RawStoneModule wanted){
+        Device device=current(id);Pos at=device.pos();
+        var plot=plots.state().plots().get(device.plot());
+        if(plot==null||!plots.mayManage(player,plot)||device.tier()<RawStoneModule.REQUIRED_TIER||device.module()==wanted)return;
+        if(device.module()!=RawStoneModule.BRAK&&player.getInventory().firstEmpty()<0){Messages.error(player,"Zwolnij miejsce w ekwipunku na wyjęty moduł.");return;}
+        if(!busy.add(at)){Messages.info(player,"Generator właśnie zapisuje pracę. Spróbuj za chwilę.");return;}
+        ItemStack taken=null;
+        if(wanted!=RawStoneModule.BRAK){
+            var bag=player.getInventory();
+            for(int slot=0;slot<36&&taken==null;slot++){
+                ItemStack item=bag.getItem(slot);
+                if(!items.isSpecial(item,wanted.item()))continue;
+                taken=item.asOne();
+                bag.setItem(slot,item.getAmount()>1?item.asQuantity(item.getAmount()-1):null);
+            }
+            if(taken==null){busy.remove(at);Messages.error(player,"Nie masz tego modułu przy sobie.");return;}
+        }
+        ItemStack paid=taken;
+        database.query("rawstone_module",sql->{
+            try(var update=sql.prepareStatement("UPDATE core_rawstone_devices SET module=? WHERE device_id=? AND module=? AND world_uuid<>''")){
+                update.setString(1,wanted==RawStoneModule.BRAK?"":wanted.name());update.setString(2,id.toString());
+                update.setString(3,device.module()==RawStoneModule.BRAK?"":device.module().name());
+                return update.executeUpdate()==1;
+            }
+        }).whenComplete((ok,error)->main(()->{
+            busy.remove(at);
+            boolean done=error==null&&Boolean.TRUE.equals(ok);
+            ItemStack returned=done?device.module()==RawStoneModule.BRAK?null:items.create(device.module().item()):paid;
+            if(returned!=null)for(ItemStack extra:player.getInventory().addItem(returned).values())
+                player.getWorld().dropItem(player.getLocation(),extra).setOwner(player.getUniqueId());
+            if(!done){failure("Moduł RawStone "+id,error);Messages.error(player,"Nie udało się zmienić modułu. Nic nie straciłeś.");return;}
+            devices.computeIfPresent(at,(pos,now)->now.id().equals(id)?now.withModule(wanted):now);
+            Messages.success(player,wanted==RawStoneModule.BRAK?"Wyjęto moduł z generatora.":"Zamontowano: "+wanted.label()+".");
+            menus.refresh(player);
+        }));
+    }
+
     private void refuel(Player player,Device device){
         Pos at=device.pos();
         var supply=power.getOrDefault(at,new Power(0,0));
@@ -325,7 +512,7 @@ public final class RawStoneService implements Listener,AutoCloseable,PlotsManage
             if(error!=null){if(player.isOnline())Messages.error(player,"Nie zasilono generatora. Sprawdź węgiel w magazynie działki.");return;}
             power.put(at,next);
             if(supply.fuel()==0)deadlines.put(at,System.currentTimeMillis()+60_000L);
-            if(player.isOnline())Messages.success(player,"Pobrano 1 węgiel z magazynu. Zapas pracy: "+next.fuel()+" min.");
+            if(player.isOnline()){Messages.success(player,"Pobrano 1 węgiel z magazynu. Zapas pracy: "+next.fuel()+" min.");if(menus!=null)menus.refresh(player);}
         }));
     }
 
@@ -438,7 +625,7 @@ public final class RawStoneService implements Listener,AutoCloseable,PlotsManage
             devices.remove(at,device);
             deadlines.remove(at);
             power.remove(at);
-            deadlines.remove(at);
+            produced.remove(at);
             blockedStorage.remove(at);
             removeHologram(at);
             plots.rawStoneWarehouse(device.plot(),device.owner(),Map.of(),Map.of(),productionPoints(device.plot()),(sql,before,after)->{});
@@ -461,7 +648,7 @@ public final class RawStoneService implements Listener,AutoCloseable,PlotsManage
         if(device==null||!active.test(player)||!samePlot(device,block))return;
         var plot=plots.at(block.getLocation());
         if(plot==null||!plot.permitted(player.getUniqueId(),"magazyn"))return;
-        if(!player.isSneaking())refuel(player,device);
+        if(player.isSneaking())refuel(player,device);else open(player,device);
     }
 
     @Override public List<PlotsManager.RawStoneUpgrade> generators(String plotId){
@@ -518,30 +705,17 @@ public final class RawStoneService implements Listener,AutoCloseable,PlotsManage
                 }
                 return;
             }
-            devices.put(at,new Device(device.id(),device.holder(),device.plot(),device.owner(),at,device.tier()+1));
+            devices.put(at,device.withTier(device.tier()+1));
             if(player.isOnline()){
                 Messages.success(player,"Generator RawStone osiągnął poziom "+(device.tier()+1)+".");
                 plots.refreshRawStone(player,plotId);
+                if(menus!=null)menus.refresh(player);
             }
         }));
     }
 
     private List<Device> plotDevices(String plotId){
         return devices.values().stream().filter(d->d.plot().equals(plotId)).toList();
-    }
-
-    public List<String> describe(String plotId){
-        var rows=plotDevices(plotId);
-        var result=new ArrayList<String>();
-        result.add("&#70D6E8Generatory RawStone: "+rows.size()+"/"+plots.state().meta(plotId).rawStoneSlots());
-        result.add("&#BBC8D7Więcej miejsc kupisz w Ulepszeniach działki.");
-        for(var device:rows){
-            var block=loaded(device.pos());
-            String state=blockedStorage.contains(device.pos())?"Oczekuje na magazyn":
-                    block==null?"Produkcja offline":samePlot(device,block)?"Gotowy":"Nieodpowiednie warunki";
-            result.add("&#BBC8D7Poziom "+device.tier()+" • "+state+" • paliwo "+power.getOrDefault(device.pos(),new Power(0,0)).fuel()+" min");
-        }
-        return result;
     }
 
     @EventHandler

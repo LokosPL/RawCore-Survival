@@ -569,6 +569,8 @@ public final class CorePlugin extends JavaPlugin {
     private pl.lokos.core.rtp.RtpTransferService rtpTransferService;
     private pl.lokos.core.production.SpawnerService spawnerService;
     private pl.lokos.core.production.RawStoneService rawStoneService;
+    private pl.lokos.core.production.IndustryService industryService;
+    private pl.lokos.core.onboarding.StarterKitService starterKits;
     private pl.lokos.core.market.CoinflipService coinflipService;
     private pl.lokos.core.market.BankSafeService bankSafe;
     private NpcShop npcShop;
@@ -1177,7 +1179,9 @@ public final class CorePlugin extends JavaPlugin {
                     if(eventResourcePack!=null)eventResourcePack.afterAuthenticated(player);
                     if(events!=null)events.owner(pl.lokos.core.events.EventType.WIELKANOC).autoActivateEasterBasket(player);
                     if(rawCoins!=null)rawCoins.admitted(player);
+                    if(starterKits!=null)starterKits.admitted(player);
                 });
+                starterKits=new pl.lokos.core.onboarding.StarterKitService(this,database,()->editionService,sessionGate::authenticated);
                 // RawCoins: +10 for the day's first entry, +5 per 15 minutes of play; kept in the Lobby's MySQL.
                 rawCoins=new pl.lokos.core.network.wallet.RawCoinsTracker(this,()->networkWalletClient,"Survival",sessionGate::authenticated);
                 rawCoins.start();
@@ -2458,11 +2462,8 @@ public final class CorePlugin extends JavaPlugin {
             plots.rawStoneUpgrades(rawStoneService);
             getServer().getPluginManager().registerEvents(rawStoneService,this);
             getServer().getScheduler().runTaskTimer(this,rawStoneService::tick,20L,2L);
-            plots.setProductionStatus(id->{
-                var lines=new java.util.ArrayList<>(spawnerService.describe(id));
-                lines.addAll(rawStoneService.describe(id));
-                return lines;
-            });
+            industryService=new pl.lokos.core.production.IndustryService(this,plots,specialItems,economy,()->marketOrders,rawStoneService,spawnerService,canTravel);
+            getServer().getPluginManager().registerEvents(industryService,this);
             getServer().getPluginManager().registerEvents(buildingShopMenu,this);
             getServer().getPluginManager().registerEvents(marketService,this);
             getServer().getPluginManager().registerEvents(sharedMarketMenu,this);
@@ -3160,6 +3161,7 @@ public final class CorePlugin extends JavaPlugin {
         if(marketOrdersMenu!=null)marketOrdersMenu.close();
         if(marketOrders!=null)marketOrders.close();
         if(buildingShopMenu!=null)buildingShopMenu.close();
+        if(industryService!=null)industryService.close();
         if(spawnerService!=null)spawnerService.close();
         if(rawStoneService!=null)rawStoneService.close();
         buildingShop=null;buildingShopMenu=null;

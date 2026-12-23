@@ -29,10 +29,14 @@ class SpawnerRepositoryTest {
         try(var input=getClass().getResourceAsStream("/db/migration/sqlite/V188__purchased_spawners.sql")){
             ddl=new String(input.readAllBytes(),StandardCharsets.UTF_8);
         }
+        String upgradeDdl;
+        try(var input=getClass().getResourceAsStream("/db/migration/sqlite/V191__industry_starter_kit_antibot.sql")){
+            upgradeDdl=new String(input.readAllBytes(),StandardCharsets.UTF_8);
+        }
         var repo=new SpawnerRepository(database);
         UUID id=UUID.randomUUID(), owner=UUID.randomUUID(), replacement=UUID.randomUUID();
         database.query(sql->{
-            try(var ddlStatement=sql.createStatement()){ddlStatement.execute(ddl);}
+            try(var ddlStatement=sql.createStatement()){ddlStatement.execute(ddl);for(String part:upgradeDdl.split(";"))if(part.contains("core_purchased_spawners"))ddlStatement.execute(part);}
             repo.issue(sql,id,owner,SpawnerCatalog.SKELETON);
             return null;
         }).join();
@@ -49,5 +53,49 @@ class SpawnerRepositoryTest {
         assertFalse(repo.place(issued).join());
         var next=new SpawnerRepository.Device(replacement,owner,SpawnerCatalog.SKELETON,"plot",owner.toString(),position);
         assertTrue(repo.place(next).join());
+    }
+
+    @Test void levelsShortenTheWaitAndNeverWeakenASpawner() {
+        for(var mob:SpawnerCatalog.values())for(int level=2;level<=SpawnerCatalog.MAX_LEVEL;level++){
+            assertTrue(SpawnerCatalog.interval(mob.seconds,level)<=SpawnerCatalog.interval(mob.seconds,level-1));
+            assertTrue(SpawnerCatalog.interval(mob.seconds,level)>=mob.seconds/2);
+            assertTrue(SpawnerCatalog.fewest(level)>=SpawnerCatalog.fewest(level-1)&&SpawnerCatalog.most(level)>=SpawnerCatalog.most(level-1));
+            assertTrue(SpawnerCatalog.upgradeCents(mob.dollars,level)>SpawnerCatalog.upgradeCents(mob.dollars,level-1));
+        }
+        assertEquals(45,SpawnerCatalog.interval(45,1));
+    }
+
+    @Test void levelSurvivesDismantlingAndCannotBeBoughtTwice() throws Exception {
+        DatabaseExecutor database=new DatabaseExecutor(){
+            @Override public SqlDialect dialect(){return new SqlDialect(DatabaseType.SQLITE);}
+            @Override public <T> CompletableFuture<T> query(DatabaseManager.SqlOperation<T> operation){
+                try(var connection=DriverManager.getConnection("jdbc:sqlite:"+temp.resolve("levels.db"))){
+                    return CompletableFuture.completedFuture(operation.run(connection));
+                }catch(Exception error){return CompletableFuture.failedFuture(error);}
+            }
+        };
+        var repo=new SpawnerRepository(database);
+        UUID id=UUID.randomUUID(),owner=UUID.randomUUID(),token=UUID.randomUUID();
+        database.query(sql->{
+            try(var ddl=sql.createStatement()){
+                for(String file:new String[]{"V188__purchased_spawners","V191__industry_starter_kit_antibot"})
+                    try(var input=getClass().getResourceAsStream("/db/migration/sqlite/"+file+".sql")){
+                        for(String part:new String(input.readAllBytes(),StandardCharsets.UTF_8).split(";"))
+                            if(!part.isBlank()&&!part.contains("rawstone"))ddl.execute(part);
+                    }catch(java.io.IOException error){throw new java.io.UncheckedIOException(error);}
+            }
+            repo.issue(sql,id,owner,SpawnerCatalog.COW);return null;
+        }).join();
+        var device=new SpawnerRepository.Device(id,owner,SpawnerCatalog.COW,"plot",owner.toString(),new SpawnerRepository.Position(UUID.randomUUID(),1,64,1));
+        assertTrue(repo.place(device).join());
+        database.query(sql->{SpawnerRepository.upgrade(sql,id,1);return null;}).join();
+        assertTrue(database.query(sql->{SpawnerRepository.upgrade(sql,id,1);return null;}).isCompletedExceptionally());
+        repo.count(java.util.Map.of(id,7)).join();
+        assertTrue(repo.release(device,token,owner,null).join());
+        var again=new SpawnerRepository.Device(token,owner,SpawnerCatalog.COW,"plot2",owner.toString(),device.position());
+        assertTrue(repo.place(again).join());
+        assertEquals(2,repo.stored(again).join().level());
+        assertEquals(7,repo.placed().join().getFirst().spawned());
+        assertFalse(repo.place(new SpawnerRepository.Device(token,owner,SpawnerCatalog.BLAZE,"plot",owner.toString(),device.position())).join());
     }
 }

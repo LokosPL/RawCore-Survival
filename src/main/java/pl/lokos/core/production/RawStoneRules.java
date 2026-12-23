@@ -14,9 +14,12 @@ public final class RawStoneRules {
     private RawStoneRules() {}
     public static Tier tier(int tier){return TIERS.get(tier-1);}
     static int points(int tier){return 250*tier;}
-    public static String draw(RandomGenerator random){
+    static int weight(String material){for(Reward reward:DROPS)if(reward.material().equals(material))return reward.weight();return 0;}
+    static List<String> minerals(){return DROPS.stream().map(Reward::material).toList();}
+    public static String draw(RandomGenerator random){return draw(random,RawStoneModule.BRAK);}
+    static String draw(RandomGenerator random,RawStoneModule module){
         int draw=random.nextInt(10_000);
-        for(Reward reward:DROPS){if(draw<reward.weight())return reward.material();draw-=reward.weight();}
+        for(Reward reward:DROPS){int weight=module.weight(reward.material(),reward.weight());if(draw<weight)return reward.material();draw-=weight;}
         return "";
     }
     static int bonus(long blocks,int count){return blocks%100==0&&count<10?1:0;}

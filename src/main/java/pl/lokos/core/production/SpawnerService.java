@@ -6,6 +6,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.Set;
 import java.util.UUID;
 import java.util.logging.Level;
@@ -89,6 +90,10 @@ public final class SpawnerService implements Listener, AutoCloseable {
     private int price(SpawnerCatalog mob){return Math.clamp(plugin.getConfig().getInt("production.spawners."+mob.name()+".price",mob.dollars),mob.dollars,1_000_000);}
     private int interval(SpawnerCatalog mob){return Math.clamp(plugin.getConfig().getInt("production.spawners."+mob.name()+".seconds",mob.seconds),mob.seconds,3600);}
     private int nearbyLimit(){return Math.clamp(plugin.getConfig().getInt("production.spawners.nearby-limit",6),1,12);}
+    private int interval(SpawnerRepository.Device device){return SpawnerCatalog.interval(interval(device.mob()),device.level());}
+    private static int roll(SpawnerRepository.Device device){
+        return java.util.concurrent.ThreadLocalRandom.current().nextInt(SpawnerCatalog.fewest(device.level()),SpawnerCatalog.most(device.level())+1);
+    }
     private boolean performance(){return Bukkit.getTPS()[0]>=18&&Bukkit.getAverageTickTime()<45;}
 
     private java.util.function.Consumer<Player> shop=Player::closeInventory,inbox=Player::closeInventory;
@@ -222,9 +227,11 @@ public final class SpawnerService implements Listener, AutoCloseable {
         }));
     }
 
-    private ItemStack token(UUID id,SpawnerCatalog mob){
+    private ItemStack token(UUID id,SpawnerCatalog mob){return token(id,mob,1);}
+    private ItemStack token(UUID id,SpawnerCatalog mob,int level){
         ItemStack stack=GuiTheme.button(Material.SPAWNER,"&#FFE47ASpawner • "+mob.label,
-                "&#BBC8D7Interwał próby: "+interval(mob)+" s","&#BBC8D7Postaw na własnej działce.");
+                "&#E8EEF6Poziom: &#FFE47A"+level+"/"+SpawnerCatalog.MAX_LEVEL,
+                "&#E8EEF6Moby co &#FFE47A"+SpawnerCatalog.interval(interval(mob),level)+" s","&#BBC8D7Postaw na swojej działce.");
         stack.editMeta(meta->{
             var data=meta.getPersistentDataContainer();
             data.set(SERIAL,PersistentDataType.STRING,id.toString());
@@ -279,14 +286,16 @@ public final class SpawnerService implements Listener, AutoCloseable {
         // Include pending placements in the next limit decision.
         placed.put(at,desired);
         Block against=event.getBlockAgainst();
-        repository.place(desired).whenComplete((ok,error)->main(()->{
-            if(error!=null||!Boolean.TRUE.equals(ok)){
+        repository.place(desired).thenCompose(ok->Boolean.TRUE.equals(ok)?repository.stored(desired)
+                :CompletableFuture.<SpawnerRepository.Device>completedFuture(null)).whenComplete((stored,error)->main(()->{
+            if(error!=null||stored==null){
                 clearPending(desired);
                 if(error!=null)failure(player,"Nie potwierdzono aktywacji spawnera.",error);
                 else Messages.error(player,"Ten spawner jest już aktywny lub należy do innego gracza.");
                 return;
             }
-            if(!replay(player,block,against,desired)){
+            placed.replace(at,desired,stored);
+            if(!replay(player,block,against,stored)){
                 repository.release(desired,id,desired.holder(),null).whenComplete((released,failed)->main(()->{
                     if(failed==null&&Boolean.TRUE.equals(released))clearPending(desired);
                     else failure(player,"Spawner wymaga weryfikacji po nieudanym postawieniu.",failed);
@@ -328,14 +337,14 @@ public final class SpawnerService implements Listener, AutoCloseable {
     }
 
     private void configure(CreatureSpawner spawner,SpawnerRepository.Device device){
-        int delay=interval(device.mob())*20;
+        int delay=interval(device)*20;
         spawner.setSpawnedType(device.mob().type());
         // Set max first to keep the min/max invariant while applying new intervals.
         spawner.setMaxSpawnDelay(Math.max(spawner.getMaxSpawnDelay(),delay));
         spawner.setMinSpawnDelay(delay);
         spawner.setMaxSpawnDelay(delay);
         spawner.setDelay(delay);
-        spawner.setSpawnCount(java.util.concurrent.ThreadLocalRandom.current().nextInt(1,5));
+        spawner.setSpawnCount(roll(device));
         spawner.setRequiredPlayerRange(16);
         spawner.setMaxNearbyEntities(nearbyLimit());
         spawner.getPersistentDataContainer().set(SERIAL,PersistentDataType.STRING,device.serial().toString());
@@ -359,14 +368,14 @@ public final class SpawnerService implements Listener, AutoCloseable {
             return;
         }
         UUID replacement=UUID.randomUUID();
-        byte[] payload=MarketItemCodec.encode(token(replacement,device.mob()));
+        byte[] payload=MarketItemCodec.encode(token(replacement,device.mob(),device.level()));
         repository.release(device,replacement,player.getUniqueId(),sql->
             market.repository().recordServerDelivery(sql,replacement,player.getUniqueId(),"SPAWNER","Spawner • "+device.mob().label,
                     MarketCategory.SPECIAL,1,0,System.currentTimeMillis(),payload)
         ).whenComplete((ok,error)->main(()->{
             changing.remove(at);
             if(error!=null||!Boolean.TRUE.equals(ok)){failure(player,"Demontaż spawnera wymaga weryfikacji.",error);return;}
-            placed.remove(at,device);
+            placed.remove(at);
             removeLabel(at);
             if(block.getWorld().isChunkLoaded(at.x()>>4,at.z()>>4)&&marker.equals(serial(block)))block.setType(Material.AIR,false);
             if(player.isOnline())Messages.success(player,"Spawner czeka w skrzynce rynku.");
@@ -398,6 +407,7 @@ public final class SpawnerService implements Listener, AutoCloseable {
             spawner.update(false,false);
             return;
         }
+        counted.merge(device.serial(),1,Integer::sum);
         // Large slime farms amplify one operation into many descendants. Keep bought slimes small.
         if(event.getEntity() instanceof org.bukkit.entity.Slime slime)slime.setSize(1);
     }
@@ -418,44 +428,180 @@ public final class SpawnerService implements Listener, AutoCloseable {
             Block block=world.getBlockAt(at.x(),at.y(),at.z());
             if(block.getState() instanceof CreatureSpawner current
                     &&device.serial().toString().equals(serial(block))){
-                current.setSpawnCount(java.util.concurrent.ThreadLocalRandom.current().nextInt(1,5));
+                current.setSpawnCount(roll(placed.getOrDefault(at,device)));
                 current.update(false,false);
             }
         });
     }
 
     private String status(CreatureSpawner spawner,SpawnerRepository.Device device){
-        if(!performance())return "Wstrzymany przez ochronę wydajności";
+        if(device.paused())return "Wyłączony przez ekipę";
+        if(!performance())return "Krótka przerwa serwera";
         var location=spawner.getLocation().add(.5,.5,.5);
         var plot=plots.at(location);
         if(plot==null||!plot.id().equals(device.plot())||!plot.owner().equals(device.owner())
                 ||location.getWorld().getDifficulty()==org.bukkit.Difficulty.PEACEFUL&&device.mob().type().getEntityClass()!=null
                 &&org.bukkit.entity.Enemy.class.isAssignableFrom(device.mob().type().getEntityClass()))
-            return "Nieodpowiednie warunki";
+            return "Nie może tu działać";
         if(location.getWorld().getNearbyPlayers(location,16).stream().noneMatch(p->active.test(p)&&plot.memberOrOwner(p.getUniqueId())))
             return "Brak gracza w pobliżu";
         if(location.getWorld().getNearbyEntities(location,6,6,6,e->e.getType()==device.mob().type()).size()>=nearbyLimit())
-            return "Limit mobów";
+            return "Za dużo mobów obok";
         return "Aktywny";
     }
 
-    public List<String> describe(String plotId){
-        var rows=placed.values().stream().filter(d->d.plot().equals(plotId)).toList();
-        List<String> lines=new ArrayList<>();
-        lines.add("&#FFE47ASpawnery: "+rows.size()+"/4");
-        for(var row:rows){
-            var at=row.position();
-            World world=Bukkit.getWorld(at.world());
-            String state="Chunk nieaktywny";
-            if(world!=null&&world.isChunkLoaded(at.x()>>4,at.z()>>4)
-                    &&world.getBlockAt(at.x(),at.y(),at.z()).getState() instanceof CreatureSpawner spawner)
-                state=status(spawner,row);
-            lines.add("&#BBC8D7"+row.mob().label+" • "+state);
-        }
-        return lines;
+    // ---- levels, control and statistics ------------------------------------------------------------------------
+    private final Map<UUID,Integer> counted=new HashMap<>();
+    private final Set<UUID> upgrading=new HashSet<>();
+    private ProductionMenu menus;
+    private java.util.function.BiConsumer<Player,String> back=(player,plot)->player.closeInventory();
+    public void menus(ProductionMenu menus,java.util.function.BiConsumer<Player,String> back){this.menus=menus;this.back=back;}
+    public record Summary(int working,int all,List<String> problems){}
+    private List<SpawnerRepository.Device> of(String plotId){
+        return placed.values().stream().filter(d->d.plot().equals(plotId))
+                .sorted(java.util.Comparator.comparing((SpawnerRepository.Device d)->d.mob()).thenComparing(d->d.serial())).toList();
     }
+    /** null while mobs are appearing; otherwise the reason and what to do. */
+    private String problem(SpawnerRepository.Device device){
+        if(device.paused())return "Wyłączony przez ekipę. Włącz go w panelu.";
+        var at=device.position();
+        World world=Bukkit.getWorld(at.world());
+        if(world==null||!world.isChunkLoaded(at.x()>>4,at.z()>>4))return "Nikogo nie ma w pobliżu. Podejdź na 16 bloków.";
+        if(!(world.getBlockAt(at.x(),at.y(),at.z()).getState() instanceof CreatureSpawner spawner))return "Nie widać spawnera w zapisanym miejscu. Napisz /helpop.";
+        return switch(status(spawner,device)){
+            case "Aktywny"->null;
+            case "Brak gracza w pobliżu"->"Ktoś z ekipy musi stać w odległości do 16 bloków.";
+            case "Za dużo mobów obok"->"Obok jest już "+nearbyLimit()+" mobów. Pokonaj je, aby pojawiły się nowe.";
+            case "Krótka przerwa serwera"->"Serwer jest przeciążony. Spawner wznowi pracę sam.";
+            default->"Działka zmieniła właściciela albo świat jest w trybie pokojowym.";
+        };
+    }
+    public Summary summary(String plotId){
+        int working=0;var problems=new java.util.LinkedHashMap<String,Integer>();var rows=of(plotId);
+        for(var row:rows){String problem=problem(row);if(problem==null)working++;else problems.merge(problem,1,Integer::sum);}
+        return new Summary(working,rows.size(),problems.entrySet().stream().map(e->e.getValue()+"× "+e.getKey()).toList());
+    }
+    public void openPlot(Player player,String plotId){
+        if(menus==null)return;
+        menus.open(player,45,"Spawnery działki",view->{
+            var plot=plots.state().plots().get(plotId);
+            if(plot==null||!plots.mayUse(player,plot,"magazyn"))throw new ProductionMenu.Gone();
+            var rows=of(plotId);
+            view.put(4,Material.SPAWNER,"&#FFE47ASpawnery działki",List.of("&#E8EEF6Postawione: &#FFE47A"+rows.size()+"/4",
+                    rows.isEmpty()?"&#BBC8D7Kupisz je w /sklep → Rzeczy z mobów.":"&#BBC8D7Wybierz spawner, aby go sprawdzić i ulepszyć."),null);
+            int slot=19;
+            for(var row:rows){
+                String problem=problem(row);
+                view.put(slot,Material.SPAWNER,"&#FFE47A"+row.mob().label,List.of("&#E8EEF6Poziom: &#FFE47A"+row.level()+"/5",
+                        "&#E8EEF6Stan: "+(problem==null?"&#89E5B0pracuje":"&#FF727Fstoi"),problem==null?"&#BBC8D7Moby pojawiają się regularnie.":"&#FFB366"+problem,
+                        "&#BBC8D7Stoi na: "+row.position().x()+", "+row.position().y()+", "+row.position().z(),"&#70D6E8Kliknij, aby otworzyć"),(p,click)->open(p,row.serial()));
+                slot+=2;
+            }
+            view.back(40,"Wróć do przemysłu",p->back.accept(p,plotId));
+        });
+    }
+    private SpawnerRepository.Device current(UUID serial){
+        for(var device:placed.values())if(device.serial().equals(serial))return device;
+        throw new ProductionMenu.Gone();
+    }
+    private void open(Player player,UUID serial){
+        menus.open(player,45,"Spawner",view->{
+            var device=current(serial);var plot=plots.state().plots().get(device.plot());
+            if(plot==null||!plots.mayUse(player,plot,"magazyn"))throw new ProductionMenu.Gone();
+            boolean manager=plots.mayManage(player,plot);
+            int level=device.level(),next=level+1;String problem=problem(device);
+            view.put(4,Material.SPAWNER,"&#FFE47ASpawner • "+device.mob().label,List.of("&#E8EEF6Poziom: &#FFE47A"+level+"/5",
+                    "&#E8EEF6Stan: "+(problem==null?"&#89E5B0pracuje":"&#FF727Fstoi"),problem==null?"&#BBC8D7Wszystko w porządku.":"&#FFB366"+problem),null);
+            view.put(19,Material.CLOCK,"&#9CF2FFWydajność",List.of("&#E8EEF6Moby co: &#FFE47A"+interval(device)+" s",
+                    "&#E8EEF6Ile naraz: &#FFE47A"+SpawnerCatalog.fewest(level)+"–"+SpawnerCatalog.most(level),
+                    "&#E8EEF6Pojawiło się łącznie: &#FFE47A"+(device.spawned()+counted.getOrDefault(serial,0))),null);
+            view.put(21,Material.PLAYER_HEAD,"&#9CF2FFKiedy działa?",List.of("&#E8EEF6Ktoś z ekipy stoi do 16 bloków od spawnera.",
+                    "&#E8EEF6Obok jest mniej niż "+nearbyLimit()+" takich mobów.","&#E8EEF6Świat nie jest w trybie pokojowym.",
+                    "&#BBC8D7Ulepszenia nie zmieniają tych zasad."),null);
+            view.put(23,device.paused()?Material.GRAY_DYE:Material.LIME_DYE,device.paused()?"&#FF727FWyłączony":"&#89E5B0Włączony",
+                    List.of("&#BBC8D7Możesz zatrzymać spawner, gdy nie potrzebujesz mobów.",manager?"&#70D6E8Kliknij, aby "+(device.paused()?"włączyć":"wyłączyć"):"&#FF727FZmienia właściciel albo zarządca."),
+                    manager?(p,click)->pause(p,serial):null);
+            var lines=new ArrayList<String>();
+            lines.add("&#E8EEF6Poziom: &#FFE47A"+level+(next>5?"":" → "+next));
+            boolean can=manager&&next<=5;
+            if(next<=5){
+                long cost=SpawnerCatalog.upgradeCents(price(device.mob()),next),have=economy.money(player.getUniqueId());
+                lines.add("&#E8EEF6Moby co: &#FFE47A"+interval(device)+" s → "+interval(device.withLevel(next))+" s");
+                lines.add("&#E8EEF6Ile naraz: &#FFE47A"+SpawnerCatalog.fewest(level)+"–"+SpawnerCatalog.most(level)+" → "+SpawnerCatalog.fewest(next)+"–"+SpawnerCatalog.most(next));
+                lines.add("&#E8EEF6Koszt: "+(have>=cost?"&#89E5B0":"&#FF727F")+money(cost)+(have>=cost?"":" (brakuje "+money(cost-have)+")"));
+                lines.add(can?"&#70D6E8Kliknij, aby ulepszyć":"&#FF727FUlepsza właściciel albo zarządca.");
+            }else lines.add("&#89E5B0Najwyższy poziom.");
+            view.put(25,Material.NETHER_STAR,"&#FFE47AUlepsz spawner",lines,can?(p,click)->upgrade(p,serial,level):null);
+            view.put(38,Material.BOOK,"&#9CF2FFPrzenoszenie",List.of("&#BBC8D7Zdejmiesz go kilofem z Jedwabnym Dotykiem.",
+                    "&#BBC8D7Trafi do skrzynki rynku razem z poziomem.","&#BBC8D7Rodzaju moba nie można zmienić."),null);
+            view.back(40,"Wróć do listy",p->openPlot(p,device.plot()));
+        });
+    }
+    private void pause(Player player,UUID serial){
+        var device=current(serial);boolean paused=!device.paused();
+        if(!upgrading.add(serial))return;
+        repository.pause(serial,paused).whenComplete((ok,error)->main(()->{
+            upgrading.remove(serial);
+            if(error!=null||!Boolean.TRUE.equals(ok)){failure(player,"Nie udało się zmienić ustawienia spawnera.",error);return;}
+            placed.computeIfPresent(device.position(),(at,now)->now.serial().equals(serial)?now.withPaused(paused):now);
+            menus.refresh(player);
+        }));
+    }
+    private void upgrade(Player player,UUID serial,int from){
+        var device=current(serial);var plot=plots.state().plots().get(device.plot());
+        if(plot==null||!plots.mayManage(player,plot)||device.level()!=from||from>=SpawnerCatalog.MAX_LEVEL
+                ||changing.contains(device.position())||!upgrading.add(serial))return;
+        long cost=SpawnerCatalog.upgradeCents(price(device.mob()),from+1);
+        economy.purchaseBuilding(player.getUniqueId(),player.getName(),cost,UUID.randomUUID(),(sql,before,after)->SpawnerRepository.upgrade(sql,serial,from))
+                .whenComplete((result,error)->main(()->{
+            upgrading.remove(serial);
+            if(error!=null){
+                Throwable cause=error;
+                while(cause.getCause()!=null)cause=cause.getCause();
+                if(cause instanceof EconomyManager.InsufficientFundsException)Messages.error(player,"Ulepszenie kosztuje "+money(cost)+".");
+                else failure(player,"Nie udało się ulepszyć spawnera. Pieniądze nie zostały pobrane.",error);
+                return;
+            }
+            placed.computeIfPresent(device.position(),(at,now)->now.serial().equals(serial)?now.withLevel(from+1):now);
+            Block block=block(device.position());
+            if(block!=null&&block.getState() instanceof CreatureSpawner spawner&&serial.toString().equals(serial(block))){
+                configure(spawner,placed.get(device.position()));spawner.update(true,false);
+            }
+            Messages.success(player,"Spawner „"+device.mob().label+"” ma teraz poziom "+(from+1)+".");
+            menus.refresh(player);
+        }));
+    }
+    private static Block block(SpawnerRepository.Position at){
+        World world=Bukkit.getWorld(at.world());
+        return world!=null&&world.isChunkLoaded(at.x()>>4,at.z()>>4)?world.getBlockAt(at.x(),at.y(),at.z()):null;
+    }
+    /** Mob counters are written in one batch a minute; a failed write is added to the next one. */
+    private CompletableFuture<Void> flush(){
+        if(counted.isEmpty())return CompletableFuture.completedFuture(null);
+        var batch=Map.copyOf(counted);counted.clear();
+        placed.replaceAll((at,device)->device.withSpawned(device.spawned()+batch.getOrDefault(device.serial(),0)));
+        return repository.count(batch).whenComplete((ok,error)->main(()->{
+            if(error==null)return;
+            placed.replaceAll((at,device)->device.withSpawned(device.spawned()-batch.getOrDefault(device.serial(),0)));
+            batch.forEach((serial,count)->counted.merge(serial,count,Integer::sum));
+        }));
+    }
+    @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true)
+    public void panel(PlayerInteractEvent event){
+        Block block=event.getClickedBlock();
+        if(menus==null||block==null||event.getHand()!=EquipmentSlot.HAND||event.getAction()!=org.bukkit.event.block.Action.RIGHT_CLICK_BLOCK
+                ||event.getPlayer().isSneaking()||block.getType()!=Material.SPAWNER)return;
+        String marker=serial(block);var device=placed.get(position(block));
+        if(marker==null||device==null||!marker.equals(device.serial().toString()))return;
+        var plot=plots.at(block.getLocation());
+        if(plot==null||!plots.mayUse(event.getPlayer(),plot,"magazyn"))return;
+        event.setCancelled(true);
+        open(event.getPlayer(),device.serial());
+    }
+    private int ticks;
 
     public void tick(){
+        if(++ticks%120==0)flush();
         int count=Math.min(24,refresh.size());
         for(int i=0;i<count;i++){
             var at=refresh.removeFirst();
@@ -483,8 +629,8 @@ public final class SpawnerService implements Listener, AutoCloseable {
                 labels.put(at,label);
             }
             String status=status(spawner,device);
-            var text=Colors.color("&#FFE47A&lSPAWNER &#687A8C• &#FAFAF7"+device.mob().label+
-                    "\n&#BBC8D7Interwał: &#FFE47A"+interval(device.mob())+" s"+
+            var text=Colors.color("&#FFE47A&lSPAWNER &#687A8C• &#FAFAF7"+device.mob().label+" &#687A8C• &#FFE47Apoz. "+device.level()+
+                    "\n&#BBC8D7Interwał: &#FFE47A"+interval(device)+" s"+
                     "\n&#BBC8D7Następna próba: &#FFE47A"+("Aktywny".equals(status)?Math.max(0,(spawner.getDelay()+19)/20)+" s":"—")+
                     "\n&#70D6E8"+status);
             if(!text.equals(label.text()))label.text(text);
@@ -494,7 +640,8 @@ public final class SpawnerService implements Listener, AutoCloseable {
     private void clearPending(SpawnerRepository.Device device){
         changing.remove(device.position());
         movingTokens.remove(device.serial());
-        placed.remove(device.position(),device);
+        var current=placed.get(device.position());
+        if(current!=null&&current.serial().equals(device.serial()))placed.remove(device.position());
     }
     private void removeLabel(SpawnerRepository.Position at) {
         TextDisplay label=labels.remove(at);
@@ -506,6 +653,9 @@ public final class SpawnerService implements Listener, AutoCloseable {
         if(player.isOnline())Messages.error(player,message);
     }
     @Override public void close(){
+        try{flush().get(5,java.util.concurrent.TimeUnit.SECONDS);}
+        catch(InterruptedException stopped){Thread.currentThread().interrupt();}
+        catch(java.util.concurrent.ExecutionException|java.util.concurrent.TimeoutException lost){plugin.getLogger().warning("Nie zapisano ostatnich statystyk spawnerów.");}
         closed=true;
         for(var label:labels.values())label.remove();
         labels.clear();
