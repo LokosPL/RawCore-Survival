@@ -54,6 +54,9 @@ public final class RtpTransferService implements Listener {
     private final byte[] secret;
     private final NamespacedKey tokenKey=new NamespacedKey("core","rtp_pad_token");
     private final Map<UUID,Transfer> occupied=new HashMap<>();
+    private Predicate<UUID> otherTransfer = id -> false;
+    public void setOtherTransfer(Predicate<UUID> inProgress) { otherTransfer = inProgress; }
+    public boolean busy(UUID id) { return occupied.containsKey(id) || pendingSearches.containsKey(id) || incoming.contains(id); }
     private final Map<UUID,SearchReport> pendingSearches=new HashMap<>();
     private final Map<UUID,Integer> soloDraws=new HashMap<>();
     // A destination must stay chunk-loaded until countdown and SQL finish.
@@ -247,7 +250,7 @@ public final class RtpTransferService implements Listener {
         var token=RtpPadPermit.verify(secret,signed);
         if(token.isEmpty()){Messages.error(actor,"Nie można użyć tego teleportu. Zgłoś to administracji.");return;}
         UUID requester=actor.getUniqueId();
-        if(occupied.containsKey(requester)||!incoming.add(requester)){
+        if(busy(requester)||otherTransfer.test(requester)||!incoming.add(requester)){
             Messages.error(actor,"Losowy teleport już trwa. Poczekaj na zakończenie.");return;
         }
         // A stalled SQL read must not keep the player's local RTP slot
@@ -269,7 +272,7 @@ public final class RtpTransferService implements Listener {
             boolean group=token.get().mode()==RtpPadRepository.Mode.GROUP;
             List<Player> players=participants(actor,pad,group);
             if(players.isEmpty()||(group&&players.size()<2))return;
-            for(Player p:players)if(occupied.containsKey(p.getUniqueId())
+            for(Player p:players)if(busy(p.getUniqueId())||otherTransfer.test(p.getUniqueId())
                     ||!authenticated.test(p)){
                 Messages.error(actor,"Jeden z graczy jest już w trakcie losowego teleportu.");return;
             }

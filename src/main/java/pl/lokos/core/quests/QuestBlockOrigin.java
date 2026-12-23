@@ -12,6 +12,16 @@ public final class QuestBlockOrigin {
     public static boolean tracked(Material type){
         return type.name().endsWith("_ORE")||type==Material.STONE||type==Material.DEEPSLATE;
     }
+    static boolean replacesWithTrackedMaterial(Material before,Material after){
+        return before!=after&&tracked(after);
+    }
+    static String miningKey(Material type){
+        if(!tracked(type))return null;
+        String material=type.name();
+        if(material.startsWith("DEEPSLATE_")&&material.endsWith("_ORE"))
+            material=material.substring("DEEPSLATE_".length());
+        return "mine_"+material;
+    }
     private static NamespacedKey rowKey(Block block){
         return new NamespacedKey("core","quest_artificial_row_"+block.getY());
     }

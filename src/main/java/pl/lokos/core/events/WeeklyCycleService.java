@@ -104,11 +104,12 @@ public final class WeeklyCycleService implements AutoCloseable {
             long current=System.currentTimeMillis();
             var live=pl.lokos.core.market.DemandRotation.boost(current);
             if(live==null||!live.equals(boost))return;
-            broadcast("BOOST SKUPU",List.of("&#FFE47A"+MarketOrdersService.name(boost.material())
-                    +" &#89E5B0+"+boost.percent()+"% • do wyczerpania puli",
-                    "&#E8EEF6Pozostała pula: &#FFE47A"+EconomyManager.format(demandService.state().demandBoostLeft(boost.periodKey()))+" $",
-                    "&#E8EEF6Sprzedawaj w /market tydzien. Koniec boosta: &#FFE47A"
-                    +java.time.Instant.ofEpochMilli(boost.end()).atZone(WeeklyCycle.ZONE).toLocalTime()));
+            String endsAt=java.time.format.DateTimeFormatter.ofPattern("HH:mm")
+                    .withZone(WeeklyCycle.ZONE).format(java.time.Instant.ofEpochMilli(boost.end()));
+            broadcastBoost(List.of("&#FFE47A"+MarketOrdersService.name(boost.material())
+                    +" &#89E5B0+"+boost.percent()+"% &#E8EEF6do ceny sprzedaży.",
+                    "&#E8EEF6Wspólna pula premii: &#FFE47A"+EconomyManager.format(demandService.state().demandBoostLeft(boost.periodKey()))+" $",
+                    "&#E8EEF6Do &#FFE47A"+endsAt+" &#E8EEF6lub do wyczerpania puli."));
             discord.post("⚡ Boost skupu • wspólna pula",pl.lokos.core.market.MarketDemandNotices.boostDiscord(current,
                     demandService.state().demandBoostLeft(boost.periodKey())),0xFFE47A);
         });
@@ -197,10 +198,14 @@ public final class WeeklyCycleService implements AutoCloseable {
         }
     }
 
-    private void broadcast(String title,List<String> lines){
+    private void broadcastBoost(List<String> lines){
+        var action=Colors.color("&#687A8C➜ &#BBC8D7Kliknij: &#70D6E8/market tydzien")
+                .clickEvent(net.kyori.adventure.text.event.ClickEvent.runCommand("/market tydzien"));
         for(Player player:Bukkit.getOnlinePlayers()){
-            player.sendMessage(Colors.color("&#FFB366&l"+title));
-            for(String line:lines)player.sendMessage(Colors.color(line));
+            player.sendMessage(net.kyori.adventure.text.Component.empty());
+            player.sendMessage(Colors.color("&#FFE47A✦ &#89E5B0&lBOOST SKUPU"));
+            for(String line:lines)player.sendMessage(Colors.color("&#42586C│ &r"+line));
+            player.sendMessage(action);
             CoreSounds.play(player,CoreSounds.WEEK_START,0.8f,1.0f);
         }
     }

@@ -215,7 +215,7 @@ public final class BorderMapMenu implements Listener {
         header.add("Pasek u góry i znacznik na pasku lokalizatora");
         header.add("poprowadzą Cię do celu; przy samym celu");
         header.add("zobaczysz stały znacznik widoczny tylko dla Ciebie.");
-        header.add("Odkrycie: zbadaj 30% terenu sektora.");
+        header.add("Odkrycie: zbadaj "+(exploration==null?30:exploration.targetPercent(p.getUniqueId()))+"% terenu sektora.");
         header.add(sameWorld?"Jesteś w sektorze "+WorldMapBounds.label(hx,hz)+".":"Cel wybierzesz na spawnie; prowadzenie ruszy w Survivalu.");
         if(job!=null){
             header.add(" ");header.add("Zlecenie Kartografa:");
@@ -246,7 +246,7 @@ public final class BorderMapMenu implements Listener {
                 lines.add(guide.direction()+" • około "+guide.distance()+" bloków");
             }
             if(questDone)for(String label:screen.progress.labels(tile))lines.add("Zaliczono: "+label);
-            lines.add(explored?"Odkryty • jest na Twojej mapie.":"Nieodkryty • zbadaj 30% terenu, aby go odkryć.");
+            lines.add(explored?"Odkryty • jest na Twojej mapie.":"Nieodkryty • zbadaj "+(exploration==null?30:exploration.targetPercent(p.getUniqueId()))+"% terenu, aby go odkryć.");
             var partial=explored||exploration==null?null:exploration.progress(p.getUniqueId(),new ExplorationService.Sector(tile.world(),x,z));
             if(partial!=null&&partial.visited()>0&&!partial.discovered())lines.add("Zbadano "+partial.percent()+"% z wymaganych "+partial.requiredPercent()+"%.");
             lines.add(" ");

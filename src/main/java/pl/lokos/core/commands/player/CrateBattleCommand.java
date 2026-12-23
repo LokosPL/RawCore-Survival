@@ -16,6 +16,9 @@ public final class CrateBattleCommand implements BasicCommand {
             Messages.error(source.getSender(),"Komenda /walka jest dostępna tylko w grze.");
             return;
         }
+        if(args.length==2&&args[0].equalsIgnoreCase("dolacz")){
+            battles.joinAtSpawn(player,args[1]);return;
+        }
         if(args.length!=0){Messages.info(player,"Użycie: /walka");return;}
         battles.openCurrent(player);
     }

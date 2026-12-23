@@ -1,0 +1,23 @@
+package pl.lokos.core.production;
+
+import java.util.List;
+import java.util.random.RandomGenerator;
+
+public final class RawStoneRules {
+    public record Tier(int ticks,int dollars) {}
+    public record Reward(String material,int weight) {}
+    private static final List<Tier> TIERS=List.of(new Tier(80,0),new Tier(70,2500),
+            new Tier(60,6000),new Tier(50,12000),new Tier(40,25000));
+    private static final List<Reward> DROPS=List.of(new Reward("COPPER_INGOT",400),new Reward("COAL",300),
+            new Reward("RAW_IRON",150),new Reward("REDSTONE",100),new Reward("LAPIS_LAZULI",70),
+            new Reward("GOLD_NUGGET",50),new Reward("DIAMOND",10));
+    private RawStoneRules() {}
+    public static Tier tier(int tier){return TIERS.get(tier-1);}
+    static int points(int tier){return 250*tier;}
+    public static String draw(RandomGenerator random){
+        int draw=random.nextInt(10_000);
+        for(Reward reward:DROPS){if(draw<reward.weight())return reward.material();draw-=reward.weight();}
+        return "";
+    }
+    static int bonus(long blocks,int count){return blocks%100==0&&count<10?1:0;}
+}

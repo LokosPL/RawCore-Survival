@@ -1,0 +1,78 @@
+package pl.lokos.core.production;
+
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import pl.lokos.core.database.DatabaseExecutor;
+
+final class SpawnerRepository {
+    record Position(UUID world, int x, int y, int z) {}
+    record Device(UUID serial, UUID holder, SpawnerCatalog mob, String plot, String owner, Position position) {}
+    private final DatabaseExecutor database;
+    SpawnerRepository(DatabaseExecutor database) { this.database = database; }
+
+    void issue(Connection sql, UUID serial, UUID holder, SpawnerCatalog mob) throws SQLException {
+        try(var insert=sql.prepareStatement("INSERT INTO core_purchased_spawners(serial,holder_uuid,mob) VALUES(?,?,?)")){
+            insert.setString(1,serial.toString());
+            insert.setString(2,holder.toString());
+            insert.setString(3,mob.name());
+            if(insert.executeUpdate()!=1)throw new SQLException("Spawner issuance failed");
+        }
+    }
+
+    CompletableFuture<List<Device>> placed() {
+        return database.query("spawner_placed",sql->{
+            List<Device> result=new ArrayList<>();
+            try(var query=sql.prepareStatement("SELECT serial,holder_uuid,mob,plot_id,plot_owner,world_uuid,block_x,block_y,block_z FROM core_purchased_spawners WHERE world_uuid<>''");
+                var rows=query.executeQuery()){
+                while(rows.next())result.add(new Device(UUID.fromString(rows.getString(1)),UUID.fromString(rows.getString(2)),
+                        SpawnerCatalog.valueOf(rows.getString(3)),rows.getString(4),rows.getString(5),
+                        new Position(UUID.fromString(rows.getString(6)),rows.getInt(7),rows.getInt(8),rows.getInt(9))));
+            }
+            return List.copyOf(result);
+        });
+    }
+
+    CompletableFuture<Boolean> place(Device device) {
+        return database.query("spawner_place",sql->{
+            var at=device.position();
+            try(var update=sql.prepareStatement("UPDATE core_purchased_spawners SET plot_id=?,plot_owner=?,world_uuid=?,block_x=?,block_y=?,block_z=? WHERE serial=? AND holder_uuid=? AND mob=? AND world_uuid=''")){
+                update.setString(1,device.plot()); update.setString(2,device.owner());
+                update.setString(3,at.world().toString()); update.setInt(4,at.x()); update.setInt(5,at.y()); update.setInt(6,at.z());
+                update.setString(7,device.serial().toString()); update.setString(8,device.holder().toString()); update.setString(9,device.mob().name());
+                return update.executeUpdate()==1;
+            }
+        });
+    }
+
+    @FunctionalInterface interface Delivery { void deliver(Connection connection) throws SQLException; }
+
+    CompletableFuture<Boolean> release(Device device, UUID token, UUID owner, Delivery delivery) {
+        return database.query("spawner_release",sql->{
+            sql.setAutoCommit(false);
+            try {
+                boolean released=clear(sql,device,token,owner);
+                if(released&&delivery!=null)delivery.deliver(sql);
+                sql.commit();
+                return released;
+            }catch(SQLException|RuntimeException failure){
+                sql.rollback();
+                throw failure;
+            }finally{
+                sql.setAutoCommit(true);
+            }
+        });
+    }
+
+    private boolean clear(Connection sql,Device device,UUID token,UUID owner) throws SQLException {
+            try(var update=sql.prepareStatement("UPDATE core_purchased_spawners SET serial=?,holder_uuid=?,plot_id='',plot_owner='',world_uuid='',block_x=0,block_y=0,block_z=0 WHERE serial=? AND world_uuid=? AND block_x=? AND block_y=? AND block_z=?")){
+                update.setString(1,token.toString()); update.setString(2,owner.toString());
+                update.setString(3,device.serial().toString()); update.setString(4,device.position().world().toString());
+                update.setInt(5,device.position().x()); update.setInt(6,device.position().y()); update.setInt(7,device.position().z());
+                return update.executeUpdate()==1;
+            }
+    }
+}

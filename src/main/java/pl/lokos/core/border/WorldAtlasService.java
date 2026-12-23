@@ -382,7 +382,7 @@ public final class WorldAtlasService implements Listener,AutoCloseable {
         if(!allowed(p))return null;
         if(d==null||d.stage!=Stage.EXPLORE)return exploration.hud(p);
         var progress=exploration.progress(p.getUniqueId(),d.sector());
-        int percent=progress==null?0:progress.percent(),required=(int)Math.round(ExplorationService.SHARE*100);
+        int percent=progress==null?0:progress.percent(),required=exploration.targetPercent(p.getUniqueId());
         double share=progress==null?0:progress.share();
         return MapWaypointPresentation.explore(d.x,d.z,percent,required,share,inside(p,d));
     }
@@ -437,7 +437,7 @@ public final class WorldAtlasService implements Listener,AutoCloseable {
             return;
         }
         d.stage=Stage.EXPLORE;d.exploreSince=now;
-        int required=(int)Math.round(ExplorationService.SHARE*100);
+        int required=exploration.targetPercent(p.getUniqueId());
         showTitle(p,"&#89E5B0Gratulacje!","&#BBC8D7Odnalazłeś sektor &#FFE47A"+WorldMapBounds.label(d.x,d.z));
         Messages.info(p,"Odnalazłeś sektor &#FFE47A"+WorldMapBounds.label(d.x,d.z)+"&#BBC8D7. Zbadaj &#89E5B0"+required+"%&#BBC8D7 jego terenu, aby dopisać go do odkrytych na mapie. Postęp widzisz nad paskiem przedmiotów.");
     }

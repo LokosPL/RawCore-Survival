@@ -32,6 +32,16 @@ class PacketNoFallCheckTest {
         assertTrue((result.flags()&PacketFlyCheck.MITIGATE)!=0);
         assertTrue(result.damage()>=2.5);
     }
+    @Test void descendingStairsDoesNotAccumulateFallDamage(){
+        var verifier=new PacketNoFallLandingCheck();
+        var cfg=PacketAcSettings.motionDefaults("NOFALL");
+        for(int tick=1;tick<=24;tick++){
+            var result=verifier.sample(ground(tick,tick!=19,50),cfg,80-tick*.25,-1);
+            assertEquals(0,result.flags());
+            assertEquals(0,result.damage());
+        }
+    }
+
     @Test void realFallDamageAtPing200IsNeverAppliedAgain(){
         var verifier=new PacketNoFallLandingCheck();
         var cfg=PacketAcSettings.motionDefaults("NOFALL");

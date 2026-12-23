@@ -91,6 +91,20 @@ public final class QuestService implements Listener,AutoCloseable {
     }
     public void integration(NpcService npcs,NotificationService notifications,PlayerCosmetics cosmetics){this.npcs=npcs;this.notifications=notifications;this.cosmetics=cosmetics;}
     public CompletableFuture<Void> ready(){long now=System.currentTimeMillis();return repository.ready().thenCompose(v->repository.ensureNights(now)).thenCompose(v->repository.nights(now)).thenAccept(rows->{nightWindows=rows;refreshedNightsDay=QuestRules.day(now);});}
+    public boolean employed(UUID id,QuestCatalog.Patron patron){
+        Board state=board(id);
+        return state!=null&&patron.id().equals(state.account().patron);
+    }
+    private static String perk(QuestCatalog.Patron patron){
+        return "&#89E5B0Premia zawodu • "+switch(patron){
+            case FARMER -> "25% szans na dodatkowy etap wzrostu przy Tobie";
+            case DRWAL -> "Szybsze ścinanie kłód siekierą";
+            case GORNIK -> "Szybsze wydobywanie rud kilofem";
+            case KOWAL -> "+25% doświadczenia z pieca";
+            case KARTOGRAF -> "Odkrycie sektora od 10% zamiast 30%";
+            case WEDKARZ -> "Krótsze oczekiwanie na branie • /klaster";
+        };
+    }
     public Board board(UUID id){return cache.get(id);}
     public CompletableFuture<CartographerProgress.View> cartography(Player player){
         if(!canAct(player)||!CartographerProgress.active(board(player.getUniqueId()),player.getUniqueId()))
@@ -251,7 +265,7 @@ public final class QuestService implements Listener,AutoCloseable {
     private void open(Player p,QuestCatalog.Patron patron){
         if(!calm(p)||!near(p,patron))return;Board b=displayBoard(p.getUniqueId());if(b==null)return;
         Menu m=menu(p,patron,54,patron.title()+" • Zlecenia","npc",true);var a=b.account();var s=a.stats(patron);
-        button(m,4,Material.valueOf(patron.icon()),patron.color()+patron.title(),null,"Ukończone zlecenia: "+s.completed+"/50","Przyjmij • wykonaj cel • wróć do tego NPC");
+        button(m,4,Material.valueOf(patron.icon()),patron.color()+patron.title(),null,"Ukończone zlecenia: "+s.completed+"/50",perk(patron),"Przyjmij • wykonaj cel • wróć do tego NPC");
         button(m,49,Material.BARRIER,"Zamknij",p::closeInventory);
         if(eventContracts!=null)button(m,47,Material.WRITABLE_BOOK,"Kontrakty eventowe",()->eventContracts.accept(p,patron),
                 "Osobne zadania związane z bieżącym wydarzeniem.","Nie zmieniają Twoich 50 etapów ani współpracy.","Przyjmij świadomie • wykonaj cele • odbierz odznakę.");

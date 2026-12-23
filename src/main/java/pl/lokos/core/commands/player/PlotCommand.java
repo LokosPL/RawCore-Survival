@@ -138,14 +138,6 @@ public final class PlotCommand implements BasicCommand {
                     if(args.length!=1)throw new IllegalArgumentException("/dzialka tp");
                     plots.teleport(p);
                 }
-                case "ustawtp", "ustawteleport" -> {
-                    if(args.length!=1)throw new IllegalArgumentException("/dzialka ustawtp");
-                    plots.setTeleportPoint(p);
-                }
-                case "plytka" -> {
-                    if(args.length!=1)throw new IllegalArgumentException("/dzialka plytka");
-                    plots.givePad(p);
-                }
                 default -> help(p);
             }
         }catch(IllegalArgumentException ex){Messages.error(p,ex.getMessage());}
@@ -166,7 +158,7 @@ public final class PlotCommand implements BasicCommand {
                 "&#FFE47A/dzialka &#687A8C— &#A8B7C9Panel działki",
                 "&#FFE47A/dzialka status &#687A8C— &#A8B7C9Teren, ochrona, farmer i magazyn",
                 "&#FFE47A/dzialka tp / spawn / teleportuj &#687A8C— &#A8B7C9Teleport",
-                "&#FFE47A/dzialka ustawtp &#687A8C— &#A8B7C9Ustaw bezpieczny punkt TP",
+                "&#FFE47AZaplecze I &#687A8C— &#A8B7C9Kliknij łóżko na działce, aby wybrać własne miejsce powrotu",
                 "&#FFE47A/dzialka dodaj / zapros <nick> &#687A8C— &#A8B7C9Zaproś gracza",
                 "&#FFE47A/dzialka dolacz &#687A8C— &#A8B7C9Dołącz z zaproszenia",
                 "&#FFE47A/dzialka opusc &#687A8C— &#A8B7C9Opuść działkę",
@@ -204,7 +196,7 @@ public final class PlotCommand implements BasicCommand {
         if(args.length==0)return List.of();
         List<String> values=new ArrayList<>();
         if(args.length==1)values.addAll(List.of("gui","info","status","top","dodaj","zapros","dolacz","odrzuc","opusc","wolne","wyrzuc","prawa",
-                "tp","spawn","teleportuj","ustawtp","ustawteleport","sojusz","wojna","exp","ulepsz","sklep",
+                "tp","spawn","teleportuj","sojusz","wojna","exp","ulepsz","sklep",
                 "dziennik","usun"));
         if(args.length==1&&source.getSender() instanceof Player staff
                 &&plots.canAdmin(staff))

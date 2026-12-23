@@ -567,6 +567,8 @@ public final class CorePlugin extends JavaPlugin {
     private pl.lokos.core.events.EventsHubMenu eventHubMenu;
     private pl.lokos.core.gui.guide.HelpMenu helpMenu;
     private pl.lokos.core.rtp.RtpTransferService rtpTransferService;
+    private pl.lokos.core.production.SpawnerService spawnerService;
+    private pl.lokos.core.production.RawStoneService rawStoneService;
     private pl.lokos.core.market.CoinflipService coinflipService;
     private pl.lokos.core.market.BankSafeService bankSafe;
     private NpcShop npcShop;
@@ -1662,6 +1664,9 @@ public final class CorePlugin extends JavaPlugin {
                     id->sessionGate!=null&&sessionGate.locked(id)||staffChecks!=null&&staffChecks.restricted(id),()->persistentModulesReady));
             if(rankManager!=null)quests.setRankTier(id->pl.lokos.core.premium.PremiumBenefits.tier(id,rankManager));
             questActivities=new pl.lokos.core.quests.QuestActivities(this,quests,regionManager,plots);
+            var album=new pl.lokos.core.quests.AnglerAlbum(this);
+            commandModules.register(this,"klaster",album);
+            getServer().getPluginManager().registerEvents(album,this);
             questVisuals=new pl.lokos.core.quests.QuestVisuals(this,quests);
             {
                 var questsForBadges=quests;
@@ -1800,7 +1805,8 @@ public final class CorePlugin extends JavaPlugin {
             return grant!=null&&!pl.lokos.core.network.PremiumTier.NONE.equals(pl.lokos.core.network.PremiumTier.of(grant.rank()));
         };
         if(abyss!=null)abyss.setEventEligible(eventRanked);
-        if(crateBattles!=null)crateBattles.setEventEligible(eventRanked);
+        if(crateBattles!=null)crateBattles.setSpawn(player->regionManager!=null&&regionManager.mainSpawn()!=null
+                &&regionManager.mainSpawn().contains(player.getWorld().getUID(),player.getLocation().getBlockX(),player.getLocation().getBlockZ()));
         if(border!=null){rankManager.addChangeListener(snapshot->border.enforceGrowthPause());border.setActivityEligible(ranked);border.setGrowthBlocked(()->!rankManager.ready());}
         if(database!=null){
             // Optional Nether timetable/holograms are not authentication data.
@@ -2328,8 +2334,14 @@ public final class CorePlugin extends JavaPlugin {
             getLogger().log(java.util.logging.Level.SEVERE,
                     "RTP pad signing disabled: check private HMAC key",keyError);
         }
-        commandModules.register(this,"rtp",
-                new pl.lokos.core.rtp.RtpAdminCommand(rtpMenu,rtpItems));
+        var rtpAdmin = new pl.lokos.core.rtp.RtpAdminCommand(rtpMenu,rtpItems);
+        var publicRtp = new pl.lokos.core.rtp.PublicRtpCommand(this,database,
+                new pl.lokos.core.rtp.RtpLiveLandingValidator(regionManager,plots),canTravel,rtpAdmin,
+                id -> rtpTransferService!=null && rtpTransferService.busy(id));
+        if(rtpTransferService!=null)rtpTransferService.setOtherTransfer(publicRtp::busy);
+        getServer().getPluginManager().registerEvents(publicRtp,this);
+        commandModules.register(this,"rtp",publicRtp);
+        commandModules.register(this,"rtpadmin",rtpAdmin);
         commandModules.register(this,"otchlan",new AbyssCommand(abyss,abyssReactors,abyssGui,rankManager,abyssHolograms));
         // /hologram jest rejestrowane razem z nowymi hologramami (HologramRouter), niżej.
         RankingsCommand playerRankings=new RankingsCommand(plots,database,this);
@@ -2398,16 +2410,22 @@ public final class CorePlugin extends JavaPlugin {
         worldAtlas.setPackReady(player->eventResourcePack!=null&&eventResourcePack.modelsReady(player));
         worldAtlas.setBossBars(bossBars);
         var milestones=new pl.lokos.core.border.ExplorationMilestones(this,database);
+        exploration.setCartographer(id->quests!=null&&quests.employed(id,pl.lokos.core.quests.QuestCatalog.Patron.KARTOGRAF));
         exploration.setSurvivalWorld(worldAtlas::world);
         if(regionManager!=null)exploration.setSpawnRegion(regionManager::mainSpawn);
         getServer().getScheduler().runTaskTimer(this,()->{var w=worldAtlas.world();if(w!=null)pl.lokos.core.rankings.TopRankingsQuery.explorationWorld(w.getUID());},100L,6000L);
         milestones.setWorld(()->{var w=worldAtlas.world();if(w!=null)pl.lokos.core.rankings.TopRankingsQuery.explorationWorld(w.getUID());return w==null?null:w.getUID();});
-        exploration.onRemember((player,sector)->{worldAtlas.remembered(player,sector);milestones.discovered(player);});
+        exploration.onRemember((player,sector)->{
+            worldAtlas.remembered(player,sector);
+            milestones.discovered(player);
+        });
         getServer().getPluginManager().registerEvents(worldAtlas,this);
         if(rtpTransferService!=null)rtpTransferService.setExploration(exploration);
         cushionSeats=new pl.lokos.core.region.CushionSeats(this,regionManager,id->sessionGate==null||sessionGate.locked(id));
         getServer().getPluginManager().registerEvents(cushionSeats,this);
-        new CommandRegistry(this).withMailbox(mailbox).withCosmetics(cosmetics).withRotation(rotation).withQuests(quests)
+        new CommandRegistry(this)
+                .withDiscordAccounts(networkWalletClient==null?null:pl.lokos.core.votes.VoteWire.remoteLinks(networkWalletClient))
+                .withMailbox(mailbox).withCosmetics(cosmetics).withRotation(rotation).withQuests(quests)
                 .withDiagnostics(runtimeGovernor,performanceDiagnosticSimulation,consoleLogControl)
                 .withVersions(versionManager).withSidebar(rankVisuals).withCareer(playerCareer)
                 .withEdition(editionService)
@@ -2430,6 +2448,20 @@ public final class CorePlugin extends JavaPlugin {
             buildingShop=new pl.lokos.core.market.BuildingShopService(this,marketService,economy);
             buildingShopMenu=new pl.lokos.core.gui.market.BuildingShopMenu(this,marketService,sharedMarketMenu,buildingShop);
             sharedMarketMenu.setBuildingShop(buildingShopMenu);
+            spawnerService=new pl.lokos.core.production.SpawnerService(this,database,economy,marketService,plots,canTravel);
+            buildingShopMenu.setSpawnerShop(spawnerService::open);
+            spawnerService.shopNavigation(buildingShopMenu::open,sharedMarketMenu::inbox);
+            getServer().getPluginManager().registerEvents(spawnerService,this);
+            getServer().getScheduler().runTaskTimer(this,spawnerService::tick,20L,10L);
+            rawStoneService=new pl.lokos.core.production.RawStoneService(this,database,plots,specialItems,marketService,economy,canTravel);
+            plots.rawStoneUpgrades(rawStoneService);
+            getServer().getPluginManager().registerEvents(rawStoneService,this);
+            getServer().getScheduler().runTaskTimer(this,rawStoneService::tick,20L,2L);
+            plots.setProductionStatus(id->{
+                var lines=new java.util.ArrayList<>(spawnerService.describe(id));
+                lines.addAll(rawStoneService.describe(id));
+                return lines;
+            });
             getServer().getPluginManager().registerEvents(buildingShopMenu,this);
             getServer().getPluginManager().registerEvents(marketService,this);
             getServer().getPluginManager().registerEvents(sharedMarketMenu,this);
@@ -2438,11 +2470,24 @@ public final class CorePlugin extends JavaPlugin {
                 var ordersMenu=new pl.lokos.core.gui.market.MarketOrdersMenu(this,marketOrders,sharedMarketMenu);
                 marketOrdersMenu=ordersMenu;
                 sharedMarketMenu.setOrders(ordersMenu);
+                buildingShopMenu.setRotation(ordersMenu::openDemand);
                 getServer().getPluginManager().registerEvents(ordersMenu,this);
             }catch(java.io.IOException failure){
                 getLogger().log(java.util.logging.Level.SEVERE,"Zamówienia kupna: nie wczytano pliku.",failure);
             }
             commandModules.register(this,"market",new MarketCommand(marketService,sharedMarketMenu));
+            var serverMarketMenu=sharedMarketMenu;
+            commandModules.register(this,"sklep",(source,args)->{
+                if(!(source.getSender() instanceof Player player)||!marketService.allowed(player))return;
+                String action=args.length==0?"kup":args[0].toLowerCase(java.util.Locale.ROOT);
+                switch(action){
+                    case "kup","bloki" -> buildingShopMenu.open(player);
+                    case "spawnery" -> spawnerService.open(player);
+                    case "rotacja","skup" -> {if(marketOrdersMenu!=null)marketOrdersMenu.openDemand(player);}
+                    case "promocje" -> serverMarketMenu.openBuildingShop(player,true);
+                    default -> pl.lokos.core.helpers.Messages.usage(player,"/sklep [kup|spawnery|rotacja|promocje]");
+                }
+            });
             commandModules.register(this,"wystaw",new SellCommand(marketService));
             coinflipService=services.register(pl.lokos.core.market.CoinflipService.class,
                     new pl.lokos.core.market.CoinflipService(this,economy,sessionGate));
@@ -2552,6 +2597,7 @@ public final class CorePlugin extends JavaPlugin {
                 if(rankListener!=null)rankListener.setDiscoNick(cosmeticService::discoNick);
                 if(rankVisuals!=null){
                     rankVisuals.setDiscoNick(cosmeticService::discoNick);
+                    rankVisuals.setCosmeticLift(cosmeticService::nameplateClearance);
                     cosmeticService.setOnChange(()->rankVisuals.refresh());
                 }
                 if(rankManager!=null)cosmeticService.setRankProvider(uuid->{var r=rankManager.snapshot().forPlayer(uuid);return r==null?null:r.name();});
@@ -3004,6 +3050,7 @@ public final class CorePlugin extends JavaPlugin {
         expeditions.setConfirmations(journeyConfirmation);settlements.setConfirmations(journeyConfirmation);
         getServer().getPluginManager().registerEvents(quests,this);
         getServer().getPluginManager().registerEvents(questActivities,this);
+        getServer().getPluginManager().registerEvents(new pl.lokos.core.world.VillageZombieLimit(),this);
         getServer().getScheduler().runTaskTimer(this,monitoring.measured("quests.state",()->{quests.tick();questActivities.tick();}),20L,20L);
         getServer().getScheduler().runTaskTimer(this,monitoring.measured("quests.tags",questVisuals::tick),20L,5L);
         getServer().getScheduler().runTaskTimer(this,monitoring.measured("quests.particles",questVisuals::particles),40L,20L);
@@ -3112,6 +3159,8 @@ public final class CorePlugin extends JavaPlugin {
         if(marketOrdersMenu!=null)marketOrdersMenu.close();
         if(marketOrders!=null)marketOrders.close();
         if(buildingShopMenu!=null)buildingShopMenu.close();
+        if(spawnerService!=null)spawnerService.close();
+        if(rawStoneService!=null)rawStoneService.close();
         buildingShop=null;buildingShopMenu=null;
         if(marketService!=null)marketService.close();
         if(abyssGuideGui!=null)abyssGuideGui.close();

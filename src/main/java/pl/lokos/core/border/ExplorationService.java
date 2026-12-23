@@ -27,9 +27,14 @@ public final class ExplorationService implements Listener {
     private static final double MAX_STEP=96;
 
     /** How far a player has explored one sector. */
-    public record Progress(int visited,int required,int total,boolean discovered){
+    private java.util.function.Predicate<UUID> cartographer=id->false;
+    public void setCartographer(java.util.function.Predicate<UUID> value){cartographer=Objects.requireNonNull(value);}
+    public int targetPercent(UUID id){return cartographer.test(id)?10:30;}
+    static int needed(int total,int percent){return total<=0?0:(total*percent+99)/100;}
+    public record Progress(int visited,int required,int total,boolean discovered,int requiredPercent){
+        public Progress(int visited,int required,int total,boolean discovered){this(visited,required,total,discovered,30);}
         public int percent(){return total<=0?0:(int)Math.min(100,Math.floor(visited*100d/total));}
-        public int requiredPercent(){return (int)Math.round(SHARE*100);}
+
         public double share(){return required<=0?0:Math.min(1,visited/(double)required);}
     }
     /** total &lt; 0: not computed yet (loaded from SQL before the player was in that world). */
@@ -74,6 +79,8 @@ public final class ExplorationService implements Listener {
     }
     private final Map<UUID,Explorer> explorers=new HashMap<>();
     private final CompletableFuture<Void> ready;
+    private java.util.function.BiConsumer<Player,Location> sampled=(player,location)->{};
+    public void onActiveMove(java.util.function.BiConsumer<Player,Location> listener){sampled=Objects.requireNonNull(listener);}
     private java.util.function.BiConsumer<UUID,Sector> remembered=(id,sector)->{};
     public void onRemember(java.util.function.BiConsumer<UUID,Sector> listener){remembered=Objects.requireNonNull(listener);}
     public ExplorationService(JavaPlugin plugin,DatabaseExecutor database,Predicate<UUID> authenticated){
@@ -102,6 +109,11 @@ public final class ExplorationService implements Listener {
                 double dx=x-explorer.lastX,dz=z-explorer.lastZ;int steps=(int)Math.ceil(Math.hypot(dx,dz)/8);
                 for(int i=1;i<=steps;i++)visit(explorer,world,explorer.lastX+dx*i/steps,explorer.lastZ+dz*i/steps);
             }else visit(explorer,world,x,z);
+            Sector current=new Sector(world.getUID(),Sectors.ofChunk((int)Math.floor(x)>>4),Sectors.ofChunk((int)Math.floor(z)>>4));
+            if(explorer.hasLast&&world.getUID().equals(explorer.lastWorld)
+                    &&Math.hypot(x-explorer.lastX,z-explorer.lastZ)>=1
+                    &&Math.hypot(x-explorer.lastX,z-explorer.lastZ)<=MAX_STEP
+                    &&!isSpawnSector(spawn.get(),current))sampled.accept(p,p.getLocation());
             explorer.lastWorld=world.getUID();explorer.lastX=x;explorer.lastZ=z;explorer.hasLast=true;
             feedback(p,explorer,world,x,z,now);
             if(explorer.pending==null&&now>=explorer.retryAt)writeNext(p,explorer);
@@ -158,7 +170,7 @@ public final class ExplorationService implements Listener {
             Sector sector=entry.getKey();Survey survey=entry.getValue();
             if(isSpawnSector(currentSpawn,sector))continue;
             if(survey.total<0)measure(survey,sector,Bukkit.getWorld(sector.world()));
-            if(survey.total<=0||explorer.recorded.containsKey(sector)||survey.visited()<survey.required)continue;
+            if(survey.total<=0||explorer.recorded.containsKey(sector)||survey.visited()<needed(survey.total,targetPercent(p.getUniqueId())))continue;
             write(p,explorer,sector);return;
         }
     }
@@ -215,7 +227,7 @@ public final class ExplorationService implements Listener {
         Survey survey=explorer.surveys.get(sector);
         if(done==null||done||survey==null||survey.total<=0){if(!sector.equals(explorer.here)){explorer.here=sector;explorer.shownStep=-1;}return;}
         int percent=Math.min(100,(int)Math.floor(survey.visited()*100d/survey.total));
-        int step=Math.min(percent,(int)Math.round(SHARE*100))/10;
+        int step=Math.min(percent,targetPercent(p.getUniqueId()))/10;
         if(!sector.equals(explorer.here)){explorer.here=sector;explorer.shownStep=step;explorer.hintUntil=now+6_000;}
         else if(step>explorer.shownStep){explorer.shownStep=step;explorer.hintUntil=now+3_500;}
     }
@@ -241,7 +253,7 @@ public final class ExplorationService implements Listener {
         if(survey==null)return done?new Progress(0,0,0,true):null;
         if(survey.total<0)measure(survey,sector,Bukkit.getWorld(sector.world()));
         if(survey.total<0)return null;
-        return new Progress(Math.min(survey.total,survey.visited()),survey.required,survey.total,done);
+        return new Progress(Math.min(survey.total,survey.visited()),needed(survey.total,targetPercent(player)),survey.total,done,targetPercent(player));
     }
     public CompletableFuture<Set<Sector>> explored(UUID player,UUID world){return repository.all(player,world);}
     public CompletableFuture<Sector> latest(UUID player,UUID world){return ready.thenCompose(done->repository.latest(player,world));}

@@ -7,7 +7,7 @@ import org.bukkit.entity.Player;
 import pl.lokos.core.helpers.Messages;
 import java.util.*;
 
-/** Owner-only /rtp gui, lista and safely issued SOLO/GROUP pad tokens. */
+/** Owner-only /rtpadmin gui, lista and safely issued SOLO/GROUP pad tokens. */
 public final class RtpAdminCommand implements BasicCommand {
     private final RtpAdminMenu menu;
     private final RtpPadItemService items;
@@ -29,12 +29,12 @@ public final class RtpAdminCommand implements BasicCommand {
             menu.list(player);return;
         }
         if(args.length==1&&args[0].equalsIgnoreCase("usun")){
-            if(items==null)Messages.error(player,"Podpis RTP jest niedostepny.");
+            if(items==null)Messages.error(player,"Podpis RTP jest niedostępny.");
             else items.remove(player);
             return;
         }
         if(args.length==1&&args[0].equalsIgnoreCase("napraw")){
-            if(items==null)Messages.error(player,"Podpis RTP jest niedostepny.");
+            if(items==null)Messages.error(player,"Podpis RTP jest niedostępny.");
             else items.repair(player);
             return;
         }
@@ -47,11 +47,11 @@ public final class RtpAdminCommand implements BasicCommand {
             if(args[1].equalsIgnoreCase("solo"))mode=RtpPadRepository.Mode.SOLO;
             else if(args[1].equalsIgnoreCase("grupa")||args[1].equalsIgnoreCase("group"))
                 mode=RtpPadRepository.Mode.GROUP;
-            else{Messages.usage(player,"/rtp wydaj solo|grupa");return;}
+            else{Messages.usage(player,"/rtpadmin wydaj solo|grupa");return;}
             items.issue(player,mode);
             return;
         }
-        Messages.usage(player,"/rtp [gui|lista|wydaj solo|grupa|usun|napraw]");
+        Messages.usage(player,"/rtpadmin [gui|lista|wydaj solo|grupa|usun|napraw]");
     }
     @Override public Collection<String> suggest(CommandSourceStack source,String[] args){
         if(!canUse(source.getSender()))return List.of();

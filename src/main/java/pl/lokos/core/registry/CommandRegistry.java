@@ -79,6 +79,12 @@ public final class CommandRegistry {
         eventRotation=rotation;return this;
     }
     private pl.lokos.core.mailbox.MailboxService mailbox;
+    private pl.lokos.core.votes.AccountLinks discordAccounts;
+    public CommandRegistry withDiscordAccounts(pl.lokos.core.votes.AccountLinks accounts){
+        discordAccounts=accounts;
+        return this;
+    }
+
     public CommandRegistry withMailbox(pl.lokos.core.mailbox.MailboxService mailbox){this.mailbox=mailbox;return this;}
     public CommandRegistry(JavaPlugin plugin){this.plugin=plugin;}
     public CommandRegistry withCosmetics(pl.lokos.core.skins.PlayerCosmetics prefs){
@@ -93,8 +99,9 @@ public final class CommandRegistry {
                          CraftingManager crafting) {
         if(ranks!=null && config.ranga().enabled()){
             declare(config.ranga().permission(),PermissionDefault.OP);
-            registerCommand("ranga",config.ranga().description(),config.ranga().aliases(),
-                    new RankCommand(plugin,ranks,config.ranga().permission(),menus));
+            var rankCommand=new RankCommand(plugin,ranks,config.ranga().permission(),menus);
+            rankCommand.setDiscordAccounts(discordAccounts);
+            registerCommand("ranga",config.ranga().description(),config.ranga().aliases(),rankCommand);
         }
         if(chats!=null && config.chat().enabled()){
             declare(config.chat().permission(),PermissionDefault.OP);

@@ -39,20 +39,57 @@ public final class QuestActivities implements Listener {
     private void piston(List<Block> blocks,org.bukkit.block.BlockFace direction){for(Block block:blocks)if(tracked(block.getType())){QuestBlockOrigin.mark(block);Block target=block.getRelative(direction);QuestBlockOrigin.mark(target);}}
     @EventHandler(priority=EventPriority.MONITOR,ignoreCancelled=true)public void piston(BlockPistonExtendEvent e){piston(e.getBlocks(),e.getDirection());}
     @EventHandler(priority=EventPriority.MONITOR,ignoreCancelled=true)public void retract(BlockPistonRetractEvent e){piston(e.getBlocks(),e.getDirection());piston(e.getBlocks(),e.getDirection().getOppositeFace());}
-    @EventHandler(priority=EventPriority.MONITOR,ignoreCancelled=true)public void form(BlockFormEvent e){if(tracked(e.getNewState().getType()))QuestBlockOrigin.mark(e.getBlock());}
-    @EventHandler(priority=EventPriority.MONITOR,ignoreCancelled=true)public void entityChange(org.bukkit.event.entity.EntityChangeBlockEvent e){if(tracked(e.getTo()))QuestBlockOrigin.mark(e.getBlock());}
+    @EventHandler(priority=EventPriority.MONITOR,ignoreCancelled=true)public void form(BlockFormEvent e){
+        Block block=e.getBlock();
+        if(QuestBlockOrigin.replacesWithTrackedMaterial(block.getType(),e.getNewState().getType()))
+            QuestBlockOrigin.mark(block);
+    }
+    @EventHandler(priority=EventPriority.MONITOR,ignoreCancelled=true)public void entityChange(org.bukkit.event.entity.EntityChangeBlockEvent e){
+        Block block=e.getBlock();
+        // Lighting redstone ore changes its block data without replacing the ore.
+        if(QuestBlockOrigin.replacesWithTrackedMaterial(block.getType(),e.getTo()))
+            QuestBlockOrigin.mark(block);
+    }
     @EventHandler(priority=EventPriority.MONITOR,ignoreCancelled=true)public void mine(BlockBreakEvent e){
-        Block block=e.getBlock();boolean placed=QuestBlockOrigin.artificial(block);Player p=e.getPlayer();Material before=block.getType();
-        if(placed||!e.isDropItems()||!quests.canAct(p)||quests.onSpawn(p)||regions.inHalo(block.getLocation())||regions.protectedLocation(p,block.getLocation(),RegionFlag.BREAK)||!tracked(before)||!p.getInventory().getItemInMainHand().getType().name().endsWith("_PICKAXE"))return;
-        String material=before.name();if(material.startsWith("DEEPSLATE_")&&material.endsWith("_ORE"))material=material.substring("DEEPSLATE_".length());String key="mine_"+material,source=position(block);
+        Block block=e.getBlock();Player p=e.getPlayer();Material before=block.getType();
+        String key=QuestBlockOrigin.miningKey(before);
+        if(key==null||!e.isDropItems()||!quests.canAct(p)||quests.onSpawn(p)
+                ||regions.inHalo(block.getLocation())||regions.protectedLocation(p,block.getLocation(),RegionFlag.BREAK))return;
+        ItemStack tool=p.getInventory().getItemInMainHand();
+        if(!tool.getType().name().endsWith("_PICKAXE")||!block.isPreferredTool(tool)
+                ||QuestBlockOrigin.artificial(block))return;
+        String source=position(block);
         // A cancelled/synthetic event that leaves the block in place cannot earn credit.
         Bukkit.getScheduler().runTask(plugin,()->{if(!e.isCancelled()&&block.getType()!=before&&quests.canAct(p)){QuestBlockOrigin.mark(block);quests.record(p,Set.of(key),1,source);}});
-        if(material.equals("IRON_ORE")||material.equals("GOLD_ORE"))naturalDrops.put(source,System.currentTimeMillis()+2000);
+        if(key.equals("mine_IRON_ORE")||key.equals("mine_GOLD_ORE"))naturalDrops.put(source,System.currentTimeMillis()+2000);
     }
     @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true)public void autoSmelt(BlockDropItemEvent e){
         Player p=e.getPlayer();Long until=naturalDrops.remove(position(e.getBlock()));
         if(until==null||until<System.currentTimeMillis()||!quests.canAct(p)||!quests.mastery(p.getUniqueId(),QuestCatalog.Patron.GORNIK)||p.getInventory().getItemInMainHand().containsEnchantment(org.bukkit.enchantments.Enchantment.SILK_TOUCH)||ThreadLocalRandom.current().nextDouble()>=0.05)return;
         for(Item dropped:e.getItems()){ItemStack item=dropped.getItemStack();Material result=item.getType()==Material.RAW_IRON?Material.IRON_INGOT:item.getType()==Material.RAW_GOLD?Material.GOLD_INGOT:null;if(result!=null)dropped.setItemStack(new ItemStack(result,item.getAmount()));}
+    }
+    @EventHandler(priority=EventPriority.HIGH,ignoreCancelled=true)
+    public void crops(BlockGrowEvent e){
+        if(!(e.getNewState().getBlockData() instanceof org.bukkit.block.data.Ageable crop)
+                ||crop.getAge()>=crop.getMaximumAge()||ThreadLocalRandom.current().nextInt(4)!=0)return;
+        Block block=e.getBlock();
+        if(!Set.of(Material.WHEAT,Material.POTATOES,Material.CARROTS,Material.BEETROOTS,
+                Material.NETHER_WART,Material.COCOA,Material.SWEET_BERRY_BUSH).contains(block.getType())
+                ||regions.inHalo(block.getLocation()))return;
+        for(Player player:block.getWorld().getNearbyPlayers(block.getLocation(),16)){
+            var claim=plots.at(block.getLocation());
+            if(!quests.employed(player.getUniqueId(),QuestCatalog.Patron.FARMER)||!quests.canAct(player)
+                    ||claim!=null&&!claim.memberOrOwner(player.getUniqueId()))continue;
+            crop.setAge(crop.getAge()+1);
+            e.getNewState().setBlockData(crop);break;
+        }
+    }
+    @EventHandler(priority=EventPriority.HIGH,ignoreCancelled=true)
+    public void smith(FurnaceExtractEvent e){
+        if(quests.canAct(e.getPlayer())&&quests.employed(e.getPlayer().getUniqueId(),QuestCatalog.Patron.KOWAL)){
+            int xp=e.getExpToDrop();
+            if(xp>0)e.setExpToDrop(xp+xp/4+(ThreadLocalRandom.current().nextInt(4)<xp%4?1:0));
+        }
     }
     @EventHandler(priority=EventPriority.MONITOR,ignoreCancelled=true)public void smelt(FurnaceExtractEvent e){quests.record(e.getPlayer(),Set.of("smelt_"+e.getItemType().name()),e.getItemAmount(),UUID.randomUUID().toString());}
     @EventHandler(priority=EventPriority.HIGH)public void coffee(FurnaceStartSmeltEvent e){
@@ -61,15 +98,19 @@ public final class QuestActivities implements Listener {
         UUID id;try{id=UUID.fromString(owner);}catch(IllegalArgumentException invalid){return;}var b=quests.board(id);
         Player online=Bukkit.getPlayer(id);if(online!=null&&quests.canAct(online)&&b!=null&&b.account().patron.equals("kowal"))e.setTotalCookTime(Math.max(1,(int)Math.ceil(e.getTotalCookTime()*0.95)));
     }
-    @EventHandler(priority=EventPriority.MONITOR,ignoreCancelled=true)public void fish(PlayerFishEvent e){
+    @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true)public void fish(PlayerFishEvent e){
         Player p=e.getPlayer();if(!quests.canAct(p))return;
-        if(e.getState()==PlayerFishEvent.State.FISHING&&quests.mastery(p.getUniqueId(),QuestCatalog.Patron.WEDKARZ)&&!e.getHook().getPersistentDataContainer().has(fishBoost,PersistentDataType.BYTE)){
+        if(e.getState()==PlayerFishEvent.State.FISHING&&(quests.employed(p.getUniqueId(),QuestCatalog.Patron.WEDKARZ)||quests.mastery(p.getUniqueId(),QuestCatalog.Patron.WEDKARZ))&&!e.getHook().getPersistentDataContainer().has(fishBoost,PersistentDataType.BYTE)){
             var hook=e.getHook();hook.setWaitTime(Math.max(1,(int)Math.ceil(hook.getMinWaitTime()*0.9)),Math.max(1,(int)Math.ceil(hook.getMaxWaitTime()*0.9)));hook.getPersistentDataContainer().set(fishBoost,PersistentDataType.BYTE,(byte)1);
         }
         if(e.getState()!=PlayerFishEvent.State.CAUGHT_FISH||!(e.getCaught() instanceof Item item)||!Set.of(Material.COD,Material.SALMON,Material.TROPICAL_FISH,Material.PUFFERFISH).contains(item.getItemStack().getType()))return;
         Set<String> keys=new HashSet<>(Set.of("fish_any","fish_"+item.getItemStack().getType().name()));var at=e.getHook().getLocation();String biome=at.getBlock().getBiome().getKey().getKey();
         if(biome.contains("river"))keys.add("fish_river");if(biome.contains("ocean"))keys.add("fish_ocean");
         long time=at.getWorld().getTime();if(time>=13000&&time<=23000)keys.add("fish_night");if(at.getWorld().hasStorm()&&at.getWorld().getHighestBlockYAt(at)<=at.getBlockY())keys.add("fish_rain");
+        if(quests.employed(p.getUniqueId(),QuestCatalog.Patron.WEDKARZ)){
+            int grams=AnglerAlbum.weigh(p,item);
+            if(grams>10000)keys.add("fish_heavy");
+        }
         quests.record(p,keys,1,item.getUniqueId().toString());
     }
     @EventHandler(priority=EventPriority.HIGHEST)public void repair(PrepareAnvilEvent e){
@@ -88,6 +129,16 @@ public final class QuestActivities implements Listener {
         PotionEffect existing=p.getPotionEffect(PotionEffectType.NIGHT_VISION);if(existing==null||existing.getDuration()<100)p.addPotionEffect(new PotionEffect(PotionEffectType.NIGHT_VISION,100,0,true,false,false));
     }
     public void tick(){
+        for(Player player:Bukkit.getOnlinePlayers()){
+            if(!quests.canAct(player))continue;
+            boolean wood=quests.employed(player.getUniqueId(),QuestCatalog.Patron.DRWAL);
+            if(!wood&&!quests.employed(player.getUniqueId(),QuestCatalog.Patron.GORNIK))continue;
+            if(!player.getInventory().getItemInMainHand().getType().name().endsWith(wood?"_AXE":"_PICKAXE"))continue;
+            Block target=player.getTargetBlockExact(5);
+            if(target==null||!(wood?org.bukkit.Tag.LOGS.isTagged(target.getType()):target.getType().name().endsWith("_ORE")))continue;
+            if(!player.hasPotionEffect(PotionEffectType.HASTE))
+                player.addPotionEffect(new PotionEffect(PotionEffectType.HASTE,30,0,true,false,false));
+        }
         ticks++;if(ticks%2!=0)return;
         for(Player p:Bukkit.getOnlinePlayers()){
             if(!quests.canAct(p))continue;var b=quests.board(p.getUniqueId());if(b==null||b.job()==null||!b.job().state.equals("ACTIVE")||!b.job().patron.equals("kartograf"))continue;

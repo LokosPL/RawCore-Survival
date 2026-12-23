@@ -100,8 +100,8 @@ public final class MarketCommand implements BasicCommand {
     private void usage(Player player){
         service.message(player,"&#FFE47A/market, /market moje, "+
                 "/market skrzynka, /market szukaj <tekst>, /market obserwuj <typ>");
-        service.message(player,"&#FFE47A/market kupie <przedmiot> <ilość> <cena>, /market zamowienia, /market tydzien");
-        service.message(player,"&#FFE47A/market sklep, /market promocje, /market skup");
+        service.message(player,"&#FFE47A/market kupie <przedmiot> <ilość> <cena>, /market zamowienia, /sklep rotacja");
+        service.message(player,"&#FFE47A/sklep kup, /sklep promocje, /sklep skup");
     }
     public static List<String> filterSuggestions(Collection<String> candidates,String input){
         if(input==null)return List.of();
@@ -112,7 +112,7 @@ public final class MarketCommand implements BasicCommand {
     @Override public Collection<String> suggest(CommandSourceStack source,String[] args){
         if(!(source.getSender() instanceof Player player)||!service.allowed(player))return List.of();
         if(args.length==1)return filterSuggestions(
-                List.of("moje","skrzynka","szukaj","obserwuj","obserwowane","kupie","zamowienia","skup","rotacja","tydzien","sklep","promocje"),args[0]);
+                List.of("moje","skrzynka","szukaj","obserwuj","obserwowane","kupie","zamowienia"),args[0]);
         if(args.length==2&&args[0].equalsIgnoreCase("kupie"))return filterSuggestions(ORDER_HINTS,args[1]);
         if(args.length==3&&args[0].equalsIgnoreCase("kupie"))return filterSuggestions(List.of("16","32","64","128","256"),args[2]);
         if(args.length==4&&args[0].equalsIgnoreCase("kupie"))return filterSuggestions(List.of("1","5","10"),args[3]);

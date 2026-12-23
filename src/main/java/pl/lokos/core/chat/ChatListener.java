@@ -69,7 +69,7 @@ public final class ChatListener implements Listener {
                 var mute=chats.mute(uuid);
                 yield chats.config().mutedMessage().replace("{reason}",mute==null?"Wyciszenie":mute.reason().replace("&",""));
             }
-            case NEW_PLAYER -> "Aby pisać na czacie, rozegraj 15 minut na serwerze.";
+            case NEW_PLAYER -> "Aby pisać na czacie, rozegraj "+ChatManager.MIN_CHAT_PLAYTIME_MINUTES+" minut na serwerze.";
             case CLOSED -> chats.config().chatDisabledMessage();
             case RANK -> chats.config().rankRestrictedMessage();
             case SLOW -> {
