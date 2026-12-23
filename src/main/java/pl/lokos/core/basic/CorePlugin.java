@@ -886,7 +886,7 @@ public final class CorePlugin extends JavaPlugin {
             commandModules=configurations.commands();
             // Run before the asynchronous SQL/Flyway bootstrap: a missing
             // command must fail cleanly without tearing down live DB workers.
-            commandModules.requireKnown("mailbox","tpa", "akceptuje", "zlecenie", "discord", "itemshop", "pieniadze", "powiadomienia", "walka", "premium", "odbierz", "karnet", "karnetadmin", "afk", "dzialka", "buduj", "pomocnik", "przyznaje", "backup", "rtp", "otchlan", "topki", "market", "wystaw", "coinflip", "skarbonka", "bank", "mapa", "kod", "przedmioty", "pomoc", "profil", "npc", "whitelist", "napad", "wyscig", "strefa");
+            commandModules.requireKnown("mailbox","tpa", "akceptuje", "zlecenie", "discord", "nagroda", "itemshop", "pieniadze", "powiadomienia", "walka", "premium", "odbierz", "karnet", "karnetadmin", "afk", "dzialka", "buduj", "pomocnik", "przyznaje", "backup", "rtp", "otchlan", "topki", "market", "wystaw", "coinflip", "skarbonka", "bank", "mapa", "kod", "przedmioty", "pomoc", "profil", "npc", "whitelist", "napad", "wyscig", "strefa");
             sidebarConfig=new pl.lokos.core.manager.SidebarPanel.Settings();
             config=configurations.core();
             return true;
@@ -1197,7 +1197,7 @@ public final class CorePlugin extends JavaPlugin {
                             });
                         });
                     });
-                    // /nagroda (and /discord): votes as points, the voting lists and rewards per mode, same menu as in the Lobby.
+                    // /nagroda: the reward centre, same menu as in the Lobby; /discord: the current invitation from the Lobby's bot.
                     // Votes and rewards are kept by the Lobby; Survival reads and spends them over the network link.
                     if(networkWalletClient!=null){
                         // Survival has no Discord bot: its errors go to the Lobby's staff error folder.
@@ -1205,7 +1205,8 @@ public final class CorePlugin extends JavaPlugin {
                         voteRewards=pl.lokos.core.votes.VoteRewards.startRemote(this,
                                 pl.lokos.core.votes.VoteWire.remote(networkWalletClient),"survival",sessionGate::authenticated);
                         voteRewards.setAccountLinks(pl.lokos.core.votes.VoteWire.remoteLinks(networkWalletClient));
-                        commandModules.register(this,"discord",voteRewards.command());
+                        commandModules.register(this,"nagroda",voteRewards.command());
+                        commandModules.register(this,"discord",voteRewards.inviteCommand());
                     }
                 }
                 sessionGate.clearPreexistingConnections();
