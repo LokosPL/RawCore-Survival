@@ -1779,6 +1779,11 @@ public final class CorePlugin extends JavaPlugin {
             events.elites().setPassKills((id,source)->{battlePass.awardExpedition(id,source,2500);if(!eventBridge.enabled())journey.verified(id,"titan",source);});
             abyss.setPassSinks((id,source)->{battlePass.awardExpedition(id,source,20000);journey.verified(id,"abyss",source);{var member=getServer().getPlayer(id);if(member!=null)settlements.worked(member,"abyss",1);}if(source.startsWith("dragon:"))journey.verified(id,"dragon",source);expeditions.verified(id,source);},
                     (id,source)->{battlePass.awardExpedition(id,source,2000);journey.verified(id,"abyss",source);{var member=getServer().getPlayer(id);if(member!=null)settlements.worked(member,"abyss",1);}expeditions.verified(id,source);});
+            abyss.setSpecialItems(id->specialItems.signaturesReady()?specialItems.create(id):null);
+            abyss.setLairSink((player,lair,stronghold,source)->{
+                java.util.UUID id=player.getUniqueId();armorSets.lair(player);battlePass.awardExpedition(id,source,stronghold?8000:5000);
+                journey.verified(id,"abyss",source);settlements.worked(player,"abyss",1);expeditions.verified(id,source);
+            });
             events.setSurvivalMeteor((id,source)->{if(!eventBridge.enabled())journey.verified(id,"meteor",source);});
             progressReport=services.register(pl.lokos.core.journey.ProgressReport.class,new pl.lokos.core.journey.ProgressReport(this,plots,battlePass,quests,
                     p->persistentModulesReady&&sessionGate!=null&&sessionGate.authenticated(p.getUniqueId())&&(staffChecks==null||!staffChecks.restricted(p.getUniqueId()))));

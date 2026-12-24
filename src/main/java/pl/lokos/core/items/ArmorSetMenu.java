@@ -27,13 +27,13 @@ public final class ArmorSetMenu implements Listener {
         var view=new View(p.getUniqueId());view.inventory=Bukkit.createInventory(view,54,Colors.guiTitle(GuiTheme.title("ZESTAWY ZBROI")));
         ProfileGuiStyle.fill(view.inventory);
         int done=0;for(ArmorSet set:ArmorSet.values())if(sets.hunt(p,set).complete())done++;
-        view.inventory.setItem(4,GuiTheme.button(Material.BOOK,GOLD+"Jak to działa?",
-                WHITE+"Części wypadają same, gdy grasz: kopiesz, walczysz, łowisz albo odkrywasz mapę.",
+        view.inventory.setItem(47,GuiTheme.button(Material.BOOK,GOLD+"Jak to działa?",
+                WHITE+"Części wypadają same, gdy grasz: kopiesz, walczysz, łowisz, odkrywasz mapę albo zdobywasz budowle w Netherze.",
                 WHITE+"Za 2 i za 4 założone części jednego zestawu dostajesz premię.",
                 WHITE+"Diamentową część ulepszysz do netherytu u kowala. Premia zostaje.",
-                GRAY+"Za cały zestaw: Klucz Premium. Za wszystkie cztery: Klucz Specjalny.",
+                GRAY+"Za cały zestaw: Klucz Premium. Za wszystkie pięć: Klucz Specjalny.",
                 GREEN+"Całe zestawy: "+done+" z "+ArmorSet.values().length));
-        int row=10;
+        int row=1;
         for(ArmorSet set:ArmorSet.values()){row(view,p,set,row);row+=9;}
         put(view,49,GuiTheme.action(Material.ARROW,HINT+"Wróć do przedmiotów"),()->catalog.open(p));
         p.openInventory(view.inventory);GuiSoundService.play(p,GuiSoundService.Cue.OPEN);

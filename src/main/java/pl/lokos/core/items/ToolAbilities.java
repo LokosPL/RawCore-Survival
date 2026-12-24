@@ -43,6 +43,20 @@ public final class ToolAbilities implements Listener {
         else if(soft&&sweep&&id.equals("lopata_odkrywcy"))dig(p,block);
     }
 
+    // ---- pickaxe of the Nether -------------------------------------------------------------------------------------
+    /** What the pickaxe melts at once; everything else falls as it is. */
+    static final Map<Material,Material> MELTED=Map.of(Material.RAW_IRON,Material.IRON_INGOT,Material.RAW_GOLD,Material.GOLD_INGOT,Material.RAW_COPPER,Material.COPPER_INGOT,
+            Material.ANCIENT_DEBRIS,Material.NETHERITE_SCRAP);
+    @EventHandler(priority=EventPriority.HIGH,ignoreCancelled=true)public void melt(org.bukkit.event.block.BlockDropItemEvent e){
+        Player p=e.getPlayer();
+        if(p.isSneaking()||p.getGameMode()!=GameMode.SURVIVAL||e.getItems().stream().noneMatch(item->MELTED.containsKey(item.getItemStack().getType()))||!quests.canAct(p)||!held(p).equals("kilof_zaru"))return;
+        for(Item item:e.getItems()){
+            Material melted=MELTED.get(item.getItemStack().getType());
+            if(melted!=null)item.setItemStack(new ItemStack(melted,item.getItemStack().getAmount()));
+        }
+        e.getBlock().getWorld().spawnParticle(Particle.FLAME,e.getBlock().getLocation().add(.5,.5,.5),8,.25,.25,.25,.01);
+    }
+
     // ---- hoe and sickle --------------------------------------------------------------------------------------------
     private static boolean ripe(Block block){return SOIL.containsKey(block.getType())&&block.getBlockData() instanceof Ageable crop&&crop.getAge()>=crop.getMaximumAge();}
     private void replant(Block block,Material crop){

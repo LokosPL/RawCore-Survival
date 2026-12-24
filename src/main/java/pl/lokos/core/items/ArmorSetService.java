@@ -79,11 +79,14 @@ public final class ArmorSetService implements Listener,AutoCloseable {
     /** A key for each complete set and a better one for all four; every reward is paid once. */
     private void reward(Player player){
         var data=player.getPersistentDataContainer();int paid=data.getOrDefault(REWARDED,PersistentDataType.INTEGER,0),due=0,complete=0;
-        for(ArmorSet set:ArmorSet.values())if(hunt(player,set).complete()){complete++;due|=1<<set.ordinal();}
-        if(complete==ArmorSet.values().length)due|=1<<ArmorSet.values().length;
+        for(ArmorSet set:ArmorSet.values())if(hunt(player,set).complete()){complete++;due|=1<<bit(set);}
+        if(complete==ArmorSet.values().length)due|=1<<ALL;
         due&=~paid;
-        for(int bit=0;bit<=ArmorSet.values().length;bit++)if((due&1<<bit)!=0)pay(player,bit,bit==ArmorSet.values().length?CrateType.SPECJALNA:CrateType.PREMIUM);
+        for(int bit=0;bit<=ArmorSet.values().length;bit++)if((due&1<<bit)!=0)pay(player,bit,bit==ALL?CrateType.SPECJALNA:CrateType.PREMIUM);
     }
+    /** The bit of "all sets" was fixed when there were four of them, so sets added later skip it. */
+    private static final int ALL=4;
+    static int bit(ArmorSet set){return set.ordinal()<ALL?set.ordinal():set.ordinal()+1;}
     private void pay(Player player,int bit,CrateType type){
         var data=player.getPersistentDataContainer();
         data.set(REWARDED,PersistentDataType.INTEGER,data.getOrDefault(REWARDED,PersistentDataType.INTEGER,0)|1<<bit);
@@ -142,6 +145,9 @@ public final class ArmorSetService implements Listener,AutoCloseable {
         if(p!=null&&plugin.isEnabled())Bukkit.getScheduler().runTask(plugin,()->{if(quests.canAct(p))act(p,ArmorSet.WEDROWIEC);});
     }
 
+    /** A leader of a building in the Nether fell, and this player fought. */
+    public void lair(Player p){if(quests.canAct(p))act(p,ArmorSet.PIEKLO);}
+
     // ---- bonuses ---------------------------------------------------------------------------------------------------
     static boolean night(World world){return world.getEnvironment()==World.Environment.NORMAL&&world.getTime()>=13_000&&world.getTime()<=23_000;}
     private static Player attacker(Entity damager){
@@ -156,9 +162,13 @@ public final class ArmorSetService implements Listener,AutoCloseable {
         Player attacker=attacker(e.getDamager());
         if(attacker!=null&&monster(e.getEntity())&&worn(attacker,ArmorSet.NOC)==4)e.setDamage(e.getDamage()*1.2);
         else if(e.getEntity() instanceof Player victim&&monster(e.getDamager())&&worn(victim,ArmorSet.NOC)==4)e.setDamage(e.getDamage()*.8);
+        if(e.getEntity() instanceof Player victim&&victim.getWorld().getEnvironment()==World.Environment.NETHER&&monster(e.getDamager())&&worn(victim,ArmorSet.PIEKLO)>=2)e.setDamage(e.getDamage()*.85);
     }
     @EventHandler(priority=EventPriority.HIGH,ignoreCancelled=true)public void heat(EntityDamageEvent e){
-        if(HEAT.contains(e.getCause())&&e.getEntity() instanceof Player p&&worn(p,ArmorSet.GORNIK)>=2)e.setDamage(e.getDamage()*.6);
+        if(!HEAT.contains(e.getCause())||!(e.getEntity() instanceof Player p))return;
+        if(worn(p,ArmorSet.GORNIK)>=2)e.setDamage(e.getDamage()*.6);
+        if(worn(p,ArmorSet.PIEKLO)<4)return;
+        if(e.getCause()==EntityDamageEvent.DamageCause.LAVA)e.setDamage(e.getDamage()*.5);else e.setCancelled(true);
     }
     @EventHandler(priority=EventPriority.HIGH,ignoreCancelled=true)public void hunger(FoodLevelChangeEvent e){
         if(e.getEntity() instanceof Player p&&e.getFoodLevel()<p.getFoodLevel()&&worn(p,ArmorSet.WEDROWIEC)>=2&&ThreadLocalRandom.current().nextBoolean())e.setCancelled(true);
