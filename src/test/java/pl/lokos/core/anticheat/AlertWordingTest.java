@@ -19,12 +19,12 @@ class AlertWordingTest {
         assertEquals(AlertWording.Risk.CRITICAL,AlertWording.risk(30,.95,true,9));
     }
     @Test void lineContainsPlayerRiskAndNextStepWithoutJargon(){
-        String line=AlertWording.line("Jan","Speed / Sustained","ruch 0.9",3,AlertWording.Risk.HIGH);
+        String line=String.join("\n",AlertWording.card("Jan","Speed / Sustained","ruch 0.9",3,AlertWording.Risk.HIGH));
         assertTrue(line.contains("Jan"));
         assertTrue(line.contains("3. raz"));
         assertTrue(line.contains("WYSOKIE"));
         assertTrue(line.contains("/ac sprawdz Jan"));
         assertFalse(line.toLowerCase().contains("vl"));
-        assertTrue(AlertWording.line("Jan","Fly","",1,AlertWording.Risk.LOW).contains("pierwszy raz"));
+        assertTrue(AlertWording.card("Jan","Fly","",1,AlertWording.Risk.LOW).getFirst().contains("pierwszy raz"));
     }
 }

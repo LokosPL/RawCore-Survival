@@ -143,7 +143,7 @@ public final class VoucherCommand implements BasicCommand {
     }
     @Override public Collection<String> suggest(CommandSourceStack source,String[] args){
         CommandSender s=source.getSender();
-        if(args.length==1)return admin(s)?List.of("odbierz","daj","kosmetyk","edycja"):List.of("odbierz");
+        if(args.length<=1)return admin(s)?List.of("odbierz","daj","kosmetyk","edycja"):List.of("odbierz");
         if(admin(s)&&args[0].equalsIgnoreCase("edycja")&&args.length==2)return List.of("podglad","przyznaj");
         if(admin(s)&&args[0].equalsIgnoreCase("kosmetyk")){
             if(args.length==2)return List.of("daj","zabierz","lista");

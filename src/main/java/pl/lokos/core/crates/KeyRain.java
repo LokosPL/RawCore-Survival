@@ -8,7 +8,6 @@ import java.util.HashMap;
 import java.util.ArrayDeque;
 import pl.lokos.core.manager.TeleportTitles;
 import pl.lokos.core.manager.ActionBarBridge;
-import pl.lokos.core.helpers.ClickCommands;
 import pl.lokos.core.helpers.ChatCard;
 import org.bukkit.event.player.PlayerInteractEntityEvent;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
@@ -107,11 +106,11 @@ public final class KeyRain implements Listener,AutoCloseable {
         task=Bukkit.getScheduler().runTaskTimer(plugin,this::tick,1L,4L);
         title("DESZCZ KLUCZY","&#FFFFFFKlucze spadają na spawn przez &#89E5B010 minut",4000);
         for(Player player:audience()){
-            player.sendMessage(ChatCard.titled("Deszcz kluczy").icon(player,"[prezent]","&#FFBB58»")
+            player.sendMessage(ChatCard.titled("Deszcz kluczy").icon(player,"[prezent]")
                     .line("Na spawn spadają klucze "+ChatCard.VALUE+"zwykłe"+ChatCard.TEXT+" i &#FF727Fspecjalne"+ChatCard.TEXT+".")
                     .line("Podejdź do klucza albo go kliknij, aby go zabrać.")
                     .line("W ostatniej minucie spada ich znacznie więcej!")
-                    .button("Idę na spawn","Przenosi na spawn",ClickCommands.run("/spawn")).build());
+                    .command("/spawn").build());
         }
         // Three rising bells, then a short fanfare.
         for(int note=0;note<3;note++)everyone(Sound.BLOCK_BELL_USE,.7f,.9f+note*.25f,note*6L);
@@ -139,12 +138,12 @@ public final class KeyRain implements Listener,AutoCloseable {
         if(!announce)return;
         var best=ranking(collected);
         for(Player player:audience()){
-            var card=ChatCard.titled("Koniec deszczu kluczy").icon(player,"[puchar]","&#FFBB58»")
+            var card=ChatCard.titled("Koniec deszczu kluczy").icon(player,"[puchar]")
                     .line("Zebrane klucze: "+ChatCard.VALUE+taken);
             for(int i=0;i<best.size();i++)card.step(i+1,ChatCard.VALUE+names.getOrDefault(best.get(i),"Gracz")+ChatCard.TEXT+" • "+keys(collected.get(best.get(i))));
             int mine=collected.getOrDefault(player.getUniqueId(),0);
             card.line(mine==0?"Tym razem bez klucza. Powodzenia następnym razem!":"Twój wynik: &#89E5B0"+keys(mine));
-            if(mine>0)card.button("Sprawdź /odbierz","Tu czekają klucze, które nie zmieściły się w ekwipunku",ClickCommands.run("/odbierz"));
+            if(mine>0)card.command("/odbierz");
             player.sendMessage(card.build());
         }
         everyone(Sound.ENTITY_FIREWORK_ROCKET_LARGE_BLAST,.6f,1f,0L);

@@ -1476,6 +1476,8 @@ public final class CorePlugin extends JavaPlugin {
         // Historical V23 SQL migration remains intact for Flyway compatibility.
         var aggroGuard=new pl.lokos.core.listeners.players.SurvivalMobAggroGuard(this,regionManager);
         aggroGuard.setAuthenticated(id->sessionGate!=null&&sessionGate.authenticated(id));
+        aggroGuard.setProtectedByCore(player->entryProtection!=null&&entryProtection.active(player)
+                ||staffManager!=null&&staffManager.vanished(player));
         getServer().getPluginManager().registerEvents(aggroGuard,this);
         // React promptly after Discord login; no expensive global mob scan.
         getServer().getScheduler().runTaskTimer(this,
