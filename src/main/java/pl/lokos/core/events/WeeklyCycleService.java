@@ -189,23 +189,20 @@ public final class WeeklyCycleService implements AutoCloseable {
     }
 
     private void broadcast(WeeklyCycle.Beat beat, List<String> lines) {
-        for (Player player : Bukkit.getOnlinePlayers()) {
-            player.sendMessage(net.kyori.adventure.text.Component.empty());
-            player.sendMessage(Colors.color("&" + beat.color + icon(beat) + " &l" + beat.title.toUpperCase(java.util.Locale.ROOT)));
-            for (String line : lines) player.sendMessage(Colors.color(line));
-            player.sendMessage(net.kyori.adventure.text.Component.empty());
-            CoreSounds.play(player, CoreSounds.WEEK_START, 0.8f, 1.0f);
-        }
+        String icon = switch (beat) { case ORDERS -> "[moneta]"; case WAR -> "[event]"; case SUMMARY -> "[puchar]"; };
+        announce(beat.title, icon, lines, switch (beat) { case ORDERS -> "/market tydzien"; case WAR -> "/strefa"; case SUMMARY -> "/wydarzenia"; });
     }
 
     private void broadcastBoost(List<String> lines){
-        var action=Colors.color("&#687A8C➜ &#BBC8D7Kliknij: &#70D6E8/market tydzien")
-                .clickEvent(net.kyori.adventure.text.event.ClickEvent.runCommand("/market tydzien"));
+        announce("Boost skupu","[moneta]",lines,"/market tydzien");
+    }
+
+    /** The common announcement card; the command is its last line, so a body line that only names it is left out. */
+    private static void announce(String title,String icon,List<String> lines,String command){
         for(Player player:Bukkit.getOnlinePlayers()){
-            player.sendMessage(net.kyori.adventure.text.Component.empty());
-            player.sendMessage(Colors.color("&#FFE47A✦ &#89E5B0&lBOOST SKUPU"));
-            for(String line:lines)player.sendMessage(Colors.color("&#42586C│ &r"+line));
-            player.sendMessage(action);
+            var card=pl.lokos.core.helpers.ChatCard.titled(title).icon(player,icon);
+            for(String line:lines)if(!Colors.plain(line).contains(command))card.line(line);
+            player.sendMessage(card.command(command).build());
             CoreSounds.play(player,CoreSounds.WEEK_START,0.8f,1.0f);
         }
     }

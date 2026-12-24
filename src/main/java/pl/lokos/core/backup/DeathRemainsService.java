@@ -684,8 +684,8 @@ public final class DeathRemainsService implements Listener, AutoCloseable {
                 +" reason="+reason+"; NICZEGO nie usuwaj ani nie wydawaj ponownie.",error);
         for(Player player:Bukkit.getOnlinePlayers())
             if(player.hasPermission("core.backup.admin"))
-                player.sendMessage(Colors.color("&#FF5566[DEPOZYT] &#FFF0C0"+
-                        "Śmierć "+id+" wymaga uwagi: "+reason+". SQL escrow zachowany."));
+                player.sendMessage(pl.lokos.core.helpers.ChatCard.titled("Depozyt").accent(pl.lokos.core.helpers.ChatCard.ALERT).icon(player,"[uwaga]")
+                        .line("Śmierć "+id+" wymaga uwagi: "+reason+".").line("Przedmioty są bezpieczne w bazie.").build());
     }
     private void expire(Remains item){
         if(!item.escrowed()||transfersInFlight.contains(item.death())

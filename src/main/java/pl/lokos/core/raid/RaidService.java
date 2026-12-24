@@ -340,7 +340,7 @@ public final class RaidService implements Listener {
                     plugin.getLogger().log(Level.WARNING, "Napad: nie zapisano próby " + session.id, error);
                     return null;
                 });
-        broadcast("&#FF727F🔓 &f" + session.thiefName + " &7rozpoczął napad na magazyn działki gracza &f" + session.ownerName + "&7!");
+        broadcast(pl.lokos.core.helpers.ChatCard.ALERT, "Napad trwa", session.thiefName, "Cel: magazyn działki gracza &#FFE47A" + session.ownerName);
         discordPost("🔓 Napad trwa!", "**" + session.thiefName + "** włamuje się do magazynu działki gracza **"
                 + session.ownerName + "**.\nZamek: " + RaidRules.pins(guard) + " zapadek, " + RaidRules.timeLimitSeconds(guard)
                 + " s. Obrońcy, wejdźcie na serwer!", 0xFF727F);
@@ -606,8 +606,8 @@ public final class RaidService implements Listener {
             plugin.getLogger().info("NAPAD plot=" + s.plotId + " thief=" + s.thief + " loot=" + loot);
             if (player != null && player.isOnline()) deliver(player, loot);
             else plugin.getLogger().severe("Napad: gracz " + s.thief + " wyszedł przed odbiorem łupu " + loot + " z działki " + s.plotId);
-            broadcast("&#FF727F⚠ &f" + s.thiefName + " &7okradł magazyn działki gracza &f" + s.ownerName + "&7! Działka odpoczywa "
-                    + (RaidRules.PLOT_COOLDOWN / RaidRules.HOUR) + " h.");
+            broadcast(pl.lokos.core.helpers.ChatCard.ALERT, "Udany napad", s.thiefName, "Okradziony magazyn gracza &#FFE47A" + s.ownerName,
+                    "Ta działka ma teraz spokój przez &#FFE47A" + (RaidRules.PLOT_COOLDOWN / RaidRules.HOUR) + " h");
             tellMembers(s, "&#FF727F⚠ " + s.thiefName + " okradł magazyn Twojej działki! Zabrał: " + describe(loot)
                     + ". Przez " + (RaidRules.PLOT_COOLDOWN / RaidRules.HOUR) + " h nikt nie może jej znów okraść. Wzmocnij zamek Pieczęciami Strażnika: /napad.");
         }));
@@ -642,9 +642,9 @@ public final class RaidService implements Listener {
             Messages.error(player, "Włamanie nieudane: " + reason + " Kaucja " + EconomyManager.format(RaidRules.BAIL_CENTS) + " przepada.");
         }
         boolean caught = s.catcher != null;
-        broadcast(caught
-                ? "&#89E5B0🛡 &f" + s.catcherName + " &7złapał złodzieja &f" + s.thiefName + " &7i obronił magazyn gracza &f" + s.ownerName + "&7!"
-                : "&#89E5B0🛡 &f" + s.ownerName + " &7obronił magazyn przed &f" + s.thiefName + "&7!");
+        broadcast(pl.lokos.core.helpers.ChatCard.TIP, "Napad odparty", caught ? s.catcherName : s.ownerName,
+                caught ? "Złapany złodziej: &#FFE47A" + s.thiefName : "Złodziej &#FFE47A" + s.thiefName + "&#E8EEF6 odszedł z niczym",
+                caught ? "Magazyn gracza &#FFE47A" + s.ownerName + "&#E8EEF6 jest cały" : "Magazyn jest cały");
         chronicle(new RaidState.Chronicle(System.currentTimeMillis(), s.thiefName, s.ownerName, true, "", 0L, s.catcherName));
         discordPost("🛡 Obrona udana", caught
                 ? "**" + s.catcherName + "** złapał **" + s.thiefName + "** na gorącym uczynku. Magazyn gracza **" + s.ownerName + "** jest cały."
@@ -688,7 +688,9 @@ public final class RaidService implements Listener {
                 CoreSounds.play(online, CoreSounds.RAID_ALARM, 1.0f, 1.0f);
                 online.showTitle(Title.title(Colors.color("&#FF727F🚨 WŁAMANIE!"),
                         Colors.color("&7" + s.thiefName + " otwiera zamek Twojego rdzenia")));
-                online.sendMessage(Colors.color("&#FF727F🚨 Ktoś włamuje się na Twoją działkę! &7(" + where + ") &fZłap go, zanim skończy — każde trafienie psuje mu wytrych."));
+                online.sendMessage(pl.lokos.core.helpers.ChatCard.titled("Włamanie na działkę").accent(pl.lokos.core.helpers.ChatCard.ALERT).icon(online, "[uwaga]")
+                        .line("Miejsce: &#FFE47A" + where)
+                        .line("Złap złodzieja, zanim skończy. Każde trafienie psuje mu wytrych.").build());
                 continue;
             }
             long now = System.currentTimeMillis();
@@ -700,9 +702,11 @@ public final class RaidService implements Listener {
     }
 
     /** Server-wide chat line with a short quiet cue; never includes coordinates or loot. */
-    private void broadcast(String message) {
+    private void broadcast(String accent, String title, String who, String... lines) {
         for (Player online : Bukkit.getOnlinePlayers()) {
-            online.sendMessage(Colors.color(message));
+            var card = pl.lokos.core.helpers.ChatCard.titled(title).accent(accent).icon(online, accent.equals(pl.lokos.core.helpers.ChatCard.TIP) ? "[puchar]" : "[uwaga]").subject(who);
+            for (String line : lines) card.line(line);
+            online.sendMessage(card.command("/napad").build());
             CoreSounds.play(online, CoreSounds.RAID_ALERT, 0.5f, 1.0f);
         }
     }

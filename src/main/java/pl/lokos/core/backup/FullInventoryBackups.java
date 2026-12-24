@@ -38,8 +38,8 @@ public final class FullInventoryBackups implements Listener {
   long now=System.currentTimeMillis();
   if(now-lastFailureNotice<600_000L)return;
   lastFailureNotice=now;
-  String msg="&c• Backup ekwipunku &8» &fNie zapisano kopii gracza &e"+p.getName()+"&f: "+cause.getClass().getSimpleName()+". Szczegóły w logu serwera.";
-  Bukkit.getScheduler().runTask(plugin,()->{for(Player viewer:Bukkit.getOnlinePlayers())if(authorized.test(viewer))viewer.sendMessage(pl.lokos.core.helpers.Colors.color(msg));});
+  Bukkit.getScheduler().runTask(plugin,()->{for(Player viewer:Bukkit.getOnlinePlayers())if(authorized.test(viewer))viewer.sendMessage(pl.lokos.core.helpers.ChatCard.titled("Kopia ekwipunku")
+    .accent(pl.lokos.core.helpers.ChatCard.ALERT).icon(viewer,"[uwaga]").subject(p.getName()).line("Nie zapisano kopii: "+cause.getClass().getSimpleName()+".").line("Szczegóły są w logu serwera.").build());});
  }
  @EventHandler(priority=EventPriority.LOWEST)public void death(org.bukkit.event.entity.PlayerDeathEvent event){Player p=event.getEntity();if(authenticated.test(p.getUniqueId())&&!restoring.contains(p.getUniqueId()))capture(p,"DEATH");}
  @EventHandler(priority=EventPriority.LOWEST)public void quit(PlayerQuitEvent e){Player p=e.getPlayer();if(authenticated.test(p.getUniqueId())&&!restoring.contains(p.getUniqueId()))capture(p,"QUIT");pending.remove(p.getUniqueId());}

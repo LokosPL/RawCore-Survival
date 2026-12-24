@@ -77,27 +77,18 @@ public final class QuestChat {
             names=names.append(nick);
         }
         String patronName=patronName(job.patron());
-        Component badge=Component.textOfChildren(icon(viewer,job.patron()),Component.text(" "));
-        Component result;
-        if(job.bonus){
-            result=Component.textOfChildren(badge,Colors.color(job.teamTask()?"&#70D6E8Zespół &#687A8C» ":""),names,
-                    Colors.color(" &#BBC8D7"+(job.teamTask()?"wykonali":"wykonał")+" "
-                            +pl.lokos.core.manager.HudMessages.gradient("bonusowe zlecenie",0xC9A7FF,0xFF8FD6)+" &#BBC8D7u "+patronName+"&#FAFAF7!"));
-        }else if(job.teamTask()){
-            result=Component.textOfChildren(badge,Colors.color("&#70D6E8Zespół &#687A8C» "),names,
-                    Colors.color(" &#BBC8D7ukończyli wspólne zlecenie u "+patronName+"&#FAFAF7!"));
-        }else{
-            String verb=switch(job.patron()){case FARMER->"dostarczył plony dla ";case DRWAL->"przygotował zamówienie dla ";case GORNIK->"ukończył zlecenie dla ";case KOWAL->"zrealizował zlecenie u ";case KARTOGRAF->"wypełnił zlecenie u ";case WEDKARZ->"sfinalizował zlecenie u ";};
-            result=Component.textOfChildren(badge,names,Colors.color(" &#BBC8D7"+verb+patronName));
-        }
+        String done;
+        if(job.bonus)done="Bonusowe zlecenie u "+patronName;
+        else if(job.teamTask())done="Wspólne zlecenie u "+patronName;
+        else done=switch(job.patron()){case FARMER->"Plony dostarczone dla ";case DRWAL->"Zamówienie gotowe dla ";case GORNIK->"Zlecenie ukończone dla ";
+            case KOWAL,KARTOGRAF,WEDKARZ->"Zlecenie wykonane u ";}+patronName;
+        var card=pl.lokos.core.helpers.ChatCard.titled(job.teamTask()?"Zlecenie zespołu":"Zlecenie").accent(pl.lokos.core.helpers.ChatCard.TIP).icon(icon(viewer,job.patron())).subject(names).compact();
         boolean same=stages.values().stream().distinct().count()==1;
-        if(same)return result.append(Colors.color(" &#687A8C» &#BBC8D7poziom &#FAFAF7"+stages.values().iterator().next()+"&#687A8C/50"));
-        result=result.append(Colors.color(" &#687A8C» "));
-        for(int i=0;i<job.members.size();i++){
-            var member=job.members.get(i);if(i>0)result=result.append(Colors.color(" &#687A8C• "));
-            result=result.append(Component.text(member.name).color(net.kyori.adventure.text.format.TextColor.color(0xFAFAF7)))
-                    .append(Colors.color("&#687A8C: &#FAFAF7"+stages.get(UUID.fromString(member.player))+"&#687A8C/50"));
-        }
-        return result;
+        if(same)return card.line(done+" &#687A8C• &#FFE47A"+stages.values().iterator().next()+"&#687A8C/50").build();
+        card.line(done);
+        for(var member:job.members)
+            card.line(Component.textOfChildren(Component.text(member.name).color(net.kyori.adventure.text.format.TextColor.color(0xFAFAF7)),
+                    Colors.color("&#687A8C: &#FFE47A"+stages.get(UUID.fromString(member.player))+"&#687A8C/50")));
+        return card.build();
     }
 }

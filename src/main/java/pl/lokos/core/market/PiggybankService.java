@@ -729,10 +729,8 @@ public final class PiggybankService implements Listener,AutoCloseable {
             },0L,5L);
         }
         refreshViewers();
-        for(Player player:Bukkit.getOnlinePlayers())
-            player.sendMessage(Colors.color(cracked?
-                    "&#FF0055• &#BBC8D7Skarbonka: przyspieszone losowanie! &#FFE47A/spawn":
-                    "&#FFE47A• &#BBC8D7Rozpoczęło się losowanie skarbonki. &#FFE47A/spawn"));
+        pl.lokos.core.helpers.ChatCard.everyone(player->true,player->pl.lokos.core.helpers.ChatCard.titled("Skarbonka").icon(player,"[moneta]")
+                .line(cracked?"Trwa przyspieszone losowanie!":"Rozpoczęło się losowanie!").command("/spawn"));
     }
     /** Low-cost always-on rings; nearby clients only, no persistent entities. */
     private long ringStep;
@@ -926,11 +924,9 @@ public final class PiggybankService implements Listener,AutoCloseable {
                     clearPendingJournal();
                     lastRefresh=0;
                     refreshViewers();
-                    for(Player online:Bukkit.getOnlinePlayers())
-                        online.sendMessage(Colors.color(
-                                "&#2ECC71• &#BDC3C7Skarbonka&#7F8C8D: &#F1C40F"+
-                                publicName(draw.winner(),draw.name(),"Anonimowy gracz")+
-                                " &#BDC3C7wygrał &#2ECC71"+EconomyManager.format(pool)+" $"));
+                    String lucky=publicName(draw.winner(),draw.name(),"Anonimowy gracz");
+                    pl.lokos.core.helpers.ChatCard.everyone(online->true,online->pl.lokos.core.helpers.ChatCard.titled("Skarbonka").accent(pl.lokos.core.helpers.ChatCard.TIP).icon(online,"[puchar]").subject(lucky)
+                            .line("Wygrana: &#89E5B0+"+EconomyManager.format(pool)+" $").command("/skarbonka"));
                     // Firework visuals are sent only after the durable SQL payout;
                     // never spawn damaging rockets or grant cosmetic item entities.
                     Location podium=location();

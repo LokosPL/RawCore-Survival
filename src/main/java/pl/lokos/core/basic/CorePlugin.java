@@ -468,7 +468,9 @@ public final class CorePlugin extends JavaPlugin {
             for(long mark:new long[]{1,5,10})if(left<=mark){
                 if(editionWarned>mark){
                     editionWarned=mark;
-                    Bukkit.broadcast(pl.lokos.core.helpers.Colors.color("&#FFB366[RawCraft] &#E8EEF6Za "+left+" min startuje nowa edycja: serwer zrobi kopię, wyczyści postęp i uruchomi się ponownie."));
+                    pl.lokos.core.helpers.ChatCard.everyone(player->true,player->pl.lokos.core.helpers.ChatCard.titled("Nowa edycja").icon(player,"[start]")
+                            .line("Start za "+pl.lokos.core.helpers.ChatCard.VALUE+left+" min"+pl.lokos.core.helpers.ChatCard.TEXT+".")
+                            .line("Serwer zrobi kopię, wyczyści postęp i uruchomi się ponownie."));
                 }
                 break;
             }
@@ -2535,7 +2537,11 @@ public final class CorePlugin extends JavaPlugin {
             coinflipService=services.register(pl.lokos.core.market.CoinflipService.class,
                     new pl.lokos.core.market.CoinflipService(this,economy,sessionGate));
             coinflipService.setWinNotice((player,amount)->{
-                if(notifications!=null)notifications.broadcast(pl.lokos.core.notifications.NotificationPreferences.Category.COINFLIP,pl.lokos.core.helpers.Colors.color("&#FFE47A&#89E5B0"+(cosmetics!=null&&cosmetics.incognito(player.getUniqueId())?cosmetics.look(player.getUniqueId()).alias():player.getName())+" &7wygrał w Coinflipie &e"+EconomyManager.format(amount)+" $ &7zysku!"));
+                if(notifications==null)return;
+                String winner=cosmetics!=null&&cosmetics.incognito(player.getUniqueId())?cosmetics.look(player.getUniqueId()).alias():player.getName();
+                notifications.broadcast(pl.lokos.core.notifications.NotificationPreferences.Category.COINFLIP,viewer->
+                        pl.lokos.core.helpers.ChatCard.titled("Coinflip").accent(pl.lokos.core.helpers.ChatCard.TIP).icon(viewer,"[moneta]").subject(winner).compact()
+                                .line("Wygrana: &#89E5B0+"+EconomyManager.format(amount)+" $").build());
             });
             getServer().getPluginManager().registerEvents(coinflipService,this);
             if(rankVisuals!=null)

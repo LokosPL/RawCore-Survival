@@ -735,8 +735,9 @@ public final class QuestService implements Listener,AutoCloseable {
         String icon="["+patron.id()+"]";
         for(Player viewer:Bukkit.getOnlinePlayers()){
             if(blocked.test(viewer.getUniqueId()))continue;
-            viewer.sendMessage(Component.textOfChildren(Component.text(" "),pl.lokos.core.chat.ChatEmotes.badge(viewer,icon,patron.color()+"★"),
-                    Colors.color(" &#FFE47A&lNOWY MISTRZ! &#FAFAF7"+p.getName()+" &#BBC8D7ukończył wszystkie 50 zleceń u "+patron.genitive()+" i zdobył tytuł "+patron.color()+masterName(patron)+"&#BBC8D7!")));
+            viewer.sendMessage(pl.lokos.core.helpers.ChatCard.titled("Nowy mistrz").icon(viewer,icon).subject(p.getName())
+                    .line("Ukończone wszystkie 50 zleceń u "+patron.genitive()+".")
+                    .line("Zdobyty tytuł: "+patron.color()+masterName(patron)).build());
             if(!viewer.equals(p))viewer.playSound(viewer.getLocation(),org.bukkit.Sound.UI_TOAST_CHALLENGE_COMPLETE,org.bukkit.SoundCategory.MASTER,.25f,1.2f);
         }
     }

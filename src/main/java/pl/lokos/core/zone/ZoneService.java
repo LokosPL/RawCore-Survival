@@ -232,11 +232,11 @@ public final class ZoneService {
 
     private void announce(String week, List<ZoneState.Winner> winners) {
         if (winners.isEmpty()) return;
-        StringBuilder text = new StringBuilder("&#FFE47A⚔ Koniec tygodnia w Strefie! ");
-        for (int i = 0; i < winners.size(); i++)
-            text.append(i == 0 ? "" : " &8• ").append("&f").append(i + 1).append(". &#89E5B0").append(winners.get(i).ownerName());
-        text.append(" &7— nagrody trafiły do członków działek.");
-        for (Player player : Bukkit.getOnlinePlayers()) player.sendMessage(Colors.color(text.toString()));
+        pl.lokos.core.helpers.ChatCard.everyone(player -> true, player -> {
+            var card = pl.lokos.core.helpers.ChatCard.titled("Koniec tygodnia w Strefie").icon(player, "[puchar]");
+            for (int i = 0; i < winners.size(); i++) card.step(i + 1, "&#89E5B0" + winners.get(i).ownerName());
+            return card.line("Nagrody trafiły do członków działek.").command("/strefa");
+        });
         plugin.getLogger().info("ZONE week=" + week + " winners=" + winners);
     }
 

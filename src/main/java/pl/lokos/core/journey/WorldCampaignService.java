@@ -39,7 +39,8 @@ public final class WorldCampaignService implements Listener,AutoCloseable {
             repository.tick(System.currentTimeMillis(),online).whenComplete((value,error)->main(()->{
                 loading=false;if(error!=null){plugin.getLogger().warning("Kampania czeka na SQL: "+error);return;}
                 WorldCampaign previous=current;current=value;
-                if(previous!=null&&(!previous.id().equals(value.id())||previous.phase()!=value.phase()))for(Player p:Bukkit.getOnlinePlayers())if(calm(p)&&notificationAudience.test(p.getUniqueId()))Messages.info(p,"Nowy rozdział kampanii: "+value.title()+". /dzialka → Technologie i rozwój → Kampania świata.");
+                if(previous!=null&&(!previous.id().equals(value.id())||previous.phase()!=value.phase()))for(Player p:Bukkit.getOnlinePlayers())if(calm(p)&&notificationAudience.test(p.getUniqueId()))p.sendMessage(pl.lokos.core.helpers.ChatCard.titled("Nowy rozdział kampanii").icon(p,"[event]")
+                        .line("&#FFE47A"+value.title()).line("Otwórz działkę → Technologie i rozwój → Kampania świata.").command("/dzialka").build());
             }));
         }
         if(seconds%3600==0){long now=System.currentTimeMillis();retry.entrySet().removeIf(e->e.getValue()<now);}

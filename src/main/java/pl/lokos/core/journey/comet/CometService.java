@@ -61,7 +61,14 @@ public final class CometService implements Listener,AutoCloseable {
     private boolean live(Entity e){return e!=null&&(boss!=null&&e.getUniqueId().equals(boss.getUniqueId())||minions.containsKey(e.getUniqueId())||cores.values().stream().anyMatch(v->v.hitbox().getUniqueId().equals(e.getUniqueId())||v.display().getUniqueId().equals(e.getUniqueId())));}
     private void tag(Entity e){e.getPersistentDataContainer().set(MARK,PersistentDataType.STRING,encounter.attempt().toString());e.setPersistent(false);}
     private void main(Runnable action){if(!closed&&plugin.isEnabled())try{Bukkit.getScheduler().runTask(plugin,()->{if(!closed)action.run();});}catch(org.bukkit.plugin.IllegalPluginAccessException ignored){}}
-    private void announce(String text){if(notifications!=null)notifications.broadcast(NotificationPreferences.Category.EVENTY,Colors.color(text));else plugin.getLogger().info(text);}
+    private void announce(String title,String hint,String... lines){
+        if(notifications==null){plugin.getLogger().info(title+": "+hint);return;}
+        notifications.broadcast(NotificationPreferences.Category.EVENTY,viewer->{
+            var card=pl.lokos.core.helpers.ChatCard.titled(title).icon(viewer,"[event]");
+            for(String line:lines)card.line(line);
+            return card.command("/eventy").build();
+        },Colors.color("&#B58AFF"+hint));
+    }
     public void tick(){
         if(closed||!ready.getAsBoolean())return;seconds++;long now=System.currentTimeMillis();
         if(!scanned){scanned=true;for(World w:Bukkit.getWorlds())orphanScan.addAll(Arrays.asList(w.getLoadedChunks()));}
@@ -93,7 +100,8 @@ public final class CometService implements Listener,AutoCloseable {
             polling=false;if(failure!=null){plugin.getLogger().warning("Nie zarezerwowano finału: "+failure.getClass().getSimpleName());return;}if(value==null)return;
             encounter=value;center=target;if(!arena.valid(center,value.settings())){pause("Arena zmieniła się podczas zatwierdzania");return;}
             try{spawn();}catch(RuntimeException e){plugin.getLogger().warning("Nie utworzono Strażnika: "+e);pause("Błąd tworzenia prezentacji");return;}
-            announce("&#B58AFFPrzebudzenie Komety! Strażnik czeka: &#FFE47A"+center.getWorld().getName()+" X: "+center.getBlockX()+" Z: "+center.getBlockZ()+"&#BBC8D7. /eventy → Przebudzenie Komety");
+            announce("Przebudzenie Komety","Strażnik Komety czeka: X "+center.getBlockX()+", Z "+center.getBlockZ(),"Strażnik czeka na odważnych.",
+                    "Świat: &#FFE47A"+center.getWorld().getName()+"&#E8EEF6, X &#FFE47A"+center.getBlockX()+"&#E8EEF6, Z &#FFE47A"+center.getBlockZ());
         }));
     }));}
     private void spawn(){
@@ -113,8 +121,8 @@ public final class CometService implements Listener,AutoCloseable {
             for(int i=0;i<batch.size();i++)pending.removeFirst();lastAck=System.currentTimeMillis();encounter=frame.encounter();
             for(var hit:frame.applied()){active.put(hit.player(),lastAck);damageLedger.hit(encounter.attempt(),hit.player(),hit.damage()/100d,Math.max(1,original.health()/100d),lastAck);}
             if(!encounter.state().equals("ACTIVE")){
-                if(encounter.state().equals("DEFEATED")){damageLedger.finish(encounter.attempt(),null,lastAck);ring(center,7,Particle.FIREWORK);announce("&#B58AFFStrażnik Komety pokonany! Najaktywniejsi dostają odznakę i pamiątkę: /eventy → Przebudzenie Komety. Odbiór przedmiotu przez /odbierz.");}
-                else announce("&#BBC8D7Przebudzenie Komety dobiegło końca. Kampania świata toczy się dalej.");cleanup();encounter=null;nextPoll=lastAck+10000;return;
+                if(encounter.state().equals("DEFEATED")){damageLedger.finish(encounter.attempt(),null,lastAck);ring(center,7,Particle.FIREWORK);announce("Strażnik Komety pokonany","Strażnik Komety pokonany! /eventy","Najaktywniejsi dostają odznakę i pamiątkę.","Przedmiot odbierzesz przez &#9CF2FF/odbierz&#E8EEF6.");}
+                else announce("Koniec Przebudzenia Komety","Przebudzenie Komety dobiegło końca","Kampania świata toczy się dalej.");cleanup();encounter=null;nextPoll=lastAck+10000;return;
             }
             if(encounter.phase()!=original.phase()){if(encounter.phase()!=2)clearCores();warningAt=null;nextAttack=lastAck+4000;for(Player p:nearby())Messages.info(p,"Faza "+encounter.phase()+": "+CometRules.phaseName(encounter.phase())+". "+(encounter.phase()==2?"Kliknij rdzeń prawym i pozostań nieruchomo przez "+encounter.settings().coreChannelSeconds()+" s, aby go ustabilizować.":encounter.phase()==3?"Strażnik przyspiesza — unikaj zapowiedzianych fal!":""));}
         }));
