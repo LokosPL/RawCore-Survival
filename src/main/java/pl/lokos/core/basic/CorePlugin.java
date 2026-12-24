@@ -2516,7 +2516,6 @@ public final class CorePlugin extends JavaPlugin {
             plots.rawStoneUpgrades(rawStoneService);
             deviceModels=new pl.lokos.core.production.DeviceModels(this,player->eventResourcePack!=null&&eventResourcePack.modelsReady(player));
             rawStoneService.models(deviceModels);
-            getServer().getPluginManager().registerEvents(deviceModels,this);
             getServer().getPluginManager().registerEvents(rawStoneService,this);
             getServer().getScheduler().runTaskTimer(this,rawStoneService::tick,20L,2L);
             industryService=new pl.lokos.core.production.IndustryService(this,plots,specialItems,economy,()->marketOrders,rawStoneService,spawnerService,canTravel);

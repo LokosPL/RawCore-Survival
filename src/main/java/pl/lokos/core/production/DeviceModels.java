@@ -11,13 +11,6 @@ import org.bukkit.block.BlockFace;
 import org.bukkit.block.data.Directional;
 import org.bukkit.entity.ItemDisplay;
 import org.bukkit.entity.Player;
-import org.bukkit.event.EventHandler;
-import org.bukkit.event.EventPriority;
-import org.bukkit.event.Listener;
-import org.bukkit.event.block.Action;
-import org.bukkit.event.block.BlockDamageAbortEvent;
-import org.bukkit.event.block.BlockDamageEvent;
-import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
 import org.bukkit.util.Transformation;
@@ -26,10 +19,11 @@ import org.joml.Vector3f;
 import pl.lokos.core.manager.BlockModelDisplay;
 
 /**
- * Placed plot blocks look like their items: a 3D machine is shown over the real barrel, furnace or lodestone. The block itself
- * never changes; players without the resource pack keep seeing it. Red lights and a still drill mean that a machine stands.
+ * Placed plot blocks look like their items: a 3D machine closed on all sides stands around the real barrel, furnace or
+ * lodestone, so hitting, clicking or breaking it never shows the block inside. Players without the resource pack keep seeing
+ * the block. Red lights and a still drill mean that a machine stands.
  */
-public final class DeviceModels implements Listener,AutoCloseable {
+public final class DeviceModels implements AutoCloseable {
     enum Look {
         GENERATOR(Material.BARREL,"core:block_generator","core:block_generator_stop"),
         PORT(Material.BARREL,"core:block_port","core:block_port_stop"),
@@ -49,7 +43,7 @@ public final class DeviceModels implements Listener,AutoCloseable {
     private final JavaPlugin plugin;private final BlockModelDisplay models;private final Map<Block,Shown> devices=new HashMap<>();private final BukkitTask ticker;
 
     public DeviceModels(JavaPlugin plugin,Predicate<Player> audience){
-        this.plugin=plugin;models=new BlockModelDisplay(plugin,RANGE,4);models.audience(audience);
+        this.plugin=plugin;models=new BlockModelDisplay(plugin,RANGE);models.audience(audience);
         ticker=Bukkit.getScheduler().runTaskTimer(plugin,this::tick,60L,20L);
     }
     /** Reports a standing device and its state; call it regularly. */
@@ -69,7 +63,7 @@ public final class DeviceModels implements Listener,AutoCloseable {
             if(!block.getWorld().isChunkLoaded(block.getX()>>4,block.getZ()>>4)||!near(block)){models.remove(key);continue;}
             if(block.getType()!=device.look.block){hide(block);continue;}
             if(now-device.turned>10_000L){device.turned=now;device.yaw=yaw(front(block,device.look));}
-            models.show(key,block.getLocation(),device.works?device.look.works:device.look.stands);
+            models.hull(key,block.getLocation(),device.works?device.look.works:device.look.stands);
             move(key,device);
             models.turn(key,device.yaw);
         }
@@ -85,12 +79,12 @@ public final class DeviceModels implements Listener,AutoCloseable {
             ItemDisplay drill=models.extra(key,"drill","core:block_generator_drill",false);
             if(drill==null||!device.works&&placed(drill))return;
             if(device.works)device.angle=(device.angle+150f)%360f;
-            turn(drill,0f,.2f/16f,4.6f/16f,device.angle);
+            turn(drill,0f,.6f/16f,8.5f/16f,device.angle);
         }else if(device.look==Look.CORE){
             ItemDisplay crystal=models.extra(key,"crystal","core:block_core_crystal",true);
             if(crystal==null)return;
             device.angle=(device.angle+40f)%360f;
-            turn(crystal,0f,(4f+((int)(device.angle/40f)%2==0?.4f:-.2f))/16f,0f,device.angle);
+            turn(crystal,0f,(14.6f+((int)(device.angle/40f)%2==0?.4f:-.2f))/16f,0f,device.angle);
         }
     }
     /** A fresh part still lies in the middle of the block; it must jump to its place instead of flying there. */
@@ -141,21 +135,5 @@ public final class DeviceModels implements Listener,AutoCloseable {
     }
     static float yaw(BlockFace face){return switch(face){case WEST->90f;case NORTH->180f;case EAST->-90f;default->0f;};}
 
-    // ---- the real block under the model -----------------------------------------------------------------------------------
-    @EventHandler(priority=EventPriority.MONITOR)public void dig(BlockDamageEvent event){
-        if(devices.containsKey(event.getBlock()))models.uncover(key(event.getBlock()),event.getPlayer(),12_000L);
-    }
-    @EventHandler(priority=EventPriority.MONITOR)public void stop(BlockDamageAbortEvent event){
-        if(devices.containsKey(event.getBlock()))models.uncover(key(event.getBlock()),event.getPlayer(),1_000L);
-    }
-    /** The server answers a click with the real state of the block and of the one beside it. */
-    @EventHandler(priority=EventPriority.MONITOR)public void click(PlayerInteractEvent event){
-        Block block=event.getClickedBlock();
-        if(event.getAction()!=Action.RIGHT_CLICK_BLOCK||block==null)return;
-        for(Block at:List.of(block,block.getRelative(event.getBlockFace())))if(devices.containsKey(at)){
-            Player player=event.getPlayer();
-            Bukkit.getScheduler().runTaskLater(plugin,()->models.recover(key(at),player),2L);
-        }
-    }
     @Override public void close(){ticker.cancel();devices.clear();models.close();}
 }

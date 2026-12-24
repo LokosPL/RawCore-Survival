@@ -1,6 +1,9 @@
 package pl.lokos.core.manager;
 
 import org.bukkit.*;
+import org.bukkit.block.Block;
+import org.bukkit.block.BlockFace;
+import org.bukkit.block.data.BlockData;
 import org.bukkit.entity.*;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -11,23 +14,29 @@ import org.bukkit.util.Transformation;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
-/** Packet-only furniture cover: the signed physical block, collision and interactions stay authoritative. */
+/**
+ * A 3D model in the place of a block. No player is ever sent a false block instead of a real one, so a click, a hit or a
+ * reloaded chunk cannot uncover anything. There are two ways to stand:
+ * <ul><li>{@link #hull}: the model closes the whole block in itself and the block below stays what it is (plot devices),</li>
+ * <li>{@link #show}: the block of the world is an invisible barrier and only players without the pack are sent something to
+ * look at with {@link #standIn} (the safe of the bank, the piggy bank).</li></ul>
+ */
 public final class BlockModelDisplay implements AutoCloseable {
+    /** A hull stands this much outside of the block, so that both never share a plane. */
+    static final float HULL=1.012f;
+    private static final BlockFace[] AROUND={BlockFace.UP,BlockFace.SOUTH,BlockFace.EAST,BlockFace.NORTH,BlockFace.WEST};
     private static final class Entry {
-        final Location block;final ItemDisplay display;final Set<UUID> shown=new HashSet<>();String model;int beat;
-        final Map<String,ItemDisplay> extras=new HashMap<>();
-        /** Players who are digging the block: until then they get the real one, because an invisible cover cannot be broken. */
-        final Map<UUID,Long> open=new HashMap<>();
+        final Location block;final ItemDisplay display;final Set<UUID> shown=new HashSet<>();String model;
+        final Map<String,ItemDisplay> extras=new HashMap<>();final Set<String> bright=new HashSet<>();Display.Brightness light;
         Entry(Location block,ItemDisplay display){this.block=block;this.display=display;}
     }
     private final JavaPlugin plugin;private final Map<String,Entry> entries=new HashMap<>();
-    private final int range,resend;
+    private final int range;
     private Predicate<Player> audience=p->false;
-    public BlockModelDisplay(JavaPlugin plugin){this(plugin,64,1);}
-    /** @param range blocks from which a player sees the model; @param resend the cover is sent again at every n-th refresh */
-    public BlockModelDisplay(JavaPlugin plugin,int range,int resend){this.plugin=plugin;this.range=range;this.resend=Math.max(1,resend);}
+    public BlockModelDisplay(JavaPlugin plugin){this(plugin,64);}
+    /** @param range blocks from which a player sees the model */
+    public BlockModelDisplay(JavaPlugin plugin,int range){this.plugin=plugin;this.range=range;}
     public void audience(Predicate<Player> source){audience=Objects.requireNonNull(source);}
-    public void show(String key,Location block,String model){show(key,block,model,1f,0f);}
     /** Model id "core:name" is used as an item_model directly; any other id comes from the generated registry. */
     private static ItemStack item(String model){
         if(model.startsWith("core:")){
@@ -54,17 +63,19 @@ public final class BlockModelDisplay implements AutoCloseable {
         Entry entry=entries.get(key);if(entry==null||!entry.display.isValid())return null;
         ItemDisplay extra=entry.extras.get(id);
         if(extra==null||!extra.isValid()){
+            var light=bright?new Display.Brightness(15,15):entry.light;
             extra=entry.display.getWorld().spawn(entry.display.getLocation(),ItemDisplay.class,d->{
                 d.setPersistent(false);d.setVisibleByDefault(false);d.setInvulnerable(true);d.setGravity(false);
                 d.setItemDisplayTransform(ItemDisplay.ItemDisplayTransform.FIXED);d.setViewRange(2f);
-                if(bright)d.setBrightness(new Display.Brightness(15,15));
+                d.setBrightness(light);
                 d.setItemStack(item(model));
             });
-            entry.extras.put(id,extra);
+            entry.extras.put(id,extra);if(bright)entry.bright.add(id);else entry.bright.remove(id);
             for(UUID viewer:entry.shown){Player player=Bukkit.getPlayer(viewer);if(player!=null)player.showEntity(plugin,extra);}
         }
         return extra;
     }
+    public void show(String key,Location block,String model){show(key,block,model,1f,0f);}
     /** {@code scale} enlarges the model around the block; {@code lift} moves it up (in blocks) so it keeps standing on the floor. */
     public void show(String key,Location block,String model,float scale,float lift){
         World world=block.getWorld();if(world==null||!world.isChunkLoaded(block.getBlockX()>>4,block.getBlockZ()>>4)){remove(key);return;}
@@ -81,43 +92,46 @@ public final class BlockModelDisplay implements AutoCloseable {
             entry=new Entry(block.clone(),display);entries.put(key,entry);
         }
         if(!model.equals(entry.model)){entry.display.setItemStack(item(model));entry.model=model;}
-        long now=System.currentTimeMillis();entry.open.values().removeIf(until->until<now);
-        boolean again=entry.beat++%resend==0;
         Set<UUID> visible=new HashSet<>();
         for(Player viewer:world.getPlayers()){
             if(!audience.test(viewer)||viewer.getLocation().distanceSquared(block)>(double)range*range)continue;
             visible.add(viewer.getUniqueId());
-            boolean fresh=entry.shown.add(viewer.getUniqueId());
-            if(fresh){
+            if(entry.shown.add(viewer.getUniqueId())){
                 viewer.showEntity(plugin,entry.display);
                 for(ItemDisplay extra:entry.extras.values())if(extra.isValid())viewer.showEntity(plugin,extra);
             }
-            // Invisible solid cover preserves the exact native block hitbox and click packets.
-            // Re-send after chunk packets; no server block is replaced or made unbreakable.
-            if((fresh||again)&&!entry.open.containsKey(viewer.getUniqueId()))cover(entry,viewer);
         }
-        for(UUID id:new HashSet<>(entry.shown))if(!visible.contains(id)){restore(entry,Bukkit.getPlayer(id));entry.shown.remove(id);}
+        for(UUID id:new HashSet<>(entry.shown))if(!visible.contains(id)){conceal(entry,Bukkit.getPlayer(id));entry.shown.remove(id);}
     }
-    private static void cover(Entry entry,Player viewer){viewer.sendBlockChange(entry.block,Material.BARRIER.createBlockData());}
-    /** Does this player see the model instead of the block? */
-    public boolean covers(String key,Player viewer){Entry entry=entries.get(key);return entry!=null&&entry.shown.contains(viewer.getUniqueId());}
-    /** Gives the player the real block for a moment, so that it can be broken; the model stays in its place. */
-    public void uncover(String key,Player viewer,long millis){
-        Entry entry=entries.get(key);if(entry==null||!entry.shown.contains(viewer.getUniqueId()))return;
-        entry.open.put(viewer.getUniqueId(),System.currentTimeMillis()+millis);
-        viewer.sendBlockChange(entry.block,entry.block.getBlock().getBlockData());
+    /** A model that is closed on all six sides and hides the real block inside; it is as bright as the air around the block. */
+    public void hull(String key,Location block,String model){
+        show(key,block,model,HULL,0f);
+        Entry entry=entries.get(key);if(entry==null)return;
+        var light=light(block.getBlock());
+        if(light.equals(entry.light))return;
+        entry.light=light;entry.display.setBrightness(light);
+        for(var extra:entry.extras.entrySet())if(!entry.bright.contains(extra.getKey())&&extra.getValue().isValid())extra.getValue().setBrightness(light);
     }
-    /** The server confirms every click with the real block; this puts the cover back at once. */
-    public void recover(String key,Player viewer){
-        Entry entry=entries.get(key);
-        if(entry!=null&&viewer.isOnline()&&entry.shown.contains(viewer.getUniqueId())&&!entry.open.containsKey(viewer.getUniqueId()))cover(entry,viewer);
+    /** There is no light inside of a solid block, so a model standing there would be black. */
+    private static Display.Brightness light(Block block){
+        int lamps=0,sky=0;
+        for(BlockFace face:AROUND){
+            Block beside=block.getRelative(face);
+            if(!beside.getWorld().isChunkLoaded(beside.getX()>>4,beside.getZ()>>4))continue;
+            lamps=Math.max(lamps,beside.getLightFromBlocks());sky=Math.max(sky,beside.getLightFromSky());
+        }
+        return new Display.Brightness(lamps,sky);
     }
-    private void restore(Entry entry,Player viewer){
+    /** Players without the pack do not see the model; for them the barrier of the world looks like {@code seen}. */
+    public void standIn(Location block,BlockData seen){
+        World world=block.getWorld();if(world==null)return;
+        for(Player viewer:world.getPlayers())
+            if(!audience.test(viewer)&&viewer.getLocation().distanceSquared(block)<=(double)range*range)viewer.sendBlockChange(block,seen);
+    }
+    private void conceal(Entry entry,Player viewer){
         if(viewer==null)return;viewer.hideEntity(plugin,entry.display);for(ItemDisplay extra:entry.extras.values())viewer.hideEntity(plugin,extra);
-        if(viewer.getWorld().equals(entry.block.getWorld())&&entry.block.getWorld().isChunkLoaded(entry.block.getBlockX()>>4,entry.block.getBlockZ()>>4))
-            viewer.sendBlockChange(entry.block,entry.block.getBlock().getBlockData());
     }
     public void retain(Set<String> active){for(String key:new HashSet<>(entries.keySet()))if(!active.contains(key))remove(key);}
-    public void remove(String key){Entry entry=entries.remove(key);if(entry==null)return;for(UUID id:entry.shown)restore(entry,Bukkit.getPlayer(id));entry.display.remove();for(ItemDisplay extra:entry.extras.values())extra.remove();}
+    public void remove(String key){Entry entry=entries.remove(key);if(entry==null)return;entry.display.remove();for(ItemDisplay extra:entry.extras.values())extra.remove();}
     @Override public void close(){for(String key:new HashSet<>(entries.keySet()))remove(key);}
 }

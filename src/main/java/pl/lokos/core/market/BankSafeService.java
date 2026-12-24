@@ -77,6 +77,8 @@ public final class BankSafeService implements Listener,AutoCloseable {
     private final pl.lokos.core.manager.BlockModelDisplay furniture;
     private volatile java.util.function.Predicate<Player> modelAudience=player->false;
     private static final String MODEL_KEY="sejf",MODEL="core:bank_sejf",WHEEL="core:bank_sejf_wheel";
+    /** What players without the pack see in place of the barrier. */
+    private static org.bukkit.block.data.BlockData blockLook(){return Material.IRON_BLOCK.createBlockData();}
     /** Angle of the wheel on the door; it turns when somebody opens the bank or the server tops it up. */
     private float wheel;private boolean wheelTurning;
     private final BankLedger ledger;
@@ -273,8 +275,9 @@ public final class BankSafeService implements Listener,AutoCloseable {
         World world=Bukkit.getWorld(pad.world());
         if(world==null||!world.isChunkLoaded(pad.x()>>4,pad.z()>>4))return null;
         Block block=world.getBlockAt(pad.x(),pad.y(),pad.z());
-        if(block.getType()==Material.VAULT)block.setType(Material.IRON_BLOCK,false); // older safe looked like a spawner
-        return block.getType()==Material.IRON_BLOCK?block.getLocation().add(.5,.5,.5):null;
+        // The world keeps an invisible barrier under the model: a click or a hit has nothing to uncover.
+        if(block.getType()==Material.VAULT||block.getType()==Material.IRON_BLOCK)block.setType(Material.BARRIER,false);
+        return block.getType()==Material.BARRIER?block.getLocation().add(.5,.5,.5):null;
     }
     private ItemStack placementItem(Player who){
         ItemStack item=new ItemStack(Material.IRON_BLOCK);
@@ -335,7 +338,7 @@ public final class BankSafeService implements Listener,AutoCloseable {
             World world=Bukkit.getWorld(existing.world());
             if(world!=null&&world.isChunkLoaded(existing.x()>>4,existing.z()>>4)){
                 Block block=world.getBlockAt(existing.x(),existing.y(),existing.z());
-                if(block.getType()==Material.IRON_BLOCK||block.getType()==Material.VAULT)block.setType(Material.AIR,false);
+                if(block.getType()==Material.BARRIER||block.getType()==Material.IRON_BLOCK||block.getType()==Material.VAULT)block.setType(Material.AIR,false);
             }
             Messages.success(who,"Sejf banku usunięty. Nowy odbierzesz przez /bank stworz.");
         }catch(java.io.IOException failure){
@@ -351,8 +354,7 @@ public final class BankSafeService implements Listener,AutoCloseable {
         event.setCancelled(true);
         turnWheel();
         statement(event.getPlayer(),0,BankLedger.Filter.ALL);
-        Player viewer=event.getPlayer();
-        Bukkit.getScheduler().runTaskLater(plugin,()->furniture.recover(MODEL_KEY,viewer),2L);
+        Bukkit.getScheduler().runTaskLater(plugin,()->{if(!closed&&pad!=null)furniture.standIn(block.getLocation(),blockLook());},2L);
     }
     @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true)
     public void breakBlock(BlockBreakEvent event){
@@ -426,10 +428,11 @@ public final class BankSafeService implements Listener,AutoCloseable {
         }
     }
 
-    /** Players with the pack see the model (the block is hidden for them); the others see the iron door. */
+    /** Players with the pack see the model; the others see an iron block with an iron door. */
     private void showModel(Location centre){
         Location block=centre.getBlock().getLocation();
         furniture.show(MODEL_KEY,block,MODEL);
+        furniture.standIn(block,blockLook());
         var display=furniture.display(MODEL_KEY);
         if(display!=null){
             placeWheel(0);

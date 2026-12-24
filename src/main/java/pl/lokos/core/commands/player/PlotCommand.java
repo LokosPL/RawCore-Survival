@@ -94,12 +94,11 @@ public final class PlotCommand implements BasicCommand {
                 }
                 case "exp" -> {
                     if(args.length!=3)throw new IllegalArgumentException(
-                            "/dzialka exp <wplac 1-100|wyplac 1-64>");
-                    int levels=Integer.parseInt(args[2]);
-                    if(args[1].equalsIgnoreCase("wyplac"))levels=-levels;
-                    else if(!args[1].equalsIgnoreCase("wplac"))
-                        throw new IllegalArgumentException("Użyj wplac lub wyplac.");
-                    plots.expBank(p,levels);
+                            "/dzialka exp wplac <punkty|wszystko> albo wyplac <1-64 butelek>");
+                    boolean all=args[2].equalsIgnoreCase("wszystko");
+                    if(args[1].equalsIgnoreCase("wplac"))plots.depositExperience(p,all?Integer.MAX_VALUE:Integer.parseInt(args[2]));
+                    else if(args[1].equalsIgnoreCase("wyplac"))plots.bottleExperience(p,all?64:Integer.parseInt(args[2]));
+                    else throw new IllegalArgumentException("Użyj wplac albo wyplac.");
                 }
                 case "ulepsz" -> {
                     if(args.length!=2||!Set.of("tarcza","generator","maskowanie")
@@ -252,8 +251,7 @@ public final class PlotCommand implements BasicCommand {
                 values.add(plot.ownerName());
         }
         if(args.length==3&&args[0].equalsIgnoreCase("exp")){
-            values.addAll(List.of("1","5","10","20","32","50","64"));
-            if(args[1].equalsIgnoreCase("wplac"))values.add("100");
+            values.addAll(args[1].equalsIgnoreCase("wplac")?List.of("100","500","1000","wszystko"):List.of("1","8","16","32","64"));
         }
         String prefix=args[args.length-1].toLowerCase(Locale.ROOT);
         return values.stream().filter(v->v.toLowerCase(Locale.ROOT).startsWith(prefix)).toList();

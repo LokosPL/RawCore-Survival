@@ -105,6 +105,8 @@ public final class PiggybankService implements Listener,AutoCloseable {
     }
     private TextDisplay hologram;
     private pl.lokos.core.manager.BlockModelDisplay furniture;
+    /** What players without the pack see in place of the barrier. */
+    private static org.bukkit.block.data.BlockData blockLook(){return Material.BARREL.createBlockData();}
     private final PiggybankCoinShow coinShow=new PiggybankCoinShow();
     public void setModelAudience(java.util.function.Predicate<Player> audience){if(furniture!=null)furniture.audience(audience);}
     private final List<ItemDisplay> publicReels=new ArrayList<>();
@@ -195,7 +197,9 @@ public final class PiggybankService implements Listener,AutoCloseable {
         World world=Bukkit.getWorld(pad.world());
         if(world==null||!world.isChunkLoaded(pad.x()>>4,pad.z()>>4))return null;
         Block block=world.getBlockAt(pad.x(),pad.y(),pad.z());
-        return block.getType()==Material.BARREL
+        // The world keeps an invisible barrier under the pig: a click or a hit has nothing to uncover.
+        if(block.getType()==Material.BARREL)block.setType(Material.BARRIER,false);
+        return block.getType()==Material.BARRIER
                 ?block.getLocation().add(.5,.5,.5):null;
     }
     /** Small piggy-bank icon (core:piggybank_icon) instead of a gold ingot or barrel. */
@@ -299,7 +303,7 @@ public final class PiggybankService implements Listener,AutoCloseable {
             World world=Bukkit.getWorld(existing.world());
             if(world!=null&&world.isChunkLoaded(existing.x()>>4,existing.z()>>4)){
                 Block block=world.getBlockAt(existing.x(),existing.y(),existing.z());
-                if(block.getType()==Material.BARREL)block.setType(Material.AIR,false);
+                if(block.getType()==Material.BARRIER||block.getType()==Material.BARREL)block.setType(Material.AIR,false);
             }
             releasePadTicket();
             Messages.success(admin,"Skarbonka usunięta. Nową odbierzesz przez /skarbonka.");
@@ -635,6 +639,7 @@ public final class PiggybankService implements Listener,AutoCloseable {
             Location padBlock=modelAt.getBlock().getLocation();
             furniture.show(PiggybankCoinShow.KEY,padBlock,PiggybankCoinShow.PIG_MODEL,
                     PiggybankCoinShow.SCALE,PiggybankCoinShow.lift(PiggybankCoinShow.SCALE));
+            furniture.standIn(padBlock,blockLook());
             ItemDisplay pig=furniture.display(PiggybankCoinShow.KEY);
             if(pig!=null){
                 var spawn=regions.mainSpawn();
@@ -976,6 +981,8 @@ public final class PiggybankService implements Listener,AutoCloseable {
                 ||!pad.matches(event.getClickedBlock()))return;
         event.setCancelled(true);
         open(event.getPlayer());
+        Block block=event.getClickedBlock();
+        Bukkit.getScheduler().runTaskLater(plugin,()->{if(!closed&&pad!=null)furniture.standIn(block.getLocation(),blockLook());},2L);
     }
     @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=false)
     public void breakPad(BlockBreakEvent event){
