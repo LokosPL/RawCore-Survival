@@ -23,7 +23,7 @@ class RawStoneModuleTest {
         double plain = RawStoneModule.BRAK.hourly(5, "DIAMOND");
         for (var module : RawStoneModule.values()) assertTrue(module.hourly(5, "DIAMOND") <= plain * 1.5 + 1e-9, module.name());
         for (var module : RawStoneModule.values()) {
-            int sum = RawStoneRules.minerals().stream().mapToInt(m -> module.weight(m, RawStoneRules.weight(m))).sum();
+            int sum = RawStoneRules.minerals().stream().mapToInt(m -> module.weight(m, RawStoneRules.weight(5, m))).sum();
             assertTrue(sum < 10_000, module.name());
         }
     }
@@ -40,6 +40,6 @@ class RawStoneModuleTest {
         var random = new Random(7);
         for (int i = 0; i < 6000; i++) RawStoneModule.RUDNIK.produce(5, random).forEach((k, v) -> sum.merge(k, v, Integer::sum));
         assertEquals(RawStoneModule.RUDNIK.hourly(5, "COPPER_INGOT") * 100, sum.get("COPPER_INGOT"), 900);
-        assertEquals(6000 * 14, sum.get("COBBLESTONE"));
+        assertEquals(6000 * 12, sum.get("COBBLESTONE"));
     }
 }

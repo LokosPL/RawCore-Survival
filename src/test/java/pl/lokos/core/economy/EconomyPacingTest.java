@@ -45,12 +45,36 @@ class EconomyPacingTest {
         assertTrue(SpawnerCatalog.CHICKEN.dollars * 100L <= 2 * DAY && RawStoneRules.tier(2).dollars() * 100L <= 2 * DAY);
     }
 
-    @Test void machinesPayLessThanPlaying() {
-        // The server buys without a limit, so its price is the only brake: the best generator earns far less than an hour of play.
-        double hour = 0;
-        for (String material : RawStoneRules.minerals()) hour += RawStoneModule.BRAK.hourly(5, material) * AutoSellPrices.cents(material, 900) / 900d;
-        hour += RawStoneModule.BRAK.hourly(5, "COBBLESTONE") * AutoSellPrices.cents("COBBLESTONE", 900) / 900d;
-        assertTrue(hour < DAY / 25d, "generator na godzinę: " + hour);
+    /** Cents a day from a plot that sells everything its generators dig to the server. */
+    private static long plot(int generators, int tier, int seller) {
+        long sum = 0;
+        var materials = new java.util.ArrayList<>(RawStoneRules.minerals());
+        materials.remove("COAL"); materials.add("COBBLESTONE");
+        for (String material : materials)
+            sum += AutoSellPrices.sale(material, 0, (int) Math.round(RawStoneModule.BRAK.hourly(tier, material) * 24 * generators), PlotIndustry.quotaCents(seller));
+        return sum;
+    }
+
+    @Test void machinesHelpButDoNotReplacePlaying() {
+        for (int level = 1; level <= 5; level++) System.out.println("Poziom " + level + ": 1 / 4 / 8 / 16 generatorów = " + plot(1, level, level) / 100 + " / " + plot(4, level, level) / 100
+                + " / " + plot(8, level, level) / 100 + " / " + plot(16, level, level) / 100 + " $ na dobę, rudy +" + (level == 1 ? 0 : RawStoneRules.moreOre(level)) + "%");
+        assertTrue(plot(4, 1, 1) < DAY / 3, "start: " + plot(4, 1, 1));
+        assertTrue(plot(4, 5, 5) > DAY && plot(4, 5, 5) < 2 * DAY, "cztery najlepsze: " + plot(4, 5, 5));
+        // Even the richest plot with all sixteen generators stays below what one active player may earn in a day.
+        assertTrue(plot(16, 5, 5) < IncomeBudget.PLAYER_DAILY_CENTS * 4 / 5, "wszystko: " + plot(16, 5, 5));
+    }
+
+    @Test void moreGeneratorsHelpLessThanBetterOnes() {
+        for (int tier = 1; tier <= 5; tier++) {
+            assertTrue(plot(8, tier, tier) > plot(4, tier, tier) && plot(16, tier, tier) > plot(8, tier, tier));
+            assertTrue(plot(16, tier, tier) < 3 * plot(4, tier, tier), "16 to nie cztery razy więcej");
+        }
+        assertTrue(plot(4, 5, 5) > 2 * plot(16, 1, 1), "cztery najlepsze biją szesnaście najsłabszych");
+        for (int level = 2; level <= 5; level++) {
+            double generators = 4d * RawStoneRules.tier(level).dollars() * 100 / (plot(4, level, level) - plot(4, level - 1, level));
+            double seller = (double) PlotIndustry.upgradeCents(level) / (plot(4, level, level) - plot(4, level, level - 1));
+            assertTrue(generators <= 75 && seller <= 60, "poziom " + level + " zwraca się po " + generators + " i " + seller + " dniach");
+        }
         for (var resource : WeeklyDemand.ALL_RESOURCES)
             assertTrue(AutoSellPrices.cents(resource.material(), 100) < 100 * resource.baseCents(), resource.material());
     }
