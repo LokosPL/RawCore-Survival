@@ -276,7 +276,8 @@ public final class WorkshopService implements Listener,AutoCloseable {
                     },()->open(p,m.relics));}
     }
     @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=false)public void drag(InventoryDragEvent e){if(e.getView().getTopInventory().getHolder() instanceof Menu)e.setCancelled(true);}
-    @EventHandler(priority=EventPriority.MONITOR,ignoreCancelled=true)public void ability(PlayerInteractEvent e){
+    @EventHandler(priority=EventPriority.MONITOR)public void ability(PlayerInteractEvent e){
+        if(e.useItemInHand()==org.bukkit.event.Event.Result.DENY)return; // air clicks always arrive cancelled; the item's own flag decides
         Player p=e.getPlayer();if(e.getHand()!=EquipmentSlot.HAND||!e.getAction().name().startsWith("RIGHT_CLICK")||!p.isSneaking()||!calm(p))return;
         ItemStack item=e.getItem();String stage=special.relicStage(item);
         if(stage.isEmpty()||stage.equals("uspiony")||!special.isSpecial(item.clone(),"ostrze_komety")||regions.at(p.getLocation())!=null||regions.inHalo(p.getLocation())||plots.at(p.getLocation())!=null)return;

@@ -28,25 +28,29 @@ public final class EventRelicAbilities implements Listener {
     private final EventManager events;
     private final SpecialItemService items;
     private final Map<UUID, Map<String,Long>> nextUse=new HashMap<>();
+    private final Map<UUID,Long> explained=new HashMap<>();
 
     public EventRelicAbilities(EventManager events,SpecialItemService items){
         this.events=Objects.requireNonNull(events);
         this.items=Objects.requireNonNull(items);
     }
 
-    @EventHandler(priority=EventPriority.MONITOR,ignoreCancelled=true)
+    @EventHandler(priority=EventPriority.MONITOR)
     public void interact(PlayerInteractEvent event){
+        if(event.useItemInHand()==org.bukkit.event.Event.Result.DENY)return; // air clicks always arrive cancelled; the item's own flag decides
         if(event.getHand()!=EquipmentSlot.HAND ||
                 (event.getAction()!=Action.RIGHT_CLICK_AIR &&
                         event.getAction()!=Action.RIGHT_CLICK_BLOCK))return;
         Player player=event.getPlayer();
         if(!pl.lokos.core.security.GameplayAccess.allModes(player)||!events.relicUseAllowed(player))return;
-        EventType active=events.active();
-        if(active==null&&(events.seasonEvents()==null||events.seasonEvents().active()==null))return;
         ItemStack held=event.getItem();
         if(held==null||!held.hasItemMeta())return;
         for(EventRelics.Relic relic:EventRelics.all()){
-            if(events.owner(relic.event()).active()!=relic.event()||!items.isSpecial(held,relic.id()))continue;
+            if(!items.isSpecial(held,relic.id()))continue;
+            if(events.owner(relic.event()).active()!=relic.event()){
+                if(event.getAction()==Action.RIGHT_CLICK_AIR)explain(player,relic);
+                return;
+            }
             long now=System.currentTimeMillis();
             var byItem=nextUse.computeIfAbsent(player.getUniqueId(),k->new HashMap<>());
             long until=byItem.getOrDefault(relic.id(),0L);
@@ -58,6 +62,15 @@ public final class EventRelicAbilities implements Listener {
             activate(player,relic.id(),events.owner(relic.event()));
             return;
         }
+    }
+
+    /** The power is silent outside its event; say why instead of doing nothing. */
+    private void explain(Player player,EventRelics.Relic relic){
+        long now=System.currentTimeMillis();
+        Long last=explained.get(player.getUniqueId());
+        if(last!=null&&now-last<10_000L)return;
+        explained.put(player.getUniqueId(),now);
+        pl.lokos.core.manager.ActionBarBridge.send(player,"&#FF727FMoc reliktu śpi &#687A8C• &#E8EEF6Działa podczas: &#FFE47A"+relic.event().title(),"relic");
     }
 
     private void activate(Player player,String id,EventManager events){
@@ -95,6 +108,6 @@ public final class EventRelicAbilities implements Listener {
     }
 
     @EventHandler public void quit(PlayerQuitEvent event){
-        nextUse.remove(event.getPlayer().getUniqueId());
+        nextUse.remove(event.getPlayer().getUniqueId());explained.remove(event.getPlayer().getUniqueId());
     }
 }

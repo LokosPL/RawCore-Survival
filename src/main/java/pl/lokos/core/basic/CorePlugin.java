@@ -1414,6 +1414,13 @@ public final class CorePlugin extends JavaPlugin {
         inventoryAudit=new InventoryAudit(this,rankManager);
         getServer().getPluginManager().registerEvents(inventoryAudit,this);
         getServer().getPluginManager().registerEvents(staffManager,this);
+        getServer().getPluginManager().registerEvents(staffManager.vanishRules(),this);
+        if(rankVisuals!=null){
+            rankVisuals.setVanish(staffManager::vanishLabel,staffManager::secret);
+            staffManager.setNames(rankVisuals::refresh);
+        }
+        // Only moves the few heads of spectators; does nothing when nobody is in spectator mode.
+        getServer().getScheduler().runTaskTimer(this,staffManager::follow,1L,1L);
         getServer().getScheduler().runTaskTimer(this,
                 monitoring.measured("staff.vanish-bossbar",staffManager::tick),4L,4L);
         try{
@@ -2847,6 +2854,7 @@ public final class CorePlugin extends JavaPlugin {
             });
             holograms.start();
             statusBar.addOverlay("mascot-event",spawnTrails.events()::hud);
+            if(staffManager!=null)statusBar.addOverlay("vanish",staffManager::vanishHud);
             if(spawnZone!=null){statusBar.addOverlay("zone",spawnZone::hud);statusBar.setSpawnPlace(spawnZone::place);}
             if(worldAtlas!=null)statusBar.addOverlay("atlas-explore",worldAtlas::exploreHud);
             new RegionCommandRegistry(this,commandModules).register(regionManager,selection,menus,

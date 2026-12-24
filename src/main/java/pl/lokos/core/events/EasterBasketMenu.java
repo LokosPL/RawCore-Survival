@@ -80,8 +80,9 @@ public final class EasterBasketMenu implements Listener {
         if(event.getEntity() instanceof Player player)
             scheduleAutoActivation(player);
     }
-    @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true)
+    @EventHandler(priority=EventPriority.HIGHEST)
     public void onUse(PlayerInteractEvent event){
+        if(event.useItemInHand()==org.bukkit.event.Event.Result.DENY)return; // air clicks always arrive cancelled; the item's own flag decides
         if(event.getAction()!=Action.RIGHT_CLICK_AIR&&
                 event.getAction()!=Action.RIGHT_CLICK_BLOCK)return;
         if(event.getHand()!=EquipmentSlot.HAND&&event.getHand()!=EquipmentSlot.OFF_HAND)
