@@ -291,7 +291,8 @@ public final class QuestService implements Listener,AutoCloseable {
                 if(s.recoveryRemaining>0)preview.add("Powrót: "+QuestRules.recoveryPercent(s.recoveryRemaining)+"% zapłaty • jeszcze "+s.recoveryRemaining+" zwykłych zleceń.");
                 preview.add("Zlecenie wybierzesz po dołączeniu.");
                 button(m,13,Material.valueOf(patron.icon()),s.completed>=50?"Mistrzostwo • 50/50":"Podgląd zlecenia",null,s.completed>=50?new String[]{"Wszystkie zadania tego NPC masz już za sobą.","Tagi i efekty znajdziesz w /profil."}:preview.toArray(String[]::new));
-                button(m,31,Material.LIME_DYE,"Dołącz bez opłaty",()->change(p,()->repository.join(p.getUniqueId(),p.getName(),patron),()->{title(p,"DOŁĄCZYŁEŚ DO NPC",patron.title()+" • wybierz swoje zlecenie",QuestFeedback.Cue.JOIN);open(p,patron);}),
+                if(b.job()!=null)button(m,31,Material.GRAY_DYE,"Dołączysz po zleceniu mistrza",null,"Dokończ albo porzuć zlecenie mistrza u: "+b.job().patron().title()+".","Potem dołączysz tu bez opłaty.");
+                else button(m,31,Material.LIME_DYE,"Dołącz bez opłaty",()->change(p,()->repository.join(p.getUniqueId(),p.getName(),patron),()->{title(p,"DOŁĄCZYŁEŚ DO NPC",patron.title()+" • wybierz swoje zlecenie",QuestFeedback.Cue.JOIN);open(p,patron);}),
                         "Dołączenie nic nie kosztuje.",a.freeExit(patron)?"Odejść za darmo możesz raz, zanim wykonasz pierwszy cel.":"Później odejście kosztuje materiały. Zobaczysz jakie.","Możesz należeć tylko do jednego NPC.");
             }else button(m,22,Material.GRAY_DYE,"Należysz do innego NPC",null,"Obecny NPC: "+QuestCatalog.Patron.parse(a.patron).title(),"Najpierw zakończ tam współpracę.");
             show(p,m);return;

@@ -63,6 +63,23 @@ class MasterOrdersTest {
         repo.dropMaster(id, "Mistrz", repo.accept(offer(id), UUID.randomUUID()).join().job().id).join();
         sql(db, "UPDATE core_quest_player_day SET bonus_count=? WHERE player_uuid=?", String.valueOf(QuestRules.MASTER_DAILY), id.toString());
         assertThrows(CompletionException.class, () -> repo.accept(offer(id), UUID.randomUUID()).join());
+
+        // The fourth order of the day is paid once, keeps 50/50 and does not end the work at the next NPC.
+        sql(db, "UPDATE core_quest_player_day SET bonus_count=3 WHERE player_uuid=?", id.toString());
+        var last = repo.accept(offer(id), UUID.randomUUID()).join().job();
+        var member = last.member(id);
+        for (var goal : last.goalsFor(member)) member.progress.put(goal.key(), goal.target());
+        member.finishedAt = member.handedAt = System.currentTimeMillis(); member.itemsDelivered = true;
+        sql(db, "UPDATE core_quest_jobs SET payload_json=? WHERE job_id=?", new Gson().toJson(last), last.id);
+        var pay = repo.payouts(last, false);
+        var before = new pl.lokos.core.economy.EconomyState(Map.of(id.toString(), new pl.lokos.core.economy.EconomyState.Account("Mistrz", 0, 100)), List.of(), List.of());
+        var after = before.change(id, "Mistrz", false, pay.get(id), false, "quest:pay:" + last.id, "QUEST", System.currentTimeMillis());
+        db.query(c -> { c.setAutoCommit(false); repo.settle(last.id, pay, false, Map.of(), System.currentTimeMillis()).write(c, before, after); c.commit(); return null; }).join();
+        var done = repo.load(id, "Mistrz").join();
+        assertNull(done.job());
+        assertEquals("farmer", done.account().patron);
+        assertEquals(50, done.account().stats(QuestCatalog.Patron.DRWAL).completed);
+        assertThrows(CompletionException.class, () -> repo.accept(offer(id), UUID.randomUUID()).join(), "piąte zlecenie dopiero jutro");
         // Somebody without 50/50 cannot use the same door.
         var wedkarz = new QuestRepository.Offer(id, "Mistrz", QuestCatalog.Patron.WEDKARZ, null, null, "", true, false, 1, night(QuestCatalog.Patron.WEDKARZ), System.currentTimeMillis());
         assertThrows(CompletionException.class, () -> repo.accept(wedkarz, UUID.randomUUID()).join());
