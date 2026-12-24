@@ -9,7 +9,7 @@ import java.util.List;
 
 /**
  * Rules of the scheduled top-ups of the server bank: every 2–5 days, at 18:00 Warsaw time, the server adds between
- * 500 and 10 000 $ (whole dollars) to the Coinflip bank. Pure functions, so the rules can be tested without a server.
+ * 500 and 4 000 $ (whole dollars) to the Coinflip bank. Pure functions, so the rules can be tested without a server.
  */
 public final class BankSchedule {
     private BankSchedule(){}
@@ -17,6 +17,8 @@ public final class BankSchedule {
     public static final int HOUR=18;
     public static final int MIN_DAYS=2,MAX_DAYS=5;
     public static final long MIN_CENTS=500_00L,MAX_CENTS=10_000_00L;
+    /** Largest scheduled amount above the minimum, in dollars; {@link #MAX_CENTS} still accepts older entries of the history. */
+    public static final int MAX_ROLL=3_500;
     private static final DateTimeFormatter DATE_TIME=DateTimeFormatter.ofPattern("dd.MM 'o' HH:mm");
     private static final DateTimeFormatter TIME=DateTimeFormatter.ofPattern("HH:mm");
 
@@ -29,9 +31,9 @@ public final class BankSchedule {
         LocalDate day=Instant.ofEpochMilli(from).atZone(ZONE).toLocalDate().plusDays(clamped);
         return day.atTime(HOUR,0).atZone(ZONE).toInstant().toEpochMilli();
     }
-    /** {@code roll} in 0..9500 gives 500..10 000 whole dollars. */
+    /** {@code roll} in 0..3500 gives 500..4000 whole dollars. */
     public static long amountCents(int roll){
-        long dollars=500L+Math.max(0,Math.min(9_500,roll));
+        long dollars=500L+Math.max(0,Math.min(MAX_ROLL,roll));
         return dollars*100L;
     }
     public static int daysFor(int roll){return MIN_DAYS+Math.floorMod(roll,MAX_DAYS-MIN_DAYS+1);}
@@ -66,7 +68,7 @@ public final class BankSchedule {
             boolean past=nextAt<=now;
             lines.add(HEADING);
             lines.add(TEXT+(past?"Zasilenie dziś o ":"Zasilenie o ")+TIME.format(Instant.ofEpochMilli(nextAt).atZone(ZONE))
-                    +": losowo 500–10 000 $");
+                    +": losowo 500–4 000 $");
             lines.add(TEXT+"Zagraj o pulę: /coinflip");
         }
         List<Top> done=history.stream().filter(top->Instant.ofEpochMilli(top.at()).atZone(ZONE).toLocalDate().equals(day))

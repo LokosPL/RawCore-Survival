@@ -51,7 +51,7 @@ class DevelopmentPathTest {
         // The guide quotes these three levels literally.
         for (int level = 0; level < 3; level++) {
             assertEquals(1000L * (level + 1), SettlementText.blank("FARM", level).goal());
-            assertEquals(500_000L * (level + 1), SettlementText.blank("FARM", level).cost());
+            assertEquals(300_000L * (level + 1), SettlementText.blank("FARM", level).cost());
         }
     }
 }

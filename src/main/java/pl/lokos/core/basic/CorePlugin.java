@@ -235,7 +235,7 @@ public final class CorePlugin extends JavaPlugin {
             long topUp=safe.nextTopUpAt();
             if(topUp>now&&topUp<horizon)
                 out.add(new pl.lokos.core.events.EventFeedSnapshot.Extra("bank:"+topUp,"bank","Zasilenie banku serwera",
-                        "Serwer dokłada od 500 do 10 000 $ do banku Coinflipa. Historię przychodów i wydatków zobaczysz przy sejfie.",
+                        "Serwer dokłada od 500 do 4 000 $ do banku Coinflipa. Historię przychodów i wydatków zobaczysz przy sejfie.",
                         topUp,topUp+3_600_000L,false));
         }
         // Nights of contracts: one patron pays more for a few hours (the multiplier is fixed when a contract is taken).
@@ -1715,7 +1715,7 @@ public final class CorePlugin extends JavaPlugin {
             expeditions=services.register(pl.lokos.core.journey.ExpeditionService.class,
                     new pl.lokos.core.journey.ExpeditionService(this,database,economy,journey,abyss,combat,
                             id->sessionGate!=null&&sessionGate.locked(id)||staffChecks!=null&&staffChecks.restricted(id),()->persistentModulesReady));
-            journey.section(41,"&#B58AFFWyprawy Otchłani",org.bukkit.Material.ECHO_SHARD,java.util.List.of("&#BBC8D7Przejdź trasę w 20 minut i wróć po nagrodę.","&#E8EEF6Wejście: &#FFE47A500 $&#E8EEF6, nagroda: &#89E5B01 500 $ i Esencja","&#70D6E8Kliknij, aby zobaczyć warunki"),expeditions::open);
+            journey.section(41,"&#B58AFFWyprawy Otchłani",org.bukkit.Material.ECHO_SHARD,java.util.List.of("&#BBC8D7Przejdź trasę w 20 minut i wróć po nagrodę.","&#E8EEF6Wejście: &#FFE47A100 $&#E8EEF6, nagroda: &#89E5B0500 $ i Esencja","&#70D6E8Kliknij, aby zobaczyć warunki"),expeditions::open);
             settlements=services.register(pl.lokos.core.journey.SettlementService.class,
                     new pl.lokos.core.journey.SettlementService(this,database,economy,journey,plots,combat,
                             id->sessionGate!=null&&sessionGate.locked(id)||staffChecks!=null&&staffChecks.restricted(id),()->persistentModulesReady));

@@ -6,11 +6,11 @@ import java.util.random.RandomGenerator;
 public final class RawStoneRules {
     public record Tier(int ticks,int dollars) {}
     public record Reward(String material,int weight) {}
-    private static final List<Tier> TIERS=List.of(new Tier(80,0),new Tier(70,2500),
-            new Tier(60,6000),new Tier(50,12000),new Tier(40,25000));
+    private static final List<Tier> TIERS=List.of(new Tier(80,0),new Tier(70,1000),
+            new Tier(60,2500),new Tier(50,5000),new Tier(40,10000));
     private static final List<Reward> DROPS=List.of(new Reward("COPPER_INGOT",400),new Reward("COAL",300),
-            new Reward("RAW_IRON",150),new Reward("REDSTONE",100),new Reward("LAPIS_LAZULI",70),
-            new Reward("GOLD_NUGGET",50),new Reward("DIAMOND",10));
+            new Reward("RAW_IRON",100),new Reward("REDSTONE",100),new Reward("LAPIS_LAZULI",70),
+            new Reward("GOLD_NUGGET",50),new Reward("DIAMOND",4));
     private RawStoneRules() {}
     public static Tier tier(int tier){return TIERS.get(tier-1);}
     /** Minutes of work one refuelling gives. */

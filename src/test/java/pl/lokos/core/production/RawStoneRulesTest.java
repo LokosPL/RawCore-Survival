@@ -22,9 +22,9 @@ class RawStoneRulesTest {
             });
             counts.merge(material,1,Integer::sum);
         }
-        assertEquals(8920,counts.get(""));
+        assertEquals(8976,counts.get(""));
         assertEquals(400,counts.get("COPPER_INGOT"));
-        assertEquals(10,counts.get("DIAMOND"));
+        assertEquals(4,counts.get("DIAMOND"));
         assertFalse(counts.containsKey("RAWSTONE_FRAGMENT"));
         assertEquals(0,RawStoneRules.bonus(99,0));
         assertEquals(1,RawStoneRules.bonus(100,9));

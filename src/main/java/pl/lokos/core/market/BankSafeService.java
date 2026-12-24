@@ -42,7 +42,7 @@ import java.util.logging.Level;
 
 /**
  * The bank of the server: a safe (iron block with a door) with a hologram that shows the balance of the Coinflip bank, and the
- * schedule that tops the bank up every 2–5 days with 500–10 000 $ (it is part of the /eventy calendar).
+ * schedule that tops the bank up every 2–5 days with 500–4 000 $ (it is part of the /eventy calendar).
  * An administrator creates the safe with {@code /bank stworz}. The balance itself lives in the SQL Coinflip bank;
  * this class only reads it, shows it and adds the scheduled top-ups.
  */
@@ -211,7 +211,7 @@ public final class BankSafeService implements Listener,AutoCloseable {
     /** {@code fixedCents} 0 draws the amount; manual top-ups of an admin do not move the schedule. */
     private void topUp(long now,long fixedCents,boolean manual,String label){
         topUpRunning=true;
-        long cents=fixedCents>0?fixedCents:BankSchedule.amountCents(random.nextInt(9_501));
+        long cents=fixedCents>0?fixedCents:BankSchedule.amountCents(random.nextInt(BankSchedule.MAX_ROLL+1));
         economy.coinflipTopUp(cents).whenComplete((balance,error)->main(()->{
             topUpRunning=false;
             if(error!=null||balance==null){
@@ -249,7 +249,7 @@ public final class BankSafeService implements Listener,AutoCloseable {
         }
         discord.post("Bank serwera zasilony",
                 "Serwer dorzucił **"+amount+" $** do banku Coinflipa.\n\nSaldo banku: **"+total+" $**\n"
-                        +"Następne zasilenie: "+BankSchedule.at(nextAt)+" (co 2–5 dni, 500–10 000 $). Zagraj w `/coinflip`!",0x3FD6C6);
+                        +"Następne zasilenie: "+BankSchedule.at(nextAt)+" (co 2–5 dni, 500–4 000 $). Zagraj w `/coinflip`!",0x3FD6C6);
     }
     /** {@code /bank zasil <kwota>}: an administrator adds a fixed amount (the schedule stays as it was). */
     public void manualTopUp(Player who,long cents){
@@ -547,7 +547,7 @@ public final class BankSafeService implements Listener,AutoCloseable {
         inv.setItem(4,GuiTheme.button(Material.NETHER_STAR,"&#3FD6C6&lBANK SERWERA",
                 "&#E8EEF6Aktualny status banku: "+balance,
                 "&#E8EEF6Następne zasilenie: &#FFE47A"+BankSchedule.left(nextAt-now)+" &#A8B7C9("+BankSchedule.at(nextAt)+")",
-                "&#A8B7C9Kwota: losowo &#FFE47A500–10 000 $&#A8B7C9, co 2–5 dni.",
+                "&#A8B7C9Kwota: losowo &#FFE47A500–4 000 $&#A8B7C9, co 2–5 dni.",
                 "&#A8B7C9Z banku Coinflipa korzystają gracze (/coinflip)."));
         if(pad==null){
             inv.setItem(11,GuiTheme.button(Material.IRON_BLOCK,"&#FFE47A&lODBIERZ SEJF",

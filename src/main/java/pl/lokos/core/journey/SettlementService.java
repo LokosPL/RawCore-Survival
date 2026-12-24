@@ -160,7 +160,7 @@ public final class SettlementService implements Listener,AutoCloseable {
         put(inv,14,false,Material.ANVIL,"&#FFE47A3. Kuźnia",SettlementText.points("FORGE"));
         put(inv,16,false,Material.SHIELD,"&#B58AFF4. Strażnica",SettlementText.points("WATCH"));
         put(inv,20,false,Material.EXPERIENCE_BOTTLE,"&#FFE47A5. Rozbudowa a skarbiec",List.of("&#E8EEF6Rozbudowa: &#BBC8D7pieniądze na następny poziom.","&#E8EEF6Skarbiec: &#BBC8D7pieniądze na zapłatę dla kurierów.",
-                "&#E8EEF6Poziom 1: &#FFE47A1 000 punktów i 5 000 $","&#E8EEF6Poziom 2: &#FFE47A2 000 punktów i 10 000 $","&#E8EEF6Poziom 3: &#FFE47A3 000 punktów i 15 000 $","&#BBC8D7Nadwyżka przechodzi na następny poziom."));
+                "&#E8EEF6Poziom 1: &#FFE47A1 000 punktów i 3 000 $","&#E8EEF6Poziom 2: &#FFE47A2 000 punktów i 6 000 $","&#E8EEF6Poziom 3: &#FFE47A3 000 punktów i 9 000 $","&#BBC8D7Nadwyżka przechodzi na następny poziom."));
         put(inv,22,false,Material.MINECART,"&#70D6E86. Jak zrobić dostawę?",List.of("&#E8EEF61. &#BBC8D7Stań na działce i rozpocznij dostawę.","&#E8EEF62. &#BBC8D7Idź lub jedź na spawn tego świata.","&#E8EEF63. &#BBC8D7Stój kilka sekund bez ruchu.",
                 "&#E8EEF64. &#BBC8D7Wróć na działkę i znów stój bez ruchu.","&#89E5B0Zapłata przychodzi sama ze skarbca.","&#BBC8D7Masz 20 minut. Działka musi leżeć 128 kratek od spawnu."));
         put(inv,24,false,Material.REDSTONE_TORCH,"&#FF727F7. Kiedy dostawa przepada?",List.of("&#BBC8D7Gdy zginiesz, użyjesz teleportu, zmienisz świat","&#BBC8D7albo minie 20 minut.","&#FF727FTracicie 50 zapasów i część zapłaty.",

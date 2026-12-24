@@ -23,11 +23,11 @@ class BankScheduleTest {
         assertEquals(BankSchedule.planNext(from,2),BankSchedule.planNext(from,0));
         assertEquals(BankSchedule.planNext(from,5),BankSchedule.planNext(from,9));
     }
-    @Test void everyRollGivesBetween500And10000WholeDollars(){
+    @Test void everyRollGivesBetween500And4000WholeDollars(){
         assertEquals(500_00L,BankSchedule.amountCents(0));
-        assertEquals(10_000_00L,BankSchedule.amountCents(9_500));
+        assertEquals(4_000_00L,BankSchedule.amountCents(3_500));
         assertEquals(500_00L,BankSchedule.amountCents(-5));
-        assertEquals(10_000_00L,BankSchedule.amountCents(99_999));
+        assertEquals(4_000_00L,BankSchedule.amountCents(99_999));
         for(int roll=0;roll<=9_500;roll+=37){
             long cents=BankSchedule.amountCents(roll);
             assertTrue(BankSchedule.valid(cents));
@@ -53,7 +53,7 @@ class BankScheduleTest {
         long next=at("2026-12-14T18:00:00"),now=at("2026-12-11T20:30:00");
         var planned=BankSchedule.dayLines(next,List.of(),LocalDate.of(2026,12,14),now);
         assertTrue(planned.stream().anyMatch(l->l.contains("18:00")));
-        assertTrue(planned.stream().anyMatch(l->l.contains("500–10 000 $")));
+        assertTrue(planned.stream().anyMatch(l->l.contains("500–4 000 $")));
         assertTrue(BankSchedule.dayLines(next,List.of(),LocalDate.of(2026,12,13),now).isEmpty());
         var done=BankSchedule.dayLines(next,List.of(new BankSchedule.Top(at("2026-12-10T18:00:00"),1_234_00L)),LocalDate.of(2026,12,10),now);
         assertTrue(done.stream().anyMatch(l->l.contains("+1")&&l.contains("234")),done.toString());
