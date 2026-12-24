@@ -16,7 +16,7 @@ import java.util.function.Supplier;
 
 /** /sklep: the server shop and its rotating demand, apart from the player market. */
 public final class ShopCommand implements BasicCommand {
-    static final List<String> ACTIONS=List.of("kup","rotacja","skarby","spawnery","promocje");
+    static final List<String> ACTIONS=List.of("kup","rotacja","spawnery","promocje");
     private final MarketService market;
     private final BuildingShopMenu shop;
     private final Supplier<MarketOrdersMenu> rotation;
@@ -30,7 +30,6 @@ public final class ShopCommand implements BasicCommand {
         switch(args.length==0?"":args[0].toLowerCase(Locale.ROOT)){
             case "" -> shop.open(player);
             case "kup","bloki" -> shop.openCategories(player);
-            case "skarby" -> shop.openTreasures(player);
             case "spawnery" -> shop.openSpawners(player);
             case "rotacja","skup" -> {
                 var menu=rotation.get();

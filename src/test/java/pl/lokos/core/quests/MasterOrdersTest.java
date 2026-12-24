@@ -25,7 +25,7 @@ class MasterOrdersTest {
                 assertEquals(5, task.tier());
                 goals.add(task.goals());
                 long pay = QuestRules.reward(task, true, false, 100);
-                assertTrue(pay >= 8_000 && pay <= 52_500, patron + ": " + pay);
+                assertTrue(pay >= 12_000 && pay <= 85_000, patron + ": " + pay);
             }
             assertEquals(3, goals.size(), patron.title());
         }
@@ -59,13 +59,13 @@ class MasterOrdersTest {
         assertEquals(50, board.account().stats(QuestCatalog.Patron.DRWAL).completed);
 
         String day = QuestRules.day(System.currentTimeMillis());
-        sql(db, "INSERT INTO core_quest_player_day(player_uuid,day_key,bonus_count) VALUES(?,?,3)", id.toString(), day);
+        sql(db, "INSERT INTO core_quest_player_day(player_uuid,day_key,bonus_count) VALUES(?,?,2)", id.toString(), day);
         repo.dropMaster(id, "Mistrz", repo.accept(offer(id), UUID.randomUUID()).join().job().id).join();
         sql(db, "UPDATE core_quest_player_day SET bonus_count=? WHERE player_uuid=?", String.valueOf(QuestRules.MASTER_DAILY), id.toString());
         assertThrows(CompletionException.class, () -> repo.accept(offer(id), UUID.randomUUID()).join());
 
-        // The fourth order of the day is paid once, keeps 50/50 and does not end the work at the next NPC.
-        sql(db, "UPDATE core_quest_player_day SET bonus_count=3 WHERE player_uuid=?", id.toString());
+        // The last order of the day is paid once, keeps 50/50 and does not end the work at the next NPC.
+        sql(db, "UPDATE core_quest_player_day SET bonus_count=2 WHERE player_uuid=?", id.toString());
         var last = repo.accept(offer(id), UUID.randomUUID()).join().job();
         var member = last.member(id);
         for (var goal : last.goalsFor(member)) member.progress.put(goal.key(), goal.target());
@@ -79,7 +79,7 @@ class MasterOrdersTest {
         assertNull(done.job());
         assertEquals("farmer", done.account().patron);
         assertEquals(50, done.account().stats(QuestCatalog.Patron.DRWAL).completed);
-        assertThrows(CompletionException.class, () -> repo.accept(offer(id), UUID.randomUUID()).join(), "piąte zlecenie dopiero jutro");
+        assertThrows(CompletionException.class, () -> repo.accept(offer(id), UUID.randomUUID()).join(), "następne zlecenie dopiero jutro");
         // Somebody without 50/50 cannot use the same door.
         var wedkarz = new QuestRepository.Offer(id, "Mistrz", QuestCatalog.Patron.WEDKARZ, null, null, "", true, false, 1, night(QuestCatalog.Patron.WEDKARZ), System.currentTimeMillis());
         assertThrows(CompletionException.class, () -> repo.accept(wedkarz, UUID.randomUUID()).join());

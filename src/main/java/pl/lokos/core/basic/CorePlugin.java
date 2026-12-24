@@ -112,6 +112,7 @@ import java.util.concurrent.CompletableFuture;
 public final class CorePlugin extends JavaPlugin {
     private pl.lokos.core.journey.SurvivalProgressService journey;
     private pl.lokos.core.daily.DailyRewardService dailyRewards;
+    private pl.lokos.core.journey.ProgressReport progressReport;
     private pl.lokos.core.raid.RaidService raids;
     private pl.lokos.core.race.GhastRaceService ghastRaces;
     private pl.lokos.core.zone.ZoneService spawnZone;
@@ -1783,24 +1784,9 @@ public final class CorePlugin extends JavaPlugin {
             abyss.setPassSinks((id,source)->{battlePass.awardExpedition(id,source,20000);journey.verified(id,"abyss",source);{var member=getServer().getPlayer(id);if(member!=null)settlements.worked(member,"abyss",1);}if(source.startsWith("dragon:"))journey.verified(id,"dragon",source);expeditions.verified(id,source);},
                     (id,source)->{battlePass.awardExpedition(id,source,2000);journey.verified(id,"abyss",source);{var member=getServer().getPlayer(id);if(member!=null)settlements.worked(member,"abyss",1);}expeditions.verified(id,source);});
             events.setSurvivalMeteor((id,source)->{if(!eventBridge.enabled())journey.verified(id,"meteor",source);});
-            var goals=services.register(pl.lokos.core.goals.GoalService.class,new pl.lokos.core.goals.GoalService(this,database,economy,
-                    p->persistentModulesReady&&sessionGate!=null&&sessionGate.authenticated(p.getUniqueId())&&(staffChecks==null||!staffChecks.restricted(p.getUniqueId())),
-                    id->{var profile=journey.profile(id);return profile==null?-1:profile.count("contract");},battlePass::award));
-            goals.near(pl.lokos.core.goals.NearGoals.pass(battlePass));
-            goals.near(pl.lokos.core.goals.NearGoals.orders(quests));
-            goals.near(pl.lokos.core.goals.NearGoals.settlement(plots,settlements));
-            goals.near(pl.lokos.core.goals.NearGoals.seller(plots,economy));
-            goals.near(pl.lokos.core.goals.NearGoals.plotRank(plots));
-            getServer().getPluginManager().registerEvents(goals,this);
-            var returnReport=new pl.lokos.core.goals.ReturnReport(this,plots);
-            getServer().getPluginManager().registerEvents(returnReport,this);goals.returning(returnReport::lines);
-            dailyRewards.setGoals(goals::open);
-            commandModules.register(this,"cele",new io.papermc.paper.command.brigadier.BasicCommand(){
-                @Override public void execute(io.papermc.paper.command.brigadier.CommandSourceStack source,String[] args){
-                    if(source.getSender() instanceof Player p)goals.open(p);
-                    else source.getSender().sendMessage("Cele otwiera gracz.");
-                }
-            });
+            progressReport=services.register(pl.lokos.core.journey.ProgressReport.class,new pl.lokos.core.journey.ProgressReport(this,plots,battlePass,quests,
+                    p->persistentModulesReady&&sessionGate!=null&&sessionGate.authenticated(p.getUniqueId())&&(staffChecks==null||!staffChecks.restricted(p.getUniqueId()))));
+            getServer().getPluginManager().registerEvents(progressReport,this);
         }catch(IOException error){
             getLogger().severe("Nie można uruchomić eventów, skrzyń lub granicy: "+error.getMessage());
             admissionGate.failStartup();
@@ -2518,7 +2504,6 @@ public final class CorePlugin extends JavaPlugin {
             sharedMarketMenu.setBuildingShop(buildingShopMenu);
             spawnerService=new pl.lokos.core.production.SpawnerService(this,database,economy,marketService,plots,canTravel);
             buildingShopMenu.setSpawnerShop(spawnerService);
-            buildingShopMenu.setTreasureShop(new pl.lokos.core.market.TreasureService(this,database,economy,marketService));
             getServer().getPluginManager().registerEvents(spawnerService,this);
             getServer().getScheduler().runTaskTimer(this,spawnerService::tick,20L,10L);
             rawStoneService=new pl.lokos.core.production.RawStoneService(this,database,plots,specialItems,marketService,economy,canTravel);

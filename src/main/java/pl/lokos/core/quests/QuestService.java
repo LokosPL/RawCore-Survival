@@ -336,6 +336,7 @@ public final class QuestService implements Listener,AutoCloseable {
         var lines=new ArrayList<>(QuestDetails.card(task.patron(),task.goals(),time(QuestRules.duration(bonus,rain)),QuestPresentation.quote(full,returningQuote(p,m.patron,full,bonus))));
         lines.add("Operacja: "+QuestDialogue.operation(task.patron(),task.number()));
         boolean master=master(p,m.patron);
+        if(!bonus&&!master){var mine=board(p.getUniqueId());int done=mine==null?0:mine.account().stats(m.patron).completed,left=QuestRules.KEY_EVERY-done%QuestRules.KEY_EVERY;if(done<50)lines.add(left==1?"&#89E5B0Za to zlecenie dostaniesz też "+QuestRules.key(done+1).keyName()+".":"&#BBC8D7Do klucza zostało zleceń: "+left+".");}
         if(master)lines.add("Najwyżej "+QuestRules.MASTER_DAILY+" zlecenia mistrza dziennie. Jutro będą inne cele.");
         else if(bonus)lines.add("Zlecenie specjalne nie liczy się do 50/50.");
         int remaining=board(p.getUniqueId()).account().stats(m.patron).recoveryRemaining;if(remaining>0)lines.add("Powrót do NPC • pełna zapłata za "+remaining+" zwykłe zlecenia.");
@@ -409,6 +410,7 @@ public final class QuestService implements Listener,AutoCloseable {
                         if(Boolean.TRUE.equals(changed)){announceCompletion(j);if(battlePass!=null)passAwards.forEach(battlePass::committedQuestAward);}
                         for(var member:j.members){UUID id=UUID.fromString(member.player);Player target=Bukkit.getPlayer(id);if(target==null)continue;
                             boolean hadBonus=Optional.ofNullable(board(id)).map(b->b.account().stats(j.patron()).bonus).orElse(false);
+                            int hadRecord=Optional.ofNullable(board(id)).map(b->b.account().stats(j.patron()).highestCompleted).orElse(50);
                             boolean hadMastery=Optional.ofNullable(board(id)).map(b->b.appearance().unlocked().contains(j.patron)).orElse(false);
                             refresh(target,()->{
                                 if(!Boolean.TRUE.equals(changed))return;Board updated=board(id);int count=updated.account().stats(j.patron()).completed;
@@ -417,6 +419,7 @@ public final class QuestService implements Listener,AutoCloseable {
                                 if(j.members.stream().mapToLong(part->part.finishedAt).max().orElseThrow()>j.deadline&&!member.insured){lines.add("Ehh… liczyłem na Ciebie.|Trzymaj chociaż "+money(payouts.get(id))+" za tę pracę.");cues.add(QuestFeedback.Cue.LATE);}
                                 else if(!hadBonus&&updated.account().stats(j.patron()).bonus){lines.add("Mam dla Ciebie operację specjalną!|Inne cele, pieniądze ×1,5 i 2 godziny. Zajrzyj do oferty.");cues.add(QuestFeedback.Cue.BONUS);}
                                 boolean master=count==50&&!j.bonus&&!hadMastery;
+                                if(!j.bonus&&!master&&count>hadRecord&&count%QuestRules.KEY_EVERY==0){lines.add("Nagroda za "+count+" zleceń!|"+QuestRules.key(count).keyName()+" czeka w /odbierz.");cues.add(QuestFeedback.Cue.BONUS);}
                                 if(master){lines.add("Zostałeś mistrzem!|Trofeum i klucz: /odbierz • ikona, prefiks i cząsteczki: /profil");cues.add(QuestFeedback.Cue.MASTER);
                                     lines.add("Wszystkie zlecenia ukończone!|Dziękuję! "+thanks(j.patron()));cues.add(QuestFeedback.Cue.TALK);
                                     lines.add("Jesteś wolny!|Nie jesteś już przypisany do mnie. Odwiedź kolejnego mistrza na spawnie.");cues.add(QuestFeedback.Cue.JOIN);

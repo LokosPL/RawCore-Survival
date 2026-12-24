@@ -52,7 +52,7 @@ class ShopEconomyFloorTest {
             for(int day=0;day<5;day++)for(var window:QuestRules.night(LocalDate.of(2026,1,5).plusDays(day)))
                 if(window.patron()==patron)night=Math.max(night,window.multiplier());
             for(int number=1;number<=50;number++)for(boolean bonus:List.of(false,true)){
-                var task=QuestCatalog.task(patron,number,bonus);
+                var task=pl.lokos.core.quests.QuestEconomy.withoutStart(QuestCatalog.task(patron,number,bonus));
                 long full=QuestRules.reward(task,bonus,true,night)*rank/100;
                 var job=new QuestData.Job();job.goals=task.goals();
                 UUID leader=UUID.randomUUID();

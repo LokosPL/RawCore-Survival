@@ -354,7 +354,7 @@ public final class QuestRepository {
             if(home!=null)new pl.lokos.core.journey.SettlementRepository(db).contribute(c,home.plot(),"contract",1);
             if(!farm.isEmpty())eventBridge.confirmDuring(c,id,m.name,"supply:"+j.id,
                     pl.lokos.core.events.integration.EventActivityKind.SETTLEMENT_SUPPLY_ORDER_COMPLETED,Map.of("plot",farm));
-            if(newRecord&&s.completed%10==0){CrateType key=s.completed==50?CrateType.SPECJALNA:s.completed>=30?CrateType.PREMIUM:CrateType.ZWYKLA;KeyInbox.creditInTransaction(c,db.dialect().sqlite(),id,key,1);}
+            if(newRecord&&s.completed%QuestRules.KEY_EVERY==0){CrateType key=QuestRules.key(s.completed);KeyInbox.creditInTransaction(c,db.dialect().sqlite(),id,key,1);}
             if(!j.bonus&&s.completed==50){
                 int added;try(var p=c.prepareStatement(insert()+" INTO core_quest_masteries(player_uuid,patron,earned_at) VALUES(?,?,?)")){p.setString(1,m.player);p.setString(2,j.patron);p.setLong(3,at);added=p.executeUpdate();}
                 if(added==1){byte[] trophy=trophies.get(id);if(trophy==null||trophy.length<1||trophy.length>65536)throw new IllegalArgumentException("Brak trofeum mistrza");
