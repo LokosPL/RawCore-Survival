@@ -515,6 +515,7 @@ public final class CorePlugin extends JavaPlugin {
     private pl.lokos.core.crates.CrateBattles crateBattles;
     private CraftingManager crafting;
     private BorderManager border;
+    private pl.lokos.core.combat.GlideDamageGuard glideDamage;
     private PlotsManager plots;
     private EconomyManager economy;
     private pl.lokos.core.pass.BattlePassService battlePass;
@@ -2123,6 +2124,7 @@ public final class CorePlugin extends JavaPlugin {
         getServer().getPluginManager().registerEvents(crates,this);
         getServer().getPluginManager().registerEvents(crateBattles,this);
         getServer().getPluginManager().registerEvents(crafting,this);
+        glideDamage=new pl.lokos.core.combat.GlideDamageGuard(this);
         getServer().getPluginManager().registerEvents(border,this);
         getServer().getPluginManager().registerEvents(plots,this);
         getServer().getPluginManager().registerEvents(abyss,this);
@@ -3112,6 +3114,7 @@ public final class CorePlugin extends JavaPlugin {
     public void onDisable() {
         if(voteRewards!=null)voteRewards.close();
         if(entryProtection!=null)entryProtection.close();
+        if(glideDamage!=null)glideDamage.close();
         if(rankExpiryBar!=null)rankExpiryBar.stop();
         if(dupeGuard!=null)dupeGuard.stop();
         if(raids!=null)raids.close();

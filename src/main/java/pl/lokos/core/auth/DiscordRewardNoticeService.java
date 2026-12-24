@@ -38,9 +38,9 @@ public final class DiscordRewardNoticeService {
     }
     public static String chat(DiscordStatusRewards.Choice choice){
         return switch(choice){
-            case SPECIAL_KEY -> "&#9DAFFFDISCORD &#A8B7C9» &#89E5B0Odebrałeś Klucz Specjalny! &#FFE47ASprawdź /odbierz.";
-            case CRATE_PREMIUM_3D -> "&#FFE47ASKRZYNIA LOBBY &#A8B7C9» &#89E5B0Wypadł Ci voucher Premium na 3 dni! &#FFE47AOdbierz go w /odbierz.";
-            case PREMIUM_3D -> "&#9DAFFFDISCORD &#A8B7C9» &#89E5B0Odebrałeś Premium na 3 dni! &#FFE47ASprawdź /premium.";
+            case SPECIAL_KEY -> "&#FFE47A&lNagroda Discord &r&#FFBB58» &#89E5B0Odebrałeś Klucz Specjalny! &#FFE47ASprawdź /odbierz.";
+            case CRATE_PREMIUM_3D -> "&#FFE47A&lSkrzynia Lobby &r&#FFBB58» &#89E5B0Wypadł Ci voucher Premium na 3 dni! &#FFE47AOdbierz go w /odbierz.";
+            case PREMIUM_3D -> "&#FFE47A&lNagroda Discord &r&#FFBB58» &#89E5B0Odebrałeś Premium na 3 dni! &#FFE47ASprawdź /premium.";
         };
     }
 
@@ -75,7 +75,7 @@ public final class DiscordRewardNoticeService {
                 // Show one title (latest reward) and each personal chat receipt.
                 for(var notice:notices)player.sendMessage(Colors.color(chat(notice.choice())));
                 var latest=notices.getLast();
-                player.showTitle(Title.title(Colors.color(latest.choice()==DiscordStatusRewards.Choice.CRATE_PREMIUM_3D?"&#FFE47A&lSKRZYNIA LOBBY":"&#9DAFFF&lDISCORD"),
+                player.showTitle(Title.title(Colors.color(pl.lokos.core.manager.TeleportTitles.heading(latest.choice()==DiscordStatusRewards.Choice.CRATE_PREMIUM_3D?"SKRZYNIA LOBBY":"NAGRODA DISCORD")),
                         Colors.color(subtitle(latest.choice())),
                         Title.Times.times(Duration.ofMillis(250),Duration.ofSeconds(3),Duration.ofMillis(500))));
                 repository.acknowledge(owner,notices.stream().map(DiscordRewardNoticeRepository.Notice::id).toList())

@@ -118,6 +118,7 @@ public final class RawStoneService implements Listener,AutoCloseable,PlotsManage
         World world=Bukkit.getWorld(at.world());
         return world!=null&&world.isChunkLoaded(at.x()>>4,at.z()>>4)?world.getBlockAt(at.x(),at.y(),at.z()):null;
     }
+    private static String money(long dollars){return EconomyManager.format(dollars*100L)+" $";}
     /** Is this barrel a generator? */
     public static boolean generator(Block block){return tag(block,ID)!=null;}
     private boolean samePlot(Device device,Block block){
@@ -461,7 +462,7 @@ public final class RawStoneService implements Listener,AutoCloseable,PlotsManage
                 better.add("&#E8EEF6Węgiel na 30 min: &#FFE47A"+RawStoneRules.coal(device.tier())+" → "+RawStoneRules.coal(next));
                 better.add("&#E8EEF6Punkty działki: &#89E5B0+"+RawStoneRules.points(1));
                 long price=RawStoneRules.tier(next).dollars()*100L,money=economy.money(player.getUniqueId());
-                better.add("&#E8EEF6Koszt: "+(money>=price?"&#89E5B0":"&#FF727F")+RawStoneRules.tier(next).dollars()+" $"+(money>=price?"":" (brakuje "+EconomyManager.format(price-money)+" $)"));
+                better.add("&#E8EEF6Koszt: "+(money>=price?"&#89E5B0":"&#FF727F")+money(RawStoneRules.tier(next).dollars())+(money>=price?"":" (brakuje "+EconomyManager.format(price-money)+" $)"));
                 better.add(owner?"&#70D6E8Kliknij, aby ulepszyć":"&#FF727FUlepsza właściciel działki.");
             }else better.add("&#89E5B0Najwyższy poziom.");
             view.put(16,Material.NETHER_STAR,"&#FFE47AUlepsz generator",better,next>5||!owner?null:(p,click)->{
@@ -471,7 +472,7 @@ public final class RawStoneService implements Listener,AutoCloseable,PlotsManage
             var levels=new ArrayList<String>();
             for(int tier=1;tier<=5;tier++)levels.add((tier==device.tier()?"&#89E5B0":"&#E8EEF6")+"Poziom "+tier+": &#FFE47A"
                     +Math.round(device.module().hourly(tier,"COBBLESTONE"))+" bruku/h &#BBC8D7• &#FFE47A"+RawStoneRules.coal(tier)+" węgla/30 min"
-                    +(tier==1?"":" &#BBC8D7• &#FFE47A"+RawStoneRules.tier(tier).dollars()+" $"));
+                    +(tier==1?"":" &#BBC8D7• &#FFE47A"+money(RawStoneRules.tier(tier).dollars())));
             levels.add("&#BBC8D7Rud i minerałów przybywa tak samo jak bruku.");
             levels.add("&#BBC8D7Od "+RawStoneModule.REQUIRED_TIER+". poziomu możesz włożyć jeden moduł.");
             view.put(22,Material.EXPERIENCE_BOTTLE,"&#9CF2FFWszystkie poziomy",levels,null);
@@ -739,7 +740,7 @@ public final class RawStoneService implements Listener,AutoCloseable,PlotsManage
                 Throwable cause=error;
                 while(cause.getCause()!=null)cause=cause.getCause();
                 if(cause instanceof EconomyManager.InsufficientFundsException){
-                    if(player.isOnline())Messages.error(player,"Ulepszenie kosztuje "+next.dollars()+" $.");
+                    if(player.isOnline())Messages.error(player,"Ulepszenie kosztuje "+money(next.dollars())+".");
                 }else if(cause instanceof IllegalArgumentException){
                     if(player.isOnline())Messages.error(player,cause.getMessage());
                 }else{
