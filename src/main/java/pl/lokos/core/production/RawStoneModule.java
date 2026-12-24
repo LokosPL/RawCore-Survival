@@ -30,6 +30,8 @@ public enum RawStoneModule {
     public int stonePercent(){return stone;}
     /** Does the cycle with this number burn fuel? */
     boolean burns(long cycle){return freeEvery==0||cycle%freeEvery!=0;}
+    /** Part of the working minutes that burns fuel. */
+    double fuelShare(){return freeEvery==0?1:(freeEvery-1d)/freeEvery;}
     int weight(String material,int base){return base*percent.getOrDefault(material,percent.getOrDefault("*",100))/100;}
 
     /** Everything one minute of work of a generator gives. */

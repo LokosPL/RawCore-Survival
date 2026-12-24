@@ -40,6 +40,6 @@ class RawStoneModuleTest {
         var random = new Random(7);
         for (int i = 0; i < 6000; i++) RawStoneModule.RUDNIK.produce(5, random).forEach((k, v) -> sum.merge(k, v, Integer::sum));
         assertEquals(RawStoneModule.RUDNIK.hourly(5, "COPPER_INGOT") * 100, sum.get("COPPER_INGOT"), 900);
-        assertEquals(6000 * 18, sum.get("COBBLESTONE"));
+        assertEquals(6000 * 14, sum.get("COBBLESTONE"));
     }
 }

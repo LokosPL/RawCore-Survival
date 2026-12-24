@@ -72,7 +72,6 @@ import pl.lokos.core.plots.PlotsState;
  */
 public final class IndustryService implements Listener,AutoCloseable {
     private static final NamespacedKey DEVICE=new NamespacedKey("core","industry_device");
-    /** One server purchase per plot in this time, so sales are few and large. */
     private static final long LIMIT_RETRY_MS=30*60_000L;
     private static final int[] GRID={10,11,12,13,14,15,16,19,20,21,22,23,24,25,28,29,30,31,32,33,34};
     private final JavaPlugin plugin;
@@ -88,13 +87,14 @@ public final class IndustryService implements Listener,AutoCloseable {
     private final Set<String> selling=new HashSet<>();
     private final Set<String> changing=new HashSet<>();
     private final Map<String,Long> nextServerSale=new HashMap<>();
-    /** Why the server does not buy now; cleared by the next successful sale. */
     private static final long OFFER_EVERY_MS=60_000L;
     private final Map<String,Long> nextOffer=new HashMap<>(),listed=new HashMap<>();
     /** Why no new offer goes on the market. */
     private final Map<String,String> offerRefusal=new HashMap<>();
     private boolean moving,closed,hooked;
     private final TreasuryService treasury;
+    private final FarmPicker farms;
+    private final DeviceHolograms holograms=new DeviceHolograms();
     public TreasuryService treasury(){return treasury;}
 
     public IndustryService(JavaPlugin plugin,PlotsManager plots,SpecialItemService items,EconomyManager economy,Supplier<MarketOrdersService> orders,
@@ -105,16 +105,18 @@ public final class IndustryService implements Listener,AutoCloseable {
         rawStone.menus(menus,this::centre);
         spawners.menus(menus,this::centre);
         treasury=new TreasuryService(plugin,plots,economy,menus,this::centre);
+        farms=new FarmPicker(plugin,plots,menus,(player,id)->plots.show(player,id,"farmer"));
         plots.setIndustryOpener((player,view)->{
             var plot=plots.memberPlot(player);
             if(plot==null){Messages.error(player,"Nie należysz do działki.");return;}
             if(!plots.mayUse(player,plot,"magazyn")){Messages.error(player,"Przemysł widzą członkowie z prawem „Magazyn”. Poproś właściciela.");return;}
-            if(view.equals("spawnery"))spawners.openPlot(player,plot.id());else if(view.equals("skarbiec"))treasury.open(player,plot.id());else centre(player,plot.id());
+            if(view.equals("spawnery"))spawners.openPlot(player,plot.id());else if(view.equals("skarbiec"))treasury.open(player,plot.id());else if(view.equals("farmy"))farms.open(player,plot.id());else centre(player,plot.id());
         });
         var scheduler=Bukkit.getScheduler();
         tasks.add(scheduler.runTaskTimer(plugin,this::transport,200L,200L));
         tasks.add(scheduler.runTaskTimer(plugin,this::sell,260L,100L));
         tasks.add(scheduler.runTaskTimer(plugin,this::reconcile,600L,600L));
+        tasks.add(scheduler.runTaskTimer(plugin,this::labels,100L,20L));
     }
 
     // ---- movement and sales --------------------------------------------------------------------------------------
@@ -542,7 +544,7 @@ public final class IndustryService implements Listener,AutoCloseable {
         switch(step){
             case SELLER,PORT->player.performCommand("crafting");
             case LINE->industry.devices().entrySet().stream().filter(e->e.getValue().kind()==Kind.PORT).findFirst()
-                    .ifPresent(e->{player.closeInventory();trail(player,id,Pos.parse(e.getKey()));});
+                    .ifPresent(e->{player.closeInventory();trail(player,id,List.of(Pos.parse(e.getKey())));});
             case PORT_MATERIAL->industry.devices().entrySet().stream().filter(e->e.getValue().kind()==Kind.PORT)
                     .map(e->Pos.parse(e.getKey())).filter(at->industry.receivers(at,null).stream()
                             .anyMatch(to->industry.devices().get(to.key())!=null&&industry.devices().get(to.key()).kind()==Kind.SPRZEDAWCA))
@@ -579,7 +581,10 @@ public final class IndustryService implements Listener,AutoCloseable {
             view.put(16,Material.BLAST_FURNACE,"&#FFB366AutoSprzedawca",seller.placed()?List.of("&#E8EEF6Poziom: &#FFE47A"+seller.level()+"/5",
                     "&#E8EEF6Stan: "+(trouble==null?"&#89E5B0pracuje":"&#FF727Fstoi"),"&#BBC8D7"+(trouble==null?"Sprzedaje wybrane materiały.":trouble),"&#70D6E8Kliknij, aby otworzyć")
                     :List.of("&#BBC8D7Sam sprzedaje nadwyżki z magazynu.","&#FF727FNie stoi jeszcze na działce.","&#70D6E8Kliknij, aby zobaczyć, jak zacząć krok po kroku"),(p,c)->{if(plots.state().meta(id).industry().seller().placed())seller(p,id);else guide(p,id);});
-            long bad=industry.devices().entrySet().stream().filter(e->e.getValue().kind()!=Kind.SPRZEDAWCA&&industry.problem(Pos.parse(e.getKey()),at->generator(id,at))!=null).count();
+            var jams=industry.jams(now.plot().warehouse());var first=firstTrouble(stages(id,now));
+            view.put(22,Material.FILLED_MAP,"&#9CF2FFSchemat: gdzie jest korek?",List.of(first==null?"&#89E5B0Wszystko płynie bez przeszkód.":"&#FFB366"+first.title()+": &#E8EEF6"+first.what(),
+                    "&#BBC8D7Zobacz całą drogę: od kopania do pieniędzy.","&#70D6E8Kliknij, aby otworzyć"),(p,c)->scheme(p,id));
+            long bad=industry.devices().entrySet().stream().filter(e->e.getValue().kind()!=Kind.SPRZEDAWCA&&trouble(id,industry,jams,Pos.parse(e.getKey()))!=null).count();
             long lines=industry.devices().size()-industry.count(Kind.SPRZEDAWCA);
             view.put(28,Material.HOPPER,"&#9CF2FFLinie transportowe",List.of("&#E8EEF6Urządzenia: &#FFE47A"+lines,
                     lines==0?"&#BBC8D7Połącz magazyn z AutoSprzedawcą.":bad==0?"&#89E5B0Wszystkie są połączone.":"&#FFB366Wymagają uwagi: "+bad,
@@ -589,7 +594,8 @@ public final class IndustryService implements Listener,AutoCloseable {
             view.put(32,Material.COAL,"&#FFE47APaliwo generatorów",List.of("&#E8EEF6Zapas we wszystkich: &#FFE47A"+generators.fuelMinutes()+" min",
                     "&#E8EEF6Węgiel w magazynie: &#FFE47A"+now.plot().warehouse().getOrDefault("COAL",0),
                     "&#E8EEF6Minimalny zapas węgla: &#FFE47A"+industry.reserve("COAL"),
-                    "&#BBC8D7Generatory same biorą węgiel z magazynu działki.","&#BBC8D7Na 30 minut: &#FFE47A"+RawStoneRules.coal(1)+"&#BBC8D7 na 1. poziomie, &#FFE47A"+RawStoneRules.coal(5)+"&#BBC8D7 na 5.",
+                    "&#E8EEF6Na godzinę: &#FFB366spalają "+RawStoneService.rate(generators.burned())+"&#E8EEF6, same wykopią &#89E5B0"+RawStoneService.rate(generators.dug()),
+                    coalLeft(generators,now),
                     generators.all()==0?"&#BBC8D7Nie masz jeszcze generatora.":"&#70D6E8Lewy klik: dołóż paliwo wszystkim",
                     now.manager()?"&#70D6E8Prawy klik: ustaw minimalny zapas":"&#BBC8D7Zapas ustawia właściciel albo zarządca."),
                     (p,c)->{if(c.isRightClick()){if(open(p,id).manager())reserve(p,id,"COAL",q->centre(q,id));}else if(generators.all()>0)rawStone.refuelAll(p,id);});
@@ -600,12 +606,144 @@ public final class IndustryService implements Listener,AutoCloseable {
                     "&#BBC8D7Wspólne pieniądze ekipy z AutoSprzedawcy.","&#70D6E8Kliknij, aby wpłacić lub wypłacić"),(p,c)->treasury.open(p,id));
             view.put(40,Material.FILLED_MAP,"&#9CF2FFOstatnie 7 dni",totals(industry,true,time),null);
             view.put(41,Material.BOOK,"&#9CF2FFJak to działa?",List.of("&#E8EEF61. &#BBC8D7Generatory, farmer i Ty zapełniacie magazyn.",
-                    "&#E8EEF62. &#BBC8D7Port wysyła wybrane materiały do lejów.","&#E8EEF63. &#BBC8D7Lej filtrujący przepuszcza tylko to, co wskażesz.",
+                    "&#E8EEF62. &#BBC8D7Port wysyła wybrane materiały do lejów.","&#BBC8D7Każde urządzenie przepuszcza tylko część towaru, więc długa linia może się zakorkować.","&#E8EEF63. &#BBC8D7Lej filtrujący przepuszcza tylko to, co wskażesz.",
                     "&#E8EEF64. &#BBC8D7AutoSprzedawca sprzedaje towar, a pieniądze trafiają do skarbca."," ",
                     "&#BBC8D7Przykład: port → lej filtrujący → AutoSprzedawca.","&#BBC8D7Urządzenia działają tylko w obrębie jednej działki."),null);
             view.back(49,"Wróć do działki",p->plots.show(p,id,"main"));
         });
     }
+    /** How long the coal lasts when the generators burn more than they dig. */
+    private static String coalLeft(RawStoneService.Summary generators,Open now){
+        if(generators.all()==0)return "&#BBC8D7Generatory biorą węgiel z magazynu działki.";
+        if(generators.missing()<=0)return "&#89E5B0Węgla nie ubywa.";
+        int have=Math.max(0,now.plot().warehouse().getOrDefault("COAL",0)-now.industry().reserve("COAL"));
+        long hours=(long)(have/generators.missing());
+        return "&#FFB366Musisz dokładać "+RawStoneService.rate(generators.missing())+" na godzinę. &#E8EEF6Zapasu starczy na: "+(hours<6?"&#FF727F":"&#89E5B0")+(hours<1?"mniej niż godzinę":hours<48?hours+" h":hours/24+" dni");
+    }
+
+    // ---- the whole way of the goods: where it is blocked ----------------------------------------------------------------
+
+    /** @param state 0 works, 1 slower than it could, 2 stands, 3 not built */
+    private record Stage(int slot,Material icon,String title,int state,String what,List<String> lines,ProductionMenu.Click click){}
+    private static final String[] STATE_COLOR={"&#89E5B0","&#FFB366","&#FF727F","&#BBC8D7"};
+    private static Stage first(List<Stage> stages,int state){for(Stage stage:stages)if(stage.state()==state)return stage;return null;}
+    /** The stage to repair first: the one nearest to the end, because it stops everything before it. */
+    private static Stage firstTrouble(List<Stage> stages){Stage stands=first(stages,2);return stands!=null?stands:first(stages,1);}
+    /** From the end of the way to its beginning. */
+    private List<Stage> stages(String id,Open now){
+        var plot=now.plot();var industry=now.industry();var seller=industry.seller();var out=new ArrayList<Stage>();
+        var jams=industry.jams(plot.warehouse());
+        String trouble=seller.placed()?sellerProblem(id,industry):null;
+        out.add(new Stage(25,Material.BLAST_FURNACE,"AutoSprzedawca",!seller.placed()?3:trouble!=null?2:0,!seller.placed()?"Nie stoi jeszcze na działce.":trouble!=null?trouble:seller.buffer().isEmpty()?"Czeka na towar.":"Sprzedaje.",
+                List.of("&#E8EEF6Bufor: &#FFE47A"+seller.buffered()+"/"+PlotIndustry.buffer(seller.level())+" szt."),(p,c)->{if(plots.state().meta(id).industry().seller().placed())seller(p,id);else guide(p,id);}));
+        long devices=industry.devices().size()-industry.count(Kind.SPRZEDAWCA);
+        var step=seller.placed()?setup(id).next():null;
+        boolean broken=step==SellerSetup.Step.PORT||step==SellerSetup.Step.LINE||step==SellerSetup.Step.PORT_MATERIAL||step==SellerSetup.Step.RULE;
+        var slow=jams.entrySet().stream().filter(e->!e.getValue().full()).min(java.util.Comparator.comparing(e->e.getKey().key())).orElse(null);
+        boolean full=jams.values().stream().anyMatch(PlotIndustry.Jam::full);
+        out.add(new Stage(23,Material.HOPPER,"Port i leje",devices==0&&!seller.placed()?3:broken||full?2:slow!=null?1:0,
+                devices==0&&!seller.placed()?"Nie ma jeszcze linii.":broken?step.title()+".":full?"Towar stoi, bo AutoSprzedawca nie ma miejsca.":slow!=null?jamText(industry,slow.getKey(),slow.getValue()):"Towar płynie.",
+                List.of("&#E8EEF6Urządzenia: &#FFE47A"+devices),(p,c)->{if(broken)guide(p,id);else devices(p,id,false);}));
+        long used=PlotWarehouseCapacity.used(plot,plots.state().meta(id));int limit=PlotWarehouseCapacity.limit(plot,plots.state().meta(id));
+        out.add(new Stage(21,Material.CHEST,"Magazyn działki",used>=limit?2:used*10>=limit*9L?1:0,used>=limit?"Pełny. "+RawStoneService.crowded(plot):used*10>=limit*9L?"Prawie pełny. "+RawStoneService.crowded(plot):"Ma wolne miejsce.",
+                List.of("&#E8EEF6Zajęte miejsca: &#FFE47A"+used+"/"+limit),(p,c)->plots.show(p,id,"warehouse:0")));
+        var g=rawStone.summary(id);
+        out.add(new Stage(19,Material.BARREL,"Generatory RawStone",g.all()==0?3:g.working()==0?2:g.working()<g.all()||g.jammed()>0?1:0,
+                g.all()==0?"Nie masz jeszcze generatora.":!g.problems().isEmpty()?g.problems().getFirst():g.jammed()>0?"Korek: urobek z "+g.jammed()+" generatorów czeka na miejsce w magazynie.":"Kopią.",
+                List.of("&#E8EEF6Pracuje: &#FFE47A"+g.working()+" z "+g.all(),coalLeft(g,now)),(p,c)->rawstone(p,plot)));
+        FarmerActivity farmer=plots.farmerActivity(plot);
+        out.add(new Stage(10,Material.ALLAY_SPAWN_EGG,"Duszek Farmer",plot.farmer()==0?3:farmer==FarmerActivity.FULL||farmer==FarmerActivity.ERROR?2:farmer==FarmerActivity.NO_SEEDS||farmer==FarmerActivity.NO_FIELD||farmer==FarmerActivity.SKIPPED?1:0,
+                farmer.reason()==null?"Pracuje.":farmer.status(),List.of("&#E8EEF6Poziom: &#FFE47A"+plot.farmer()+"/10"),(p,c)->plots.show(p,id,"farmer")));
+        return out;
+    }
+    public void scheme(Player player,String id){
+        menus.open(player,45,"Schemat działki",view->{
+            Open now=open(player,id);var stages=stages(id,now);var first=firstTrouble(stages);
+            var states=new HashMap<Integer,Integer>();
+            for(Stage stage:stages){
+                states.put(stage.slot(),stage.state());
+                var lines=new ArrayList<String>();
+                lines.add(STATE_COLOR[stage.state()]+stage.what());lines.addAll(stage.lines());lines.add("&#70D6E8Kliknij, aby otworzyć");
+                view.put(stage.slot(),stage.icon(),STATE_COLOR[stage.state()]+stage.title(),lines,stage.click());
+            }
+            view.put(4,first==null?Material.LIME_DYE:Material.ORANGE_DYE,first==null?"&#89E5B0Wszystko płynie":"&#FFB366Zacznij od: "+first.title(),first==null
+                    ?List.of("&#BBC8D7Od kopania do pieniędzy nic się nie blokuje."):List.of("&#E8EEF6"+first.what(),"&#BBC8D7Korek dalej zatrzymuje wszystko, co jest przed nim.","&#70D6E8Kliknij, aby otworzyć"),first==null?null:first.click());
+            // An arrow shows the state of the place it leads to: a full receiver is what stops the flow.
+            arrow(view,states,10,21,11,12);arrow(view,states,19,21,20);arrow(view,states,21,23,22);arrow(view,states,23,25,24);
+            var treasury=plots.state().meta(id).treasury();
+            view.put(34,Material.GOLD_BLOCK,"&#FFE47ASkarbiec działki",List.of("&#BBC8D7Tu trafiają pieniądze ze sprzedaży.","&#E8EEF6W skarbcu: &#FFE47A"+money(treasury.cents()),"&#70D6E8Kliknij, aby otworzyć"),(p,c)->this.treasury.open(p,id));
+            view.put(39,Material.BOOK,"&#9CF2FFSkąd się biorą korki?",List.of(
+                    "&#E8EEF6Pełny bufor: &#BBC8D7nikt nie kupuje w Twojej cenie.","&#E8EEF6Wolny lej: &#BBC8D7przepuszcza "+PlotIndustry.capacity(Kind.LEJ)+" szt. co 10 s, filtrujący "+PlotIndustry.capacity(Kind.FILTR)+".",
+                    "&#BBC8D7Druga linia z własnym portem podwaja tempo.","&#E8EEF6Pełny magazyn: &#BBC8D7urobek czeka "+RawStoneTray.MINUTES+" minut na tacy,","&#BBC8D7a potem generator się zapycha.",
+                    "&#E8EEF6Brak węgla: &#BBC8D7generator sam wykopie tylko część."),null);
+            view.put(41,Material.SPYGLASS,"&#9CF2FFPokaż linie w terenie",List.of("&#BBC8D7Białe iskry płyną, pomarańczowe zwalniają,","&#BBC8D7a czerwone stoją w korku.","&#70D6E8Kliknij, aby zobaczyć"),(p,c)->{
+                var ports=plots.state().meta(id).industry().devices().entrySet().stream().filter(e->e.getValue().kind()==Kind.PORT).map(e->Pos.parse(e.getKey())).toList();
+                if(ports.isEmpty()){Messages.info(p,"Na działce nie ma jeszcze portu magazynu.");return;}
+                p.closeInventory();trail(p,id,ports);});
+            view.back(40,"Wróć do przemysłu",p->centre(p,id));
+        });
+    }
+    private static void arrow(ProductionMenu.View view,Map<Integer,Integer> states,int from,int to,int... slots){
+        int a=states.getOrDefault(from,3),b=states.getOrDefault(to,3),state=a==3||b==3?3:b==2?2:b==1||a==1?1:a==2?2:0;
+        Material pane=switch(state){case 0->Material.LIME_STAINED_GLASS_PANE;case 1->Material.ORANGE_STAINED_GLASS_PANE;case 2->Material.RED_STAINED_GLASS_PANE;default->Material.LIGHT_GRAY_STAINED_GLASS_PANE;};
+        String text=switch(state){case 0->"Płynie ➜";case 1->"Zwalnia ➜";case 2->"Korek ✖";default->"Niepołączone";};
+        for(int slot:slots)view.put(slot,pane,STATE_COLOR[state]+text,List.of(),null);
+    }
+    /** What is wrong with a transport device: a wrong connection first, then a jam; null while the goods flow. */
+    private String trouble(String id,PlotIndustry industry,Map<Pos,PlotIndustry.Jam> jams,Pos at){
+        String problem=industry.problem(at,g->generator(id,g));
+        if(problem!=null)return problem;
+        var jam=jams.get(at);
+        return jam==null?null:jamText(industry,at,jam);
+    }
+    private static String jamText(PlotIndustry industry,Pos at,PlotIndustry.Jam jam){
+        if(jam.full())return "Korek: AutoSprzedawca jest pełny. Najwięcej w nim zajmuje: "+name(jam.material())+".";
+        var kind=industry.devices().get(at.key()).kind();
+        return "Zwalnia: "+kind.label()+" przepuszcza "+PlotIndustry.capacity(kind)+" szt. co 10 sekund, a towar czeka. Dołóż drugą linię.";
+    }
+
+    // ---- small labels over the devices ----------------------------------------------------------------------------------
+
+    private void labels(){
+        if(closed||!plots.ready().isDone()||plots.ready().isCompletedExceptionally())return;
+        var shown=new HashSet<Block>();var done=new HashSet<String>();
+        for(Player player:Bukkit.getOnlinePlayers()){
+            var plot=plots.at(player.getLocation());
+            if(plot==null||!done.add(plot.id()))continue;
+            var industry=plots.state().meta(plot.id()).industry();
+            if(industry.devices().isEmpty())continue;
+            World world=player.getWorld();var jams=industry.jams(plot.warehouse());
+            for(var entry:industry.devices().entrySet()){
+                Pos at=Pos.parse(entry.getKey());Kind kind=entry.getValue().kind();
+                if(!world.isChunkLoaded(at.x()>>4,at.z()>>4))continue;
+                Block block=world.getBlockAt(at.x(),at.y(),at.z());
+                String text=label(plot,industry,jams,at,kind);
+                if(text==null||kind(block)!=kind)continue;
+                shown.add(block);holograms.show(block,text);
+            }
+        }
+        holograms.keep(shown);
+    }
+    /** At most two short lines; hoppers speak only when something is wrong. */
+    private String label(PlotsState.Plot plot,PlotIndustry industry,Map<Pos,PlotIndustry.Jam> jams,Pos at,Kind kind){
+        var jam=jams.get(at);
+        if(kind==Kind.SPRZEDAWCA){
+            var seller=industry.seller();
+            String state=!seller.enabled()?"&#FF727F● Wyłączony":seller.rules().isEmpty()?"&#FFB366● Wybierz materiały":jam!=null&&jam.full()?"&#FF727F● Korek: "+name(jam.material())
+                    :sellerProblem(plot.id(),industry)!=null?"&#FF727F● Niepołączony":seller.buffer().isEmpty()?"&#BBC8D7● Czeka na towar":"&#89E5B0● Sprzedaje &#BBC8D7• "+seller.buffered()+"/"+PlotIndustry.buffer(seller.level());
+            return "&#FFB366AutoSprzedawca &#BBC8D7• poziom "+seller.level()+"\n"+state;
+        }
+        boolean wrong=industry.problem(at,g->generator(plot.id(),g))!=null;
+        if(kind==Kind.PORT){
+            var meta=plots.state().meta(plot.id());long used=PlotWarehouseCapacity.used(plot,meta);int limit=PlotWarehouseCapacity.limit(plot,meta);
+            var sent=industry.devices().get(at.key()).filters();
+            String state=used>=limit?"&#FF727F● Pełny":sent.isEmpty()?"&#FFB366● Wybierz materiały":wrong?"&#FF727F● Niepołączony":jam!=null?jam.full()?"&#FF727F● Korek w linii":"&#FFB366● Zwalnia"
+                    :"&#89E5B0● Wysyła &#BBC8D7• "+(sent.size()==1?name(sent.getFirst()):"rodzajów: "+sent.size());
+            return "&#70D6E8Magazyn &#BBC8D7• "+used+"/"+limit+"\n"+state;
+        }
+        return wrong?"&#FF727F● "+(kind==Kind.FILTR&&industry.devices().get(at.key()).filters().isEmpty()?"Pusty filtr":"Niepołączony"):jam==null?null:jam.full()?"&#FF727F● Korek":"&#FFB366● Zwalnia";
+    }
+
     private void rawstone(Player player,PlotsState.Plot plot){
         if(plots.mayManage(player,plot)){plots.show(player,plot.id(),"rawstone");return;}
         var list=rawStone.generators(plot.id());
@@ -634,11 +772,12 @@ public final class IndustryService implements Listener,AutoCloseable {
             limits.add("&#BBC8D7Zielony: działa. Pomarańczowy: coś trzeba poprawić.");
             view.put(4,Material.HOPPER,ports?"&#89E5B0Porty magazynu":"&#9CF2FFLinie transportowe",limits,null);
             int index=0;
+            var jams=industry.jams(now.plot().warehouse());
             var rows=industry.devices().entrySet().stream().filter(e->e.getValue().kind()!=Kind.SPRZEDAWCA&&(!ports||e.getValue().kind()==Kind.PORT))
-                    .sorted(java.util.Comparator.comparing((Map.Entry<String,PlotIndustry.Device> e)->industry.problem(Pos.parse(e.getKey()),at->generator(id,at))==null)
+                    .sorted(java.util.Comparator.comparing((Map.Entry<String,PlotIndustry.Device> e)->trouble(id,industry,jams,Pos.parse(e.getKey()))==null)
                             .thenComparing(e->e.getValue().kind()).thenComparing(Map.Entry::getKey)).limit(GRID.length).toList();
             for(var row:rows){
-                Pos at=Pos.parse(row.getKey());var device=row.getValue();String problem=industry.problem(at,g->generator(id,g));
+                Pos at=Pos.parse(row.getKey());var device=row.getValue();String problem=trouble(id,industry,jams,at);
                 var lines=new ArrayList<String>(describe(industry,id,at,device));
                 lines.add(problem==null?"&#89E5B0Działa":"&#FFB366"+problem);
                 lines.add("&#70D6E8Kliknij, aby otworzyć");
@@ -660,6 +799,7 @@ public final class IndustryService implements Listener,AutoCloseable {
             var other=industry.devices().get(r.key());
             return other!=null&&other.kind()==Kind.SPRZEDAWCA?"AutoSprzedawca":generator(id,r)?"generator RawStone":null;
         }).filter(java.util.Objects::nonNull).distinct().toList();
+        out.add("&#E8EEF6Przepuszcza: &#FFE47A"+PlotIndustry.capacity(device.kind())+" szt.&#E8EEF6 co 10 sekund");
         out.add("&#E8EEF6Prowadzi do: "+(ends.isEmpty()?"&#FF727Fniczego":"&#89E5B0"+String.join(", ",ends)));
         return out;
     }
@@ -667,11 +807,11 @@ public final class IndustryService implements Listener,AutoCloseable {
         menus.open(player,54,"Urządzenie transportowe",view->{
             Open now=open(player,id);var industry=now.industry();var device=industry.devices().get(at.key());
             if(device==null)throw new ProductionMenu.Gone();
-            String problem=industry.problem(at,g->generator(id,g));
+            String problem=trouble(id,industry,industry.jams(now.plot().warehouse()),at);
             var head=new ArrayList<String>(describe(industry,id,at,device));
             head.add(problem==null?"&#89E5B0Działa":"&#FFB366"+problem);
             view.put(4,block(device.kind()),"&#FFE47A"+device.kind().label(),head,null);
-            view.put(48,Material.SPYGLASS,"&#9CF2FFPokaż drogę materiałów",List.of("&#BBC8D7Cząsteczki pokażą, dokąd płyną materiały.","&#70D6E8Kliknij, aby zobaczyć"),(p,c)->{p.closeInventory();trail(p,id,at);});
+            view.put(48,Material.SPYGLASS,"&#9CF2FFPokaż drogę materiałów",List.of("&#BBC8D7Cząsteczki pokażą, dokąd płyną materiały.","&#70D6E8Kliknij, aby zobaczyć"),(p,c)->{p.closeInventory();trail(p,id,List.of(at));});
             if(!device.kind().filters()){
                 view.put(22,Material.BOOK,"&#9CF2FFJak to działa?",device.kind()==Kind.LEJ?List.of("&#BBC8D7Lej podaje materiały do urządzenia,","&#BBC8D7na które wskazuje jego wylot.",
                         "&#BBC8D7Aby zmienić kierunek, zdejmij go","&#BBC8D7i postaw na innej ścianie bloku."):List.of("&#BBC8D7Rozdzielacz wysyła materiały do wszystkich","&#BBC8D7urządzeń, które się z nim stykają.",
@@ -718,13 +858,13 @@ public final class IndustryService implements Listener,AutoCloseable {
         });
     }
     /** A line of particles along every path from the device, only for this player. */
-    private void trail(Player player,String id,Pos from){
+    private void trail(Player player,String id,List<Pos> from){
         var plot=plots.state().plots().get(id);
         if(plot==null)return;
         World world=Bukkit.getWorld(UUID.fromString(plot.world()));
         if(world==null||player.getWorld()!=world)return;
-        var links=new ArrayList<Pos[]>();var industry=plots.state().meta(id).industry();
-        var queue=new java.util.ArrayDeque<Pos>(List.of(from));var seen=new HashSet<Pos>(queue);
+        var links=new ArrayList<Pos[]>();var industry=plots.state().meta(id).industry();var jams=industry.jams(plot.warehouse());
+        var queue=new java.util.ArrayDeque<Pos>(from);var seen=new HashSet<Pos>(queue);
         while(!queue.isEmpty()&&links.size()<80){
             Pos at=queue.remove();
             for(Pos next:industry.next(at)){
@@ -735,14 +875,19 @@ public final class IndustryService implements Listener,AutoCloseable {
             }
         }
         if(links.isEmpty()){Messages.info(player,"Z tego urządzenia nic dalej nie płynie.");return;}
-        Messages.info(player,"Droga materiałów świeci przez 8 sekund.");
+        Messages.info(player,"Droga materiałów świeci przez 8 sekund."+(jams.isEmpty()?"":" Pomarańczowy odcinek zwalnia, a czerwony stoi."));
         new org.bukkit.scheduler.BukkitRunnable(){
             int step;
             @Override public void run(){
                 if(++step>40||!player.isOnline()||player.getWorld()!=world){cancel();return;}
                 double t=step%8/8d;
-                for(Pos[] link:links)player.spawnParticle(Particle.END_ROD,link[0].x()+.5+(link[1].x()-link[0].x())*t,link[0].y()+.6+(link[1].y()-link[0].y())*t,
-                        link[0].z()+.5+(link[1].z()-link[0].z())*t,1,0,0,0,0);
+                for(Pos[] link:links){
+                    var jam=jams.get(link[0]);
+                    // Goods in a full line stand still, so its sparks do not travel either.
+                    double go=jam!=null&&jam.full()?.5:t,x=link[0].x()+.5+(link[1].x()-link[0].x())*go,y=link[0].y()+.6+(link[1].y()-link[0].y())*go,z=link[0].z()+.5+(link[1].z()-link[0].z())*go;
+                    if(jam==null)player.spawnParticle(Particle.END_ROD,x,y,z,1,0,0,0,0);
+                    else player.spawnParticle(Particle.DUST,x,y,z,1,0,0,0,0,new Particle.DustOptions(org.bukkit.Color.fromRGB(jam.full()?0xFF727F:0xFFB366),1.2f));
+                }
             }
         }.runTaskTimer(plugin,0L,4L);
     }
@@ -756,7 +901,7 @@ public final class IndustryService implements Listener,AutoCloseable {
         if(seller.rules().isEmpty())return "Wybierz materiały na sprzedaż.";
         if(industry.supplied().stream().noneMatch(at->industry.devices().get(at.key()).kind()==Kind.SPRZEDAWCA)&&seller.buffer().isEmpty())
             return "Nic do niego nie dochodzi. Połącz go lejami z portem magazynu.";
-        if(seller.buffered()>=PlotIndustry.buffer(seller.level()))return "Bufor jest pełny. Brakuje kupujących w Twojej cenie.";
+        if(seller.buffered()>=PlotIndustry.buffer(seller.level()))return "Korek: bufor jest pełny. Najwięcej zajmuje: "+name(industry.crowding())+". Obniż cenę, włącz skup serwera albo zwróć towar do magazynu.";
         return null;
     }
     public void seller(Player player,String id){
@@ -933,5 +1078,5 @@ public final class IndustryService implements Listener,AutoCloseable {
     }
 
     private void main(Runnable action){if(!closed&&plugin.isEnabled())Bukkit.getScheduler().runTask(plugin,()->{if(!closed)action.run();});}
-    @Override public void close(){closed=true;tasks.forEach(BukkitTask::cancel);menus.close();}
+    @Override public void close(){closed=true;tasks.forEach(BukkitTask::cancel);menus.close();holograms.close();}
 }
