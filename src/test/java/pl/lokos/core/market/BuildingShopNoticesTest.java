@@ -16,7 +16,7 @@ class BuildingShopNoticesTest {
         String active=String.join(" ",BuildingShopNotices.hud(promotion.start()));
         assertTrue(active.contains("koniec za 1 h 30 min"));
         assertTrue(active.contains("−"+promotion.discountPercent()+"%"));
-        assertTrue(active.contains("/market sklep"));
+        assertTrue(active.contains("/sklep promocje"));
         assertTrue(BuildingShopNotices.hud(promotion.end()).isEmpty());
     }
     @Test void automaticChatAnnouncesOnlyNearbyOrActiveSales(){

@@ -48,6 +48,7 @@ import pl.lokos.core.helpers.Messages;
 import pl.lokos.core.helpers.PolishMaterials;
 import pl.lokos.core.items.SpecialItemService;
 import pl.lokos.core.market.AutoSellPrices;
+import pl.lokos.core.market.DemandRotation;
 import pl.lokos.core.market.MarketOrdersService;
 import pl.lokos.core.market.MarketOrdersState;
 import pl.lokos.core.plots.FarmerActivity;
@@ -816,8 +817,12 @@ public final class IndustryService implements Listener,AutoCloseable {
     static List<String> worth(String material){
         if(!AutoSellPrices.buys(material))return List.of("&#FFB366Serwer tego nie kupuje. Sprzedasz tylko graczom.");
         double unit=unit(material);int stack=stack(material);
-        return List.of("&#E8EEF6Serwer płaci: &#FFE47A"+price(unit)+"&#E8EEF6 za 1 szt., &#FFE47A"+price(unit*stack)+"&#E8EEF6 za stack ("+stack+")",
+        var lines=new ArrayList<String>();
+        long now=System.currentTimeMillis();var rotation=DemandRotation.find(DemandRotation.period(now).key(),material);
+        if(rotation!=null)lines.add("&#89E5B0Teraz w rotacji: &#FFE47A"+price(DemandRotation.effectiveDemand(rotation,now).unitCents())+"&#89E5B0 za 1 szt. Sprzedaj sam: /sklep rotacja");
+        java.util.Collections.addAll(lines,"&#E8EEF6Serwer płaci: &#FFE47A"+price(unit)+"&#E8EEF6 za 1 szt., &#FFE47A"+price(unit*stack)+"&#E8EEF6 za stack ("+stack+")",
                 "&#E8EEF6Cena bazowa dla graczy: &#89E5B0"+price(unit*5)+"&#E8EEF6 za 1 szt., &#89E5B0"+price(unit*5*stack)+"&#E8EEF6 za stack");
+        return lines;
     }
     private static String today(){return IncomeBudget.day(System.currentTimeMillis());}
     /** What the server would really pay now, after today's sales of the same material. */

@@ -36,11 +36,11 @@ class WeeklyDiscordTextTest {
         String text = WeeklyDiscordText.orders(now, demands);
 
         for (var demand : demands) {
-            assertTrue(text.contains("\n\n" + MarketOrdersService.name(demand.material()) + " — **"));
+            assertTrue(text.contains("\n" + MarketOrdersService.name(demand.material()) + " — **"));
         }
         assertEquals(demands.size(), text.split("\\$/szt\\.\\*\\*", -1).length - 1);
         assertTrue(text.contains("**Limity zwykłego skupu**\nZwykłe oferty mają limit na gracza i na serwer."));
-        assertTrue(text.contains("`/rynek` → **Skup • Rotacja**"));
+        assertTrue(text.contains("`/sklep` → **Rotacja skupu**"));
         assertTrue(text.contains("co **2–3 dni**"));
         assertFalse(text.contains("każdy poniedziałek"));
         assertTrue(text.length() < 3500, "All offers must fit without truncation in the event transport");

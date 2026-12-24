@@ -415,7 +415,7 @@ public final class SpawnerService implements Listener, AutoCloseable, BuildingSh
                     "&#BBC8D7Jeden właściciel może mieć ich razem "+OWNER_LIMIT+".",
                     rows.isEmpty()?"&#BBC8D7Kupisz je w /sklep → Spawnery.":"&#BBC8D7Wybierz spawner, aby go sprawdzić i ulepszyć."),null);
             view.put(38,Material.BOOK,"&#9CF2FFJak to działa?",List.of(
-                    "&#E8EEF61. &#BBC8D7Kup spawner w /sklep → Spawnery i odbierz go ze skrzynki rynku.",
+                    "&#E8EEF61. &#BBC8D7Kup spawner w /sklep → Spawnery i odbierz go ze skrzyni odbiorczej.",
                     "&#E8EEF62. &#BBC8D7Postaw go na działce i zostań do 16 bloków od niego.",
                     "&#E8EEF63. &#BBC8D7Pokonuj moby. Gdy obok jest ich "+nearbyLimit()+", nowe czekają.",
                     "&#E8EEF64. &#BBC8D7Ulepszaj: moby pojawiają się częściej i jest ich więcej."),null);

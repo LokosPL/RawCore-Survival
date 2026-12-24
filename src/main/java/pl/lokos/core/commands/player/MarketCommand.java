@@ -95,7 +95,7 @@ public final class MarketCommand implements BasicCommand {
         // Market owns the order lifecycle; the command only parses input.
         orders.service().create(player,material,amount,unit,null);
     }
-    static final List<String> ACTIONS=List.of("moje","skrzynka","szukaj","kupie","zamowienia","sklep","promocje","skup","obserwuj","obserwowane");
+    static final List<String> ACTIONS=List.of("moje","skrzynka","szukaj","kupie","zamowienia","obserwuj","obserwowane");
     /** "reka" and every item with a Polish name, written as the game writes it. */
     static final List<String> ORDER_HINTS=java.util.stream.Stream.concat(java.util.stream.Stream.of("reka"),
             pl.lokos.core.market.MarketMaterialNames.known().stream().map(m->m.toLowerCase(java.util.Locale.ROOT)).sorted()).toList();
@@ -107,7 +107,7 @@ public final class MarketCommand implements BasicCommand {
         service.message(player,"&#70D6E8/ah &#BBC8D7otwiera rynek. To samo robi &#70D6E8/rynek&#BBC8D7.");
         service.message(player,"&#70D6E8/ah moje &#BBC8D7• &#70D6E8/ah skrzynka &#BBC8D7• &#70D6E8/ah szukaj <nazwa>");
         service.message(player,"&#70D6E8/ah kupie <przedmiot> <ilość> <cena> &#BBC8D7• &#70D6E8/ah zamowienia");
-        service.message(player,"&#70D6E8/ah sklep &#BBC8D7• &#70D6E8/ah promocje &#BBC8D7• &#70D6E8/ah skup &#BBC8D7• &#70D6E8/wystaw <ilość> <cena>");
+        service.message(player,"&#70D6E8/wystaw <ilość> <cena> &#BBC8D7• sklep i skup serwera: &#70D6E8/sklep");
     }
     @Override public Collection<String> suggest(CommandSourceStack source,String[] args){
         if(!(source.getSender() instanceof Player player)||!service.allowed(player))return List.of();

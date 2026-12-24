@@ -190,11 +190,11 @@ public final class WeeklyCycleService implements AutoCloseable {
 
     private void broadcast(WeeklyCycle.Beat beat, List<String> lines) {
         String icon = switch (beat) { case ORDERS -> "[moneta]"; case WAR -> "[event]"; case SUMMARY -> "[puchar]"; };
-        announce(beat.title, icon, lines, switch (beat) { case ORDERS -> "/market tydzien"; case WAR -> "/strefa"; case SUMMARY -> "/wydarzenia"; });
+        announce(beat.title, icon, lines, switch (beat) { case ORDERS -> "/sklep rotacja"; case WAR -> "/strefa"; case SUMMARY -> "/wydarzenia"; });
     }
 
     private void broadcastBoost(List<String> lines){
-        announce("Boost skupu","[moneta]",lines,"/market tydzien");
+        announce("Boost skupu","[moneta]",lines,"/sklep rotacja");
     }
 
     /** The common announcement card; the command is its last line, so a body line that only names it is left out. */

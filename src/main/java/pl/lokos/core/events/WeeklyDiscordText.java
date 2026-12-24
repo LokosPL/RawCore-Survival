@@ -34,7 +34,8 @@ public final class WeeklyDiscordText {
         StringBuilder out=new StringBuilder("**Skup • bieżąca rotacja**\n")
                 .append(ROTATION_TIME.format(Instant.ofEpochMilli(rotation.start()))).append("–")
                 .append(ROTATION_TIME.format(Instant.ofEpochMilli(rotation.end()))).append("\n\n")
-                .append("**").append(demands.size()).append(" aktywnych ofert** z puli około **120 surowców**. ")
+                .append("**").append(demands.size()).append(" surowce** z puli **").append(WeeklyDemand.ROTATING_SIZE).append("**. Płacimy **")
+                .append(100+WeeklyDemand.MIN_BONUS).append("–").append(100+WeeklyDemand.MAX_BONUS).append("% ceny bazowej**. ")
                 .append("Nowy zestaw co **2–3 dni**.\n\n")
                 .append("**📦 Aktualne ceny skupu**\n\n");
         for (WeeklyDemand.Demand base : demands) {
@@ -42,8 +43,9 @@ public final class WeeklyDiscordText {
             out.append(MarketOrdersService.name(demand.material())).append(" — **")
                     .append(EconomyManager.format(demand.unitCents())).append(" $/szt.**");
             if(DemandRotation.unlimited(demand.material(),now))out.append(" ⚡ **BOOST • WSPÓLNA PULA**");
-            out.append("\n\n");
+            out.append("\n");
         }
+        out.append("\n");
         if(boost!=null){
             out.append("**⚡ Boost skupu trwa**\n")
                     .append(MarketOrdersService.name(boost.material())).append(" — cena wyższa o **")
@@ -62,7 +64,7 @@ public final class WeeklyDiscordText {
         return out.append("**Limity zwykłego skupu**\n")
                 .append("Zwykłe oferty mają limit na gracza i na serwer. Boost pomija limit sztuk na osobę, ale ma wspólną pulę pieniędzy. Skup dzieli dzienny budżet nagród z aktywnościami.\n\n")
                 .append("**Gdzie sprzedać?**\n")
-                .append("`/rynek` → **Skup • Rotacja**\n")
+                .append("`/sklep` → **Rotacja skupu**\n")
                 .append("Następna zmiana: <t:").append(rotation.end()/1000).append(":F>.")
                 .toString();
     }

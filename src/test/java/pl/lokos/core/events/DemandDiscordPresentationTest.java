@@ -46,10 +46,10 @@ class DemandDiscordPresentationTest {
             var demands=DemandRotation.demands(now);
             String text=WeeklyDiscordText.orders(now,demands);
             assertTrue(text.startsWith("**Skup • bieżąca rotacja**"));
-            assertTrue(text.contains("**12 aktywnych ofert**"));
+            assertTrue(text.contains("**22 surowce**"));
             assertTrue(text.contains("co **2–3 dni**"));
             assertTrue(text.contains("<t:"+rotation.end()/1000+":F>"));
-            assertEquals(12,text.split("\\$/szt\\.\\*\\*",-1).length-1);
+            assertEquals(22,text.split("\\$/szt\\.\\*\\*",-1).length-1);
             assertTrue(text.length()<3500,"The actual event transport must retain the whole set");
             assertFalse(text.contains("poniedziałek"));
             assertFalse(text.contains("----"));

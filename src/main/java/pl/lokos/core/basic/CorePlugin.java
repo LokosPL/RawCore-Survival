@@ -2515,24 +2515,13 @@ public final class CorePlugin extends JavaPlugin {
                 var ordersMenu=new pl.lokos.core.gui.market.MarketOrdersMenu(this,marketOrders,sharedMarketMenu);
                 marketOrdersMenu=ordersMenu;
                 sharedMarketMenu.setOrders(ordersMenu);
-                buildingShopMenu.setRotation(ordersMenu::openDemand);
+                buildingShopMenu.setRotation(ordersMenu::openDemand);ordersMenu.setShop(buildingShopMenu::open);
                 getServer().getPluginManager().registerEvents(ordersMenu,this);
             }catch(java.io.IOException failure){
                 getLogger().log(java.util.logging.Level.SEVERE,"Zamówienia kupna: nie wczytano pliku.",failure);
             }
             commandModules.register(this,"market",new MarketCommand(marketService,sharedMarketMenu));
-            var serverMarketMenu=sharedMarketMenu;
-            commandModules.register(this,"sklep",(source,args)->{
-                if(!(source.getSender() instanceof Player player)||!marketService.allowed(player))return;
-                String action=args.length==0?"kup":args[0].toLowerCase(java.util.Locale.ROOT);
-                switch(action){
-                    case "kup","bloki" -> buildingShopMenu.open(player);
-                    case "spawnery" -> buildingShopMenu.openSpawners(player);
-                    case "rotacja","skup" -> {if(marketOrdersMenu!=null)marketOrdersMenu.openDemand(player);}
-                    case "promocje" -> serverMarketMenu.openBuildingShop(player,true);
-                    default -> pl.lokos.core.helpers.Messages.usage(player,"/sklep [kup|spawnery|rotacja|promocje]");
-                }
-            });
+            commandModules.register(this,"sklep",new pl.lokos.core.commands.player.ShopCommand(marketService,buildingShopMenu,()->marketOrdersMenu));
             commandModules.register(this,"wystaw",new SellCommand(marketService));
             coinflipService=services.register(pl.lokos.core.market.CoinflipService.class,
                     new pl.lokos.core.market.CoinflipService(this,economy,sessionGate));

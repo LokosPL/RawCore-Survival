@@ -14,10 +14,10 @@ public final class BuildingShopNotices {
     public static List<String> hud(long now){
         var active=BuildingShopPromotion.active(now);
         if(active!=null)return List.of("Okazja w sklepie • "+active.category().label()+" −"
-                +active.discountPercent()+"% • koniec za "+remaining(active.end()-now)+" • /market sklep");
+                +active.discountPercent()+"% • koniec za "+remaining(active.end()-now)+" • /sklep promocje");
         var next=BuildingShopPromotion.next(now);
         if(next.start()-now<=3_600_000L)return List.of("Okazja w sklepie za "+remaining(next.start()-now)
-                +" • "+next.category().label()+" −"+next.discountPercent()+"% • /market sklep");
+                +" • "+next.category().label()+" −"+next.discountPercent()+"% • /sklep promocje");
         return List.of();
     }
 
