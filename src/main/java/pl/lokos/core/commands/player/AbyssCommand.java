@@ -1,5 +1,6 @@
 package pl.lokos.core.commands.player;
 
+import pl.lokos.core.abyss.AbyssDragonElement;
 import pl.lokos.core.abyss.AbyssManager;
 import pl.lokos.core.abyss.AbyssReactorManager;
 import pl.lokos.core.abyss.AbyssGui;
@@ -68,6 +69,17 @@ public final class AbyssCommand implements BasicCommand {
             if(args.length==1){Messages.info(sender,abyss.buildGate());return;}
             if(args.length==2&&args[1].equalsIgnoreCase("cofnij")){Messages.info(sender,abyss.undoGate());return;}
             Messages.info(sender,"Użycie: /otchlan wrota  lub  /otchlan wrota cofnij");return;
+        }
+        if(action.equals("podglad")){
+            if(!CoreAccess.admin(sender,ranks,"core.event.admin")){Messages.unknown(sender);return;}
+            if(sender instanceof Player player)abyss.preview(player);else Messages.error(sender,"To polecenie wymaga gracza.");
+            return;
+        }
+        if(action.equals("smok")){
+            if(!CoreAccess.admin(sender,ranks,"core.event.admin")){Messages.unknown(sender);return;}
+            var element=args.length==2?DRAGONS.get(args[1].toLowerCase(Locale.ROOT)):null;
+            if(element==null){Messages.info(sender,"Użycie: /otchlan smok <"+String.join("|",DRAGONS.keySet())+">. Otwiera wrota Endu bez rytuału.");return;}
+            abyss.openByStaff(sender,element);return;
         }
         if(action.equals("hologram")){
             if(!CoreAccess.admin(sender,ranks,"core.event.admin")){
@@ -198,6 +210,8 @@ public final class AbyssCommand implements BasicCommand {
             default -> Messages.info(sender,"/otchlan [status|rytual|nagrody|reaktor] — Piekło i End odwiedzaj fizycznie.");
         }
     }
+    private static final java.util.Map<String,AbyssDragonElement> DRAGONS=new java.util.LinkedHashMap<>(java.util.Map.of("plomieni",AbyssDragonElement.FLAME,"plagi",AbyssDragonElement.PLAGUE,"zamieci",AbyssDragonElement.FROST,
+            "burzy",AbyssDragonElement.STORM,"pustki",AbyssDragonElement.VOID,"dusz",AbyssDragonElement.SOUL));
     private static DayOfWeek parseDay(String name){
         if(name==null)return null;
         return switch(name.toLowerCase(Locale.ROOT)){
@@ -223,11 +237,13 @@ public final class AbyssCommand implements BasicCommand {
             if(CoreAccess.admin(source.getSender(),ranks,"core.event.admin"))
                 options.addAll(List.of("nether","wejdz"));
             if(CoreAccess.admin(source.getSender(),ranks,"core.event.admin"))
-                options.addAll(List.of("audyt","diagnoza","rozlicz","skrytka","hologram","wrota"));
+                options.addAll(List.of("audyt","diagnoza","rozlicz","skrytka","hologram","wrota","podglad","smok"));
             return matching(options,args[0]);
         }
         if(args.length==2&&args[0].equalsIgnoreCase("wrota")&&CoreAccess.admin(source.getSender(),ranks,"core.event.admin"))
             return matching(List.of("cofnij"),args[1]);
+        if(args.length==2&&args[0].equalsIgnoreCase("smok")&&CoreAccess.admin(source.getSender(),ranks,"core.event.admin"))
+            return matching(List.copyOf(DRAGONS.keySet()),args[1]);
         if(args.length==2&&args[0].equalsIgnoreCase("hologram")
                 &&CoreAccess.admin(source.getSender(),ranks,"core.event.admin"))
             return matching(List.of("ustaw"),args[1]);

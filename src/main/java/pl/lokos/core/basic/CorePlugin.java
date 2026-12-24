@@ -1601,6 +1601,7 @@ public final class CorePlugin extends JavaPlugin {
                     new NetherAdmissionController(this,getDataFolder().toPath(),
                             database,abyss,regionManager));
             abyss.setNetherAdmission(netherAdmission);
+            getServer().getPluginManager().registerEvents(services.register(AbyssEggs.class,new AbyssEggs(this,abyss,plots,regionManager)),this);
             abyssHolograms=services.register(AbyssHologramService.class,
                     new AbyssHologramService(this,getDataFolder().toPath(),database,netherAdmission));
             crafting.setAbyssItems(abyss.items());
@@ -1609,7 +1610,7 @@ public final class CorePlugin extends JavaPlugin {
             abyssReactors=services.register(AbyssReactorManager.class,
                     new AbyssReactorManager(this,getDataFolder().toPath(),database,plots,abyss.items(),abyss));
             abyssGui=new AbyssGui(this,abyss,abyssReactors,plots);
-            abyssGuideGui=new AbyssGuideGui(this,abyss,abyssGui,plots);
+            abyssGuideGui=new AbyssGuideGui(this,abyss);
             abyssGui.setGuide(abyssGuideGui);
             battlePass=services.register(pl.lokos.core.pass.BattlePassService.class,
                     new pl.lokos.core.pass.BattlePassService(this,database,economy,specialItems,events,regionManager));
@@ -1780,8 +1781,10 @@ public final class CorePlugin extends JavaPlugin {
             abyss.setPassSinks((id,source)->{battlePass.awardExpedition(id,source,20000);journey.verified(id,"abyss",source);{var member=getServer().getPlayer(id);if(member!=null)settlements.worked(member,"abyss",1);}if(source.startsWith("dragon:"))journey.verified(id,"dragon",source);expeditions.verified(id,source);},
                     (id,source)->{battlePass.awardExpedition(id,source,2000);journey.verified(id,"abyss",source);{var member=getServer().getPlayer(id);if(member!=null)settlements.worked(member,"abyss",1);}expeditions.verified(id,source);});
             abyss.setSpecialItems(id->specialItems.signaturesReady()?specialItems.create(id):null);
+            abyss.setDragonKeys((id,place)->{if(inbox!=null)inbox.award(id,place<3?pl.lokos.core.crates.CrateType.PREMIUM:pl.lokos.core.crates.CrateType.ZWYKLA,1)
+                    .whenComplete((done,error)->{if(error!=null)getLogger().log(java.util.logging.Level.WARNING,"Nie zapisano klucza za Smoka dla "+id,error);});});
             abyss.setLairSink((player,lair,stronghold,source)->{
-                java.util.UUID id=player.getUniqueId();armorSets.lair(player);battlePass.awardExpedition(id,source,stronghold?8000:5000);
+                java.util.UUID id=player.getUniqueId();if(!lair.end())armorSets.lair(player);battlePass.awardExpedition(id,source,stronghold?8000:5000);
                 journey.verified(id,"abyss",source);settlements.worked(player,"abyss",1);expeditions.verified(id,source);
             });
             events.setSurvivalMeteor((id,source)->{if(!eventBridge.enabled())journey.verified(id,"meteor",source);});
