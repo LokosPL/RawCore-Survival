@@ -61,7 +61,7 @@ public final class FarmPicker {
             long chosen=look.farms().stream().filter(farm->!farm.skipped(skipped)).count();
             view.put(4,Material.ALLAY_SPAWN_EGG,"&#89E5B0Które farmy zbiera Duszek?",List.of(
                     "&#E8EEF6Znalezione farmy: &#FFE47A"+look.farms().size(),"&#E8EEF6Duszek zbiera z: &#89E5B0"+chosen,
-                    "&#BBC8D7Duszek sam znajduje pola i poznaje, co na nich rośnie.","&#BBC8D7Pola rozdzielone przerwą 2 bloków to osobne farmy."),null);
+                    "&#BBC8D7Duszek sam znajduje pola i poznaje, co na nich rośnie.","&#BBC8D7Osobna farma to pole na innym poziomie,","&#BBC8D7za przerwą 2 bloków albo z inną uprawą za przerwą 1 bloku."),null);
             for(int i=0;i<look.views().size();i++){
                 var farm=look.farms().get(i);var seen=look.views().get(i);boolean on=!farm.skipped(skipped);
                 var lines=new ArrayList<String>();
@@ -71,7 +71,7 @@ public final class FarmPicker {
                 lines.add(seen.loaded()?"&#E8EEF6Gotowe do zbioru: &#FFE47A"+seen.ripe():"&#BBC8D7Podejdź bliżej, aby zobaczyć plony.");
                 if(farm.mixed()){
                     lines.add("&#E8EEF6Rosną: &#FFE47A"+String.join(", ",farm.crops().stream().map(PolishMaterials::name).toList()));
-                    lines.add("&#BBC8D7Uprawy stykają się, więc wybierasz całą farmę naraz.");
+                    lines.add("&#BBC8D7Te uprawy rosną tuż obok siebie, więc wybierasz je razem.");lines.add("&#BBC8D7Zrób między nimi przerwę 1 bloku, a będą osobno.");
                 }else if(farm.crops().isEmpty())lines.add("&#BBC8D7Nic tu jeszcze nie rosło.");
                 lines.add(" ");
                 if(manager){
