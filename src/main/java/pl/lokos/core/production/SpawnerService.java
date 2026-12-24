@@ -223,7 +223,8 @@ public final class SpawnerService implements Listener, AutoCloseable, BuildingSh
             changing.remove(at);
             movingTokens.remove(id);
             refresh.addLast(at);
-            Messages.success(player,"Spawner "+mob.label+" jest aktywny.");
+            Messages.success(player,"Spawner "+mob.label+" stoi. Kliknij go prawym, aby go ulepszyć.");
+            Messages.hint(player,"Zostań do 16 bloków od niego. Pierwsze moby pojawią się za "+interval(stored)+" s.");
         }));
     }
 

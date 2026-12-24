@@ -54,6 +54,7 @@ import pl.lokos.core.market.MarketOrdersState;
 import pl.lokos.core.plots.FarmerActivity;
 import pl.lokos.core.plots.PlotEconomy;
 import pl.lokos.core.plots.PlotIndustry;
+import pl.lokos.core.plots.SellerSetup;
 import pl.lokos.core.plots.PlotIndustry.Facing;
 import pl.lokos.core.plots.PlotIndustry.Kind;
 import pl.lokos.core.plots.PlotIndustry.Metric;
@@ -333,6 +334,8 @@ public final class IndustryService implements Listener,AutoCloseable {
             if(!player.isOnline())return;
             Messages.success(player,"Postawiono: "+kind.label()+". Kliknij prawym, aby otworzyć ustawienia.");
             if(kind==Kind.LEJ||kind==Kind.FILTR)Messages.hint(player,"Przesuwa materiały "+facing.label()+".");
+            // A finished set-up needs no message for every next hopper.
+            if(kind==Kind.SPRZEDAWCA||kind==Kind.PORT||setup(id).next()!=null)tellNext(player,id);
         }));
     }
     @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=true)
@@ -445,6 +448,7 @@ public final class IndustryService implements Listener,AutoCloseable {
         var plot=plots.state().plots().get(id);
         if(plot==null||!plots.mayManage(player,plot)){Messages.error(player,"Ustawienia zmienia właściciel albo zarządca.");return;}
         if(!changing.add(id)){Messages.info(player,"Poprzednia zmiana jeszcze się zapisuje.");return;}
+        var before=setup(id).next();
         plots.industry(old->{
             var current=old.plots().get(id);
             if(current==null)throw new IllegalArgumentException("Ta działka już nie istnieje.");
@@ -452,8 +456,107 @@ public final class IndustryService implements Listener,AutoCloseable {
         }).whenComplete((ok,error)->main(()->{
             changing.remove(id);
             if(error!=null)explain(player,error,"Nie udało się zapisać. Spróbuj ponownie.");
+            else if(player.isOnline()&&plots.state().plots().containsKey(id)){
+                // Only a finished step moves the guide forward; ordinary price changes stay silent.
+                var after=setup(id).next();
+                if(before!=null&&(after==null||after.ordinal()>before.ordinal()))tellNext(player,id);
+            }
             menus.refresh(player);
         }));
+    }
+
+    // ---- step by step guide ----------------------------------------------------------------------------------------
+
+    private SellerSetup setup(String id){
+        var plot=plots.state().plots().get(id);
+        return new SellerSetup(plots.state().meta(id).industry(),plot==null?java.util.Map.of():plot.warehouse());
+    }
+    /** One chat message with the next missing thing; a click opens the whole guide. Quiet on plots without a seller or a port. */
+    private void tellNext(Player player,String id){
+        var setup=setup(id);var step=setup.next();
+        String button=" &#70D6E8[Pokaż wszystkie kroki]";
+        var line=step==null?"&#89E5B0AutoSprzedawca jest gotowy i sprzedaje."+button
+                :"&#FFE47AKrok "+step.number()+" z 7: &#E8EEF6"+step.title()+". &#BBC8D7"+how(id,setup,step).getFirst()+button;
+        player.sendMessage(pl.lokos.core.helpers.Colors.color(line).clickEvent(net.kyori.adventure.text.event.ClickEvent.callback(
+                audience->{if(audience instanceof Player reader&&reader.isOnline()&&reader.getUniqueId().equals(player.getUniqueId()))guide(reader,id);},
+                net.kyori.adventure.text.event.ClickCallback.Options.builder().uses(net.kyori.adventure.text.event.ClickCallback.UNLIMITED_USES)
+                        .lifetime(java.time.Duration.ofMinutes(30)).build())));
+    }
+    private static String names(List<String> materials){
+        return String.join(", ",materials.stream().limit(3).map(IndustryService::name).toList())+(materials.size()>3?" i inne":"");
+    }
+    private static String place(PlotIndustry industry,Kind kind){
+        return industry.devices().entrySet().stream().filter(e->e.getValue().kind()==kind).map(e->Pos.parse(e.getKey()))
+                .map(at->at.x()+", "+at.y()+", "+at.z()).findFirst().orElse("brak");
+    }
+    /** What exactly to do now. The first line stands alone in the chat message. */
+    private List<String> how(String id,SellerSetup setup,SellerSetup.Step step){
+        var industry=plots.state().meta(id).industry();
+        return switch(step){
+            case SELLER->List.of("Zrób go w /crafting → Działkowe i postaw na działce.","Na działce może stać tylko jeden.");
+            case PORT->List.of("Zrób go w /crafting → Działkowe i postaw tak, aby dotykał AutoSprzedawcy.",
+                    "Wygląda jak beczka. Bierze towar z magazynu działki","i podaje go do AutoSprzedawcy.");
+            case LINE->List.of("Przestaw port tuż obok AutoSprzedawcy albo połącz je lejami transportowymi.",
+                    "Port stoi na: "+place(industry,Kind.PORT),"AutoSprzedawca stoi na: "+place(industry,Kind.SPRZEDAWCA),
+                    "Wylot każdego leja ma wskazywać następny lej,","a ostatniego AutoSprzedawcę. Zwykłe leje nie działają.");
+            case PORT_MATERIAL->List.of("Kliknij port prawym i wybierz, co ma wysyłać, np. żelazo.","Możesz wybrać kilka materiałów.");
+            case RULE->setup.blocked().isEmpty()
+                    ?List.of("Port wysyła: "+names(setup.sent())+". Dodaj to samo w AutoSprzedawcy.","Potem ustaw, komu i za ile ma sprzedawać.")
+                    :List.of("Lej filtrujący nie przepuszcza: "+names(setup.blocked())+". Kliknij go i wybierz ten materiał.");
+            case STOCK->List.of("W magazynie brakuje: "+names(setup.ready())+". Włóż towar przez /dzialka → Magazyn.",
+                    "Towar w zwykłej skrzyni się nie sprzeda.","Minimalny zapas też zostaje na działce.");
+            case ENABLED->List.of("Kliknij AutoSprzedawcę prawym i włącz sprzedaż.","Od tej chwili sam bierze towar z magazynu.");
+        };
+    }
+    private static Material icon(SellerSetup.Step step){
+        return switch(step){case SELLER->Material.BLAST_FURNACE;case PORT->Material.BARREL;case LINE->Material.HOPPER;case PORT_MATERIAL->Material.IRON_INGOT;
+            case RULE->Material.NAME_TAG;case STOCK->Material.CHEST;case ENABLED->Material.LEVER;};
+    }
+    private static String clickText(SellerSetup.Step step){
+        return switch(step){case SELLER,PORT->"Kliknij, aby otworzyć /crafting";case LINE->"Kliknij, aby zobaczyć drogę materiałów";case PORT_MATERIAL->"Kliknij, aby wybrać materiał";
+            case RULE->"Kliknij, aby dodać materiał";case STOCK->"Kliknij, aby otworzyć magazyn";case ENABLED->"Kliknij, aby włączyć";};
+    }
+    public void guide(Player player,String id){
+        menus.open(player,45,"AutoSprzedawca krok po kroku",view->{
+            Open now=open(player,id);var setup=setup(id);var next=setup.next();
+            long ready=java.util.Arrays.stream(SellerSetup.Step.values()).filter(setup::done).count();
+            view.put(4,next==null?Material.LIME_DYE:Material.WRITABLE_BOOK,next==null?"&#89E5B0Wszystko gotowe":"&#FFE47ACo teraz zrobić?",next==null
+                    ?List.of("&#BBC8D7AutoSprzedawca sam bierze towar i go sprzedaje.","&#BBC8D7Pieniądze dostaje właściciel działki.")
+                    :List.of("&#E8EEF6Gotowe: &#FFE47A"+ready+" z 7","&#E8EEF6Następny krok: &#FFE47A"+next.title(),"&#BBC8D7To okno odświeża się samo."),null);
+            for(var step:SellerSetup.Step.values()){
+                boolean done=setup.done(step),current=step==next;
+                boolean allowed=now.manager()||step!=SellerSetup.Step.RULE&&step!=SellerSetup.Step.PORT_MATERIAL&&step!=SellerSetup.Step.ENABLED;
+                var lines=new ArrayList<String>();
+                lines.add(done?"&#89E5B0Zrobione":current?"&#FFB366Zrób to teraz":"&#BBC8D7Później");
+                if(!done){
+                    if(current)for(String line:how(id,setup,step))lines.add("&#E8EEF6"+line);
+                    lines.add(!current?"&#BBC8D7Najpierw dokończ wcześniejsze kroki.":allowed?"&#70D6E8"+clickText(step):"&#FF727FZrobi to właściciel albo zarządca.");
+                }
+                view.put(18+step.number(),icon(step),(done?"&#89E5B0✔ ":current?"&#FFE47A➤ ":"&#BBC8D7")+step.number()+". "+step.title(),lines,
+                        current&&allowed?(p,c)->act(p,id,step):null);
+            }
+            view.put(39,Material.EMERALD,"&#FFE47AJak szybciej sprzedać?",List.of(
+                    "&#E8EEF6Rynek graczy: &#BBC8D7czeka na zamówienie kupna innego gracza.","&#BBC8D7Niższa cena sprzeda się szybciej.",
+                    "&#E8EEF6Skup serwera: &#BBC8D7nie czeka na gracza, kupuje co 5 minut,","&#BBC8D7ale płaci 20% ceny bazowej, do "+money(PlotIndustry.SERVER_DAY_CENTS)+" dziennie.",
+                    "&#BBC8D7Zmienisz to, klikając materiał w AutoSprzedawcy."),null);
+            if(now.industry().seller().placed())view.put(41,Material.BLAST_FURNACE,"&#FFB366Panel AutoSprzedawcy",List.of("&#70D6E8Kliknij, aby otworzyć"),(p,c)->seller(p,id));
+            view.back(40,"Wróć do przemysłu",p->centre(p,id));
+        });
+    }
+    private void act(Player player,String id,SellerSetup.Step step){
+        var industry=plots.state().meta(id).industry();
+        switch(step){
+            case SELLER,PORT->player.performCommand("crafting");
+            case LINE->industry.devices().entrySet().stream().filter(e->e.getValue().kind()==Kind.PORT).findFirst()
+                    .ifPresent(e->{player.closeInventory();trail(player,id,Pos.parse(e.getKey()));});
+            case PORT_MATERIAL->industry.devices().entrySet().stream().filter(e->e.getValue().kind()==Kind.PORT)
+                    .map(e->Pos.parse(e.getKey())).filter(at->industry.receivers(at,null).stream()
+                            .anyMatch(to->industry.devices().get(to.key())!=null&&industry.devices().get(to.key()).kind()==Kind.SPRZEDAWCA))
+                    .findFirst().ifPresent(at->device(player,id,at));
+            case RULE->{if(setup(id).blocked().isEmpty())add(player,id);else devices(player,id,false);}
+            case STOCK->plots.show(player,id,"warehouse:0");
+            case ENABLED->change(player,id,i->i.withSeller(i.seller().withEnabled(true)));
+        }
     }
     private void explain(Player player,Throwable error,String otherwise){
         Throwable cause=error;
@@ -481,7 +584,7 @@ public final class IndustryService implements Listener,AutoCloseable {
             var seller=industry.seller();String trouble=sellerProblem(id,industry);
             view.put(16,Material.BLAST_FURNACE,"&#FFB366AutoSprzedawca",seller.placed()?List.of("&#E8EEF6Poziom: &#FFE47A"+seller.level()+"/5",
                     "&#E8EEF6Stan: "+(trouble==null?"&#89E5B0pracuje":"&#FF727Fstoi"),"&#BBC8D7"+(trouble==null?"Sprzedaje wybrane materiały.":trouble),"&#70D6E8Kliknij, aby otworzyć")
-                    :List.of("&#BBC8D7Sam sprzedaje nadwyżki z magazynu.","&#FF727FNie stoi jeszcze na działce.","&#BBC8D7Recepta: /crafting → Działkowe."),seller.placed()?(p,c)->seller(p,id):null);
+                    :List.of("&#BBC8D7Sam sprzedaje nadwyżki z magazynu.","&#FF727FNie stoi jeszcze na działce.","&#70D6E8Kliknij, aby zobaczyć, jak zacząć krok po kroku"),(p,c)->{if(plots.state().meta(id).industry().seller().placed())seller(p,id);else guide(p,id);});
             long bad=industry.devices().entrySet().stream().filter(e->e.getValue().kind()!=Kind.SPRZEDAWCA&&industry.problem(Pos.parse(e.getKey()),at->generator(id,at))!=null).count();
             long lines=industry.devices().size()-industry.count(Kind.SPRZEDAWCA);
             view.put(28,Material.HOPPER,"&#9CF2FFLinie transportowe",List.of("&#E8EEF6Urządzenia: &#FFE47A"+lines,
@@ -581,6 +684,7 @@ public final class IndustryService implements Listener,AutoCloseable {
                 if(device.kind()==Kind.PORT&&click.isRightClick())reserve(p,id,material,q->device(q,id,at));
                 else change(p,id,i->i.toggleFilter(at,material));
             });
+            view.put(50,Material.WRITABLE_BOOK,"&#9CF2FFAutoSprzedawca krok po kroku",List.of("&#BBC8D7Zobacz, co już działa i czego brakuje.","&#70D6E8Kliknij, aby otworzyć"),(p,c)->guide(p,id));
             view.back(49,"Wróć do listy",p->devices(p,id,false));
         });
     }
@@ -692,6 +796,10 @@ public final class IndustryService implements Listener,AutoCloseable {
             if(seller.history().isEmpty())history.add("&#BBC8D7Nic jeszcze nie sprzedano.");
             for(var sale:seller.history().subList(0,Math.min(level>=5?PlotIndustry.MAX_HISTORY:9,seller.history().size())))
                 history.add("&#BBC8D7"+when(sale.at())+" &#E8EEF6"+sale.amount()+"× "+name(sale.material())+" &#89E5B0+"+money(sale.cents())+" &#BBC8D7("+(sale.server()?"serwer":sale.buyer())+")");
+            var setup=setup(id);var step=setup.next();
+            view.put(40,step==null?Material.LIME_CONCRETE:Material.ORANGE_CONCRETE,step==null?"&#89E5B0Wszystko gotowe":"&#FFB366Co teraz zrobić?",step==null
+                    ?List.of("&#BBC8D7Masz wszystko, czego potrzebuje AutoSprzedawca.","&#70D6E8Kliknij, aby zobaczyć kroki")
+                    :List.of("&#E8EEF6Krok "+step.number()+" z 7: &#FFE47A"+step.title(),"&#BBC8D7"+how(id,setup,step).getFirst(),"&#70D6E8Kliknij, aby zobaczyć wszystkie kroki"),(p,c)->guide(p,id));
             view.put(41,Material.WRITABLE_BOOK,"&#9CF2FFOstatnie sprzedaże",history,null);
             var stats=new ArrayList<String>(List.of("&#E8EEF6Sprzedane sztuki: &#FFE47A"+seller.items(),"&#E8EEF6Od graczy: &#89E5B0"+money(seller.marketCents()),"&#E8EEF6Od serwera: &#89E5B0"+money(seller.serverCents()),
                     "&#E8EEF6Skup dzisiaj: &#FFE47A"+money(seller.paidToday(IncomeBudget.day(time)))+" z "+money(PlotIndustry.SERVER_DAY_CENTS)));

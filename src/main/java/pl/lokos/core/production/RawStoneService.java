@@ -196,6 +196,14 @@ public final class RawStoneService implements Listener,AutoCloseable,PlotsManage
             power.put(pos,new Power((int)stored[1],stored[2]));
             delay(pos,level);
             queue.addLast(pos);
+            Player owner=event.getPlayer();
+            var home=plots.state().plots().get(plot.id());
+            if(owner.isOnline()&&home!=null){
+                Messages.success(owner,"Generator RawStone stoi. Kliknij go prawym, aby otworzyć panel.");
+                String shortage=power.get(pos).fuel()>0?null:coalShortage(devices.get(pos),home);
+                Messages.hint(owner,shortage==null?"Sam weźmie węgiel z magazynu działki. Urobek też trafi do magazynu."
+                        :shortage+" Włóż węgiel przez /dzialka → Magazyn, a generator ruszy sam.");
+            }
         }));
     }
 
