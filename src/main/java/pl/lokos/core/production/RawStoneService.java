@@ -54,7 +54,12 @@ public final class RawStoneService implements Listener,AutoCloseable,PlotsManage
     private record Progress(long blocks,boolean bonus,boolean newReceipt) {}
     private final Map<Pos,Device> devices=new HashMap<>();
     private final Map<Pos,Long> deadlines=new HashMap<>();
-    private final DeviceHolograms holograms=new DeviceHolograms();
+    private final DeviceHolograms holograms;
+    private DeviceModels models;
+    DeviceHolograms holograms(){return holograms;}
+    /** Placed machines shown as 3D models; without it they look like barrels. */
+    public void models(DeviceModels value){models=value;}
+    DeviceModels models(){return models;}
     private final Map<Pos,Long> hologramFrames=new HashMap<>();
     private final ArrayDeque<Pos> queue=new ArrayDeque<>();
     private final Set<Pos> busy=new HashSet<>();
@@ -74,6 +79,7 @@ public final class RawStoneService implements Listener,AutoCloseable,PlotsManage
     public RawStoneService(JavaPlugin plugin,DatabaseExecutor database,PlotsManager plots,
                            SpecialItemService items,MarketService market,EconomyManager economy,Predicate<Player> active){
         this.plugin=plugin;this.database=database;this.plots=plots;this.items=items;this.market=market;this.economy=economy;this.active=active;
+        holograms=new DeviceHolograms(plugin);
         plots.ready().thenRun(()->main(plots::retireRawStoneFragments));
         database.query("rawstone_load",sql->{
             var results=new java.util.LinkedHashMap<Device,Power>();
@@ -253,7 +259,7 @@ public final class RawStoneService implements Listener,AutoCloseable,PlotsManage
     private void updateHologram(Device device,Block block,boolean registered,Power supply,boolean healthy,long now){
         Pos at=device.pos();
         if(block==null)return;
-        if(!registered){holograms.hide(block);return;}
+        if(!registered){holograms.hide(block);if(models!=null)models.hide(block);return;}
         long frame=now/1000L;
         if(hologramFrames.getOrDefault(at,-1L)==frame)return;
         hologramFrames.put(at,frame);
@@ -261,6 +267,7 @@ public final class RawStoneService implements Listener,AutoCloseable,PlotsManage
                 :supply.tray().full()?"&#FF727F● Zapchany, magazyn pełny"
                 :supply.tray().minutes()>0?"&#FFB366● Korek "+supply.tray().minutes()+"/"+RawStoneTray.MINUTES
                 :!healthy?"&#FFB366● Krótka przerwa":"&#89E5B0● Kopie"+(supply.fuel()<=30?" &#FFB366• węgiel "+supply.fuel()+" min":"");
+        if(models!=null)models.show(block,DeviceModels.Look.GENERATOR,supply.fuel()>0&&!supply.tray().full());
         holograms.show(block,"&#FFE47AGenerator "+levels(device.tier())+"\n"+status);
     }
 
@@ -672,7 +679,7 @@ public final class RawStoneService implements Listener,AutoCloseable,PlotsManage
             power.remove(at);
             produced.remove(at);
             fuelRetry.remove(at);
-            hologramFrames.remove(at);holograms.hide(block);
+            hologramFrames.remove(at);holograms.hide(block);if(models!=null)models.hide(block);
             plots.rawStoneWarehouse(device.plot(),device.owner(),Map.of(),Map.of(),productionPoints(device.plot()),(sql,before,after)->{});
             if(loaded(at)!=null&&device.id().toString().equals(tag(block,ID))){
                 Block output=block.getRelative(0,1,0);

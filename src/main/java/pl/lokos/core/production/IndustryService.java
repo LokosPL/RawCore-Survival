@@ -93,13 +93,14 @@ public final class IndustryService implements Listener,AutoCloseable {
     private boolean moving,closed,hooked;
     private final TreasuryService treasury;
     private final FarmPicker farms;
-    private final DeviceHolograms holograms=new DeviceHolograms();
+    private final DeviceHolograms holograms;
+    private Set<Block> labelled=Set.of();
     public TreasuryService treasury(){return treasury;}
 
     public IndustryService(JavaPlugin plugin,PlotsManager plots,SpecialItemService items,EconomyManager economy,Supplier<MarketOrdersService> orders,
                            RawStoneService rawStone,SpawnerService spawners,Predicate<Player> active){
         this.plugin=plugin;this.plots=plots;this.items=items;this.economy=economy;this.orders=orders;
-        this.rawStone=rawStone;this.spawners=spawners;this.active=active;
+        this.rawStone=rawStone;this.spawners=spawners;this.active=active;holograms=rawStone.holograms();
         menus=new ProductionMenu(plugin,active);
         rawStone.menus(menus,this::centre);
         spawners.menus(menus,this::centre);
@@ -116,6 +117,7 @@ public final class IndustryService implements Listener,AutoCloseable {
         tasks.add(scheduler.runTaskTimer(plugin,this::sell,260L,100L));
         tasks.add(scheduler.runTaskTimer(plugin,this::reconcile,600L,600L));
         tasks.add(scheduler.runTaskTimer(plugin,this::labels,100L,20L));
+        tasks.add(scheduler.runTaskTimer(plugin,this::looks,110L,40L));
     }
 
     // ---- movement and sales --------------------------------------------------------------------------------------
@@ -732,7 +734,37 @@ public final class IndustryService implements Listener,AutoCloseable {
                 shown.add(block);holograms.show(block,text);
             }
         }
-        holograms.keep(shown);
+        for(Block block:labelled)if(!shown.contains(block))holograms.hide(block);
+        labelled=shown;
+    }
+    /** The core and the devices of every plot near a player, also of the neighbour's, as 3D models. */
+    private void looks(){
+        var models=rawStone.models();
+        if(closed||models==null||!plots.ready().isDone()||plots.ready().isCompletedExceptionally())return;
+        var watched=new HashMap<String,List<org.bukkit.Location>>();
+        for(Player player:Bukkit.getOnlinePlayers())watched.computeIfAbsent(player.getWorld().getUID().toString(),world->new ArrayList<>()).add(player.getLocation());
+        for(var plot:plots.state().plots().values()){
+            var players=watched.get(plot.world());
+            if(players==null)continue;
+            double reach=plot.size()/2d+48;
+            if(players.stream().noneMatch(at->Math.abs(at.getX()-plot.x())<reach&&Math.abs(at.getZ()-plot.z())<reach))continue;
+            World world=players.getFirst().getWorld();
+            if(world.isChunkLoaded(plot.x()>>4,plot.z()>>4)){
+                Block core=world.getBlockAt(plot.x(),plot.y(),plot.z());
+                if(core.getType()==Material.LODESTONE)models.show(core,DeviceModels.Look.CORE,true);
+            }
+            var industry=plots.state().meta(plot.id()).industry();
+            for(var entry:industry.devices().entrySet()){
+                Pos at=Pos.parse(entry.getKey());Kind kind=entry.getValue().kind();
+                if(kind.retired()||!world.isChunkLoaded(at.x()>>4,at.z()>>4))continue;
+                Block block=world.getBlockAt(at.x(),at.y(),at.z());
+                if(kind(block)!=kind)continue;
+                boolean seller=kind==Kind.SPRZEDAWCA;
+                models.show(block,seller?DeviceModels.Look.SELLER:DeviceModels.Look.PORT,seller
+                        ?industry.seller().enabled()&&!industry.seller().rules().isEmpty()&&industry.jam()==null&&sellerProblem(plot.id(),industry)==null
+                        :industry.seller().placed()&&!entry.getValue().filters().isEmpty()&&industry.jam()==null);
+            }
+        }
     }
     /** Goods wait for a buyer, or something was sold in the last minute. */
     private static boolean selling(PlotIndustry.Seller seller){
@@ -1108,5 +1140,5 @@ public final class IndustryService implements Listener,AutoCloseable {
     }
 
     private void main(Runnable action){if(!closed&&plugin.isEnabled())Bukkit.getScheduler().runTask(plugin,()->{if(!closed)action.run();});}
-    @Override public void close(){closed=true;tasks.forEach(BukkitTask::cancel);menus.close();holograms.close();}
+    @Override public void close(){closed=true;tasks.forEach(BukkitTask::cancel);menus.close();}
 }

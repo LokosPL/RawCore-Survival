@@ -577,6 +577,7 @@ public final class CorePlugin extends JavaPlugin {
     private pl.lokos.core.rtp.RtpTransferService rtpTransferService;
     private pl.lokos.core.production.SpawnerService spawnerService;
     private pl.lokos.core.production.RawStoneService rawStoneService;
+    private pl.lokos.core.production.DeviceModels deviceModels;
     private pl.lokos.core.production.IndustryService industryService;
     private pl.lokos.core.crates.KeyRain keyRain;
     private pl.lokos.core.onboarding.StarterKitService starterKits;
@@ -2513,6 +2514,9 @@ public final class CorePlugin extends JavaPlugin {
             getServer().getScheduler().runTaskTimer(this,spawnerService::tick,20L,10L);
             rawStoneService=new pl.lokos.core.production.RawStoneService(this,database,plots,specialItems,marketService,economy,canTravel);
             plots.rawStoneUpgrades(rawStoneService);
+            deviceModels=new pl.lokos.core.production.DeviceModels(this,player->eventResourcePack!=null&&eventResourcePack.modelsReady(player));
+            rawStoneService.models(deviceModels);
+            getServer().getPluginManager().registerEvents(deviceModels,this);
             getServer().getPluginManager().registerEvents(rawStoneService,this);
             getServer().getScheduler().runTaskTimer(this,rawStoneService::tick,20L,2L);
             industryService=new pl.lokos.core.production.IndustryService(this,plots,specialItems,economy,()->marketOrders,rawStoneService,spawnerService,canTravel);
@@ -3223,6 +3227,7 @@ public final class CorePlugin extends JavaPlugin {
         if(keyRain!=null)keyRain.close();
         if(spawnerService!=null)spawnerService.close();
         if(rawStoneService!=null)rawStoneService.close();
+        if(deviceModels!=null)deviceModels.close();
         buildingShop=null;buildingShopMenu=null;
         if(marketService!=null)marketService.close();
         if(abyssGuideGui!=null)abyssGuideGui.close();
