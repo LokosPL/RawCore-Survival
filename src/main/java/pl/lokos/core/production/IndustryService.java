@@ -903,10 +903,10 @@ public final class IndustryService implements Listener,AutoCloseable {
         for(var pile:piles)out.add("&#FFE47A"+name(pile.material())+" &#BBC8D7• skup zapłaci &#89E5B0"+money(pile.cents()));
         return out;
     }
-    /** All 31 storable materials, the most expensive first; chosen ones shine. A port also shows the reserve that stays in the warehouse. */
+    /** All materials that can be sold, the most expensive first; chosen ones shine. A port also shows the reserve that stays in the warehouse. */
     private static void materials(ProductionMenu.View view,Open now,java.util.Collection<String> chosen,boolean port,Pick pick){
         int slot=9;
-        for(String material:PlotEconomy.depositMaterials().stream()
+        for(String material:PlotEconomy.tradeMaterials().stream()
                 .sorted(java.util.Comparator.comparingDouble(IndustryService::unit).reversed().thenComparing(IndustryService::name)).toList()){
             boolean on=chosen.contains(material);
             var lines=new ArrayList<String>();
