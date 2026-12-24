@@ -81,15 +81,19 @@ public final class ToolAbilities implements Listener {
     // ---- shovel ----------------------------------------------------------------------------------------------------
     private void dig(Player p,Block block){
         BlockFace face=p.getTargetBlockFace(6);if(face==null)return;
-        float hardness=block.getType().getHardness();
+        float hardness=block.getType().getHardness();int rise=lowest(block.getY(),(int)Math.floor(p.getLocation().getY()+.2))-block.getY()+1;
         for(int a=-1;a<=1;a++)for(int b=-1;b<=1;b++){
-            if(a==0&&b==0)continue;
-            Block next=face.getModY()!=0?block.getRelative(a,0,b):face.getModX()!=0?block.getRelative(0,a,b):block.getRelative(a,b,0);
+            // Into a wall a is the height; down or up only the clicked layer is dug.
+            Block next=face.getModY()!=0?block.getRelative(a,0,b):face.getModX()!=0?block.getRelative(0,a+rise,b):block.getRelative(b,a+rise,0);
+            if(next.equals(block))continue;
             Material type=next.getType();
             if(!Tag.MINEABLE_SHOVEL.isTagged(type)||type==Material.FARMLAND||type.getHardness()>hardness+.2f)continue;
             if(!held(p).equals("lopata_odkrywcy")||!ToolSweep.breakBlock(p,next))return;
         }
     }
+
+    /** The lowest of the three rows dug in a wall: around the clicked block, but never under it and never under the feet of the player. */
+    static int lowest(int clicked,int feet){return clicked<=feet?clicked:Math.max(clicked-1,feet);}
 
     // ---- magnet ----------------------------------------------------------------------------------------------------
     /** Four times a second: loot without an owner that no other player is nearer to flies to the hand. */

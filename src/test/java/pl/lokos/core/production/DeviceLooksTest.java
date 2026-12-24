@@ -8,35 +8,28 @@ import java.util.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class DeviceLooksTest {
-    private static BlockFace front(BlockFace own,Map<BlockFace,Integer> room,BlockFace... neighbours){
-        return DeviceModels.front(own,face->room.getOrDefault(face,0),Set.of(neighbours)::contains);
+    private static BlockFace front(BlockFace own,Map<BlockFace,Integer> room,Map<BlockFace,Integer> votes){
+        return DeviceModels.front(own,face->room.getOrDefault(face,0),votes);
     }
-    @Test void aMachineLooksWhereItWasTurnedOrIntoTheRoom(){
-        assertEquals(BlockFace.WEST,front(BlockFace.WEST,Map.of(BlockFace.WEST,1,BlockFace.SOUTH,2)));
-        assertEquals(BlockFace.NORTH,front(BlockFace.WEST,Map.of(BlockFace.NORTH,2)),"The chosen side is walled in");
-        assertEquals(BlockFace.EAST,front(BlockFace.UP,Map.of(BlockFace.EAST,2,BlockFace.SOUTH,1)));
-        assertEquals(BlockFace.SOUTH,front(BlockFace.UP,Map.of()),"Nothing is free, so nobody sees it anyway");
+    @Test void aSingleMachineLooksWhereItWasTurnedOrIntoTheRoom(){
+        assertEquals(BlockFace.WEST,front(BlockFace.WEST,Map.of(BlockFace.WEST,1,BlockFace.SOUTH,2),Map.of()));
+        assertEquals(BlockFace.NORTH,front(BlockFace.WEST,Map.of(BlockFace.NORTH,2),Map.of()),"The chosen side is walled in");
+        assertEquals(BlockFace.EAST,front(BlockFace.UP,Map.of(BlockFace.EAST,2,BlockFace.SOUTH,1),Map.of()));
+        assertEquals(BlockFace.SOUTH,front(BlockFace.UP,Map.of(),Map.of()),"Nothing is free, so nobody sees it anyway");
     }
-    @Test void machinesInARowLookAcrossItAlsoAtItsEnds(){
-        // A row along north-south, free on the east side; the last machine also has free space behind the end of the row.
-        assertEquals(BlockFace.EAST,front(BlockFace.UP,Map.of(BlockFace.EAST,2),BlockFace.NORTH,BlockFace.SOUTH));
-        assertEquals(BlockFace.EAST,front(BlockFace.UP,Map.of(BlockFace.EAST,2,BlockFace.SOUTH,2),BlockFace.NORTH));
+    @Test void machinesInTwoRowsLookOutwardsAlsoAtTheEnds(){
+        // Two rows of five, back to back, all placed facing west: five are free on the south, five on the north, two at each end.
+        var votes=Map.of(BlockFace.SOUTH,5,BlockFace.NORTH,5,BlockFace.WEST,2,BlockFace.EAST,2);
+        assertEquals(BlockFace.SOUTH,front(BlockFace.WEST,Map.of(BlockFace.SOUTH,2),votes),"The middle of the front row");
+        assertEquals(BlockFace.SOUTH,front(BlockFace.WEST,Map.of(BlockFace.SOUTH,1,BlockFace.WEST,2),votes),"Its end");
+        assertEquals(BlockFace.NORTH,front(BlockFace.WEST,Map.of(BlockFace.NORTH,2,BlockFace.EAST,2),votes),"The end of the back row");
     }
-    @Test void labelsNeverCoverEachOtherAndTheOneInTheCrosshairWins(){
-        var views=new ArrayList<DeviceHolograms.View>();
-        for(int i=0;i<10;i++)views.add(DeviceHolograms.view(i-4.2,-1,3,0f,0f,1.1,.25,false)); // a row of generators, one block apart
-        var shown=DeviceHolograms.apart(views);
-        assertTrue(shown.contains(4),"The label straight ahead: "+shown);
-        assertTrue(shown.size()>=3&&shown.size()<10,shown.toString());
-        for(int a:shown)for(int b:shown)if(a!=b)assertFalse(views.get(a).covers(views.get(b)));
-        assertEquals(Set.of(),DeviceHolograms.apart(List.of()));
-    }
-    @Test void aShownLabelDoesNotFlicker(){
-        var left=DeviceHolograms.view(-.31,-1,3,0f,0f,1.1,.25,true);var right=DeviceHolograms.view(.29,-1,3,0f,0f,1.1,.25,false);
-        assertEquals(Set.of(0),DeviceHolograms.apart(List.of(left,right)));
-        // Turning clearly towards the other device changes them. Yaw grows to the right (west) when looking south.
-        left=DeviceHolograms.view(-.31,-1,3,-20f,0f,1.1,.25,true);right=DeviceHolograms.view(.29,-1,3,-20f,0f,1.1,.25,false);
-        assertEquals(Set.of(1),DeviceHolograms.apart(List.of(left,right)));
+    @Test void aLabelStaysWhileItIsBeingRead(){
+        var eye=new org.bukkit.util.Vector(0,1.62,0);var text=new org.bukkit.util.Vector(0,1.28,3);
+        java.util.function.BiFunction<Double,Double,Boolean> reads=(right,up)->DeviceHolograms.reads(eye,new org.bukkit.util.Vector(right,1.43-1.62+up,3).normalize(),text);
+        assertTrue(reads.apply(0d,0d));assertTrue(reads.apply(.45,.1));
+        assertFalse(reads.apply(1d,0d),"The next device in the row");assertFalse(reads.apply(0d,1d),"The wall behind it");
+        assertFalse(DeviceHolograms.reads(eye,new org.bukkit.util.Vector(0,0,-1),text),"Behind the back");
     }
     @Test void everyLookAndPartIsInTheResourcePack(){
         Path pack=Path.of("../RawCore-Network/resourcepack/source/assets/core");

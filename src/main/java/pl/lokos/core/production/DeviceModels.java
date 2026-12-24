@@ -103,24 +103,38 @@ public final class DeviceModels implements Listener,AutoCloseable {
     // ---- which side is the front ------------------------------------------------------------------------------------------
     private BlockFace front(Block block,Look look){
         if(look==Look.CORE)return BlockFace.SOUTH;
-        BlockFace own=block.getBlockData() instanceof Directional directional?directional.getFacing():BlockFace.UP;
-        return front(own,side->{
-            int room=0;
-            while(room<2&&block.getRelative(side,room+1).isPassable())room++;
-            return room;
-        },side->devices.containsKey(block.getRelative(side)));
+        var row=row(block,look);var votes=new EnumMap<BlockFace,Integer>(BlockFace.class);
+        if(row.size()>1)for(Block at:row)for(BlockFace side:SIDES)if(room(at,side)>0)votes.merge(side,1,Integer::sum);
+        return front(block.getBlockData() instanceof Directional directional?directional.getFacing():BlockFace.UP,side->room(block,side),votes);
+    }
+    private static int room(Block block,BlockFace side){
+        int room=0;
+        while(room<2&&block.getRelative(side,room+1).isPassable())room++;
+        return room;
+    }
+    /** Machines of one kind that touch each other on the same floor. */
+    private Set<Block> row(Block start,Look look){
+        var row=new LinkedHashSet<Block>(List.of(start));var open=new ArrayDeque<Block>(row);
+        while(!open.isEmpty()&&row.size()<32){
+            Block now=open.poll();
+            for(BlockFace side:SIDES){
+                Block next=now.getRelative(side);var device=devices.get(next);
+                if(device!=null&&device.look==look&&row.add(next))open.add(next);
+            }
+        }
+        return row;
     }
     /**
-     * The side the machine was placed with, if there is room in front of it. A barrel placed from above has no such side: then the
-     * freest one, and machines standing in a row look across the row, all to the same side.
+     * A single machine looks where it was placed, or into the freest side when it is walled in or was placed from above. Machines
+     * that touch vote: each one looks to its free side that most of them have, so a row never has a machine turned sideways at its end.
      */
-    static BlockFace front(BlockFace own,ToIntFunction<BlockFace> room,Predicate<BlockFace> neighbour){
+    static BlockFace front(BlockFace own,ToIntFunction<BlockFace> room,Map<BlockFace,Integer> votes){
         boolean side=own.getModY()==0;
-        if(side&&room.applyAsInt(own)>0)return own;
+        if(votes.isEmpty()&&side&&room.applyAsInt(own)>0)return own;
         BlockFace best=side?own:BlockFace.SOUTH;int most=0;
         for(BlockFace face:SIDES){
             int free=room.applyAsInt(face);if(free==0)continue;
-            int score=free*2-(neighbour.test(face.getOppositeFace())?1:0);
+            int score=votes.getOrDefault(face,0)*3+free;
             if(score>most){most=score;best=face;}
         }
         return best;

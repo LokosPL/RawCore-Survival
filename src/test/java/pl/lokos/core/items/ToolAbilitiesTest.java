@@ -52,4 +52,11 @@ class ToolAbilitiesTest {
         assertFalse(logs.isEmpty());assertTrue(logs.size()<ToolAbilities.TREE+27);
         assertTrue(logs.stream().allMatch(log->Math.abs(log.getX())<=ToolAbilities.TREE_RADIUS&&Math.abs(log.getZ())<=ToolAbilities.TREE_RADIUS));
     }
+    @Test void theShovelLeavesTheFloorAlone(){
+        int feet=64;
+        assertEquals(64,ToolAbilities.lowest(64,feet),"The lower block of a wall: it and two above");
+        assertEquals(64,ToolAbilities.lowest(65,feet),"The block at the eyes: the same three rows");
+        assertEquals(65,ToolAbilities.lowest(66,feet),"Higher up the clicked block is in the middle");
+        assertEquals(62,ToolAbilities.lowest(62,feet),"From an edge: nothing under the clicked block");
+    }
 }
