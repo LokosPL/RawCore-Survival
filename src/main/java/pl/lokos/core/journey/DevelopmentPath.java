@@ -65,7 +65,7 @@ public final class DevelopmentPath {
         return switch(step){
             case GENERATOR->List.of(GOLD+"Zrób w stole:",WHITE+"4 bloki żelaza, 2 diamenty, obsydian,",WHITE+"tłok i blok redstone.",GRAY+"Rudy wykopiesz pod ziemią. Potem postaw na działce.");
             case FARMER->{var out=new ArrayList<>(PlotsManager.costLines(s.plot(),PlotEconomy.upgrade("farmer",1)));out.add(GRAY+"Surowce włóż do magazynu działki.");yield out;}
-            case SELLER->List.of(GOLD+"Zrób w stole:",WHITE+"4 bloki żelaza, 2 bloki redstone,",WHITE+"diament, lej i beczkę.",GRAY+"Potrzebny jest też port magazynu i leje.");
+            case SELLER->List.of(GOLD+"Zrób w stole:",WHITE+"4 bloki żelaza, 2 bloki redstone,",WHITE+"diament, lej i beczkę.",GRAY+"Potrzebny jest też port magazynu.");
             case SETTLEMENT->List.of(WHITE+"Koszt: "+GOLD+EconomyManager.format(Settlement.FOUND)+" $",GRAY+"Zarobisz na zleceniach NPC i rynku.",GRAY+"Zakłada właściciel lub zarządca.");
             case DELIVERIES->{
                 if(s.settlement()==null)yield List.of(WHITE+"Potrzebny 1. poziom osady.");

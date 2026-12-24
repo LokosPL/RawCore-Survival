@@ -40,7 +40,6 @@ import pl.lokos.core.items.SpecialItemService;
 import pl.lokos.core.market.MarketCategory;
 import pl.lokos.core.market.MarketItemCodec;
 import pl.lokos.core.market.MarketService;
-import pl.lokos.core.plots.PlotIndustry;
 import pl.lokos.core.plots.PlotsManager;
 
 public final class RawStoneService implements Listener,AutoCloseable,PlotsManager.RawStoneUpgrades {
@@ -342,10 +341,6 @@ public final class RawStoneService implements Listener,AutoCloseable,PlotsManage
                 if(menus!=null)menus.refresh(player);
             }
         }));
-    }
-    private static PlotIndustry.Pos industry(Pos at){return new PlotIndustry.Pos(at.x(),at.y(),at.z());}
-    public boolean generatorAt(String plotId,PlotIndustry.Pos at){
-        return devices.values().stream().anyMatch(d->d.plot().equals(plotId)&&industry(d.pos()).equals(at));
     }
     /** Every generator of the plot that has room for coal gets 30 minutes of work. */
     public void refuelAll(Player player,String plotId){
