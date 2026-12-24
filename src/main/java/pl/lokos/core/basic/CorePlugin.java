@@ -1781,6 +1781,23 @@ public final class CorePlugin extends JavaPlugin {
             abyss.setPassSinks((id,source)->{battlePass.awardExpedition(id,source,20000);journey.verified(id,"abyss",source);{var member=getServer().getPlayer(id);if(member!=null)settlements.worked(member,"abyss",1);}if(source.startsWith("dragon:"))journey.verified(id,"dragon",source);expeditions.verified(id,source);},
                     (id,source)->{battlePass.awardExpedition(id,source,2000);journey.verified(id,"abyss",source);{var member=getServer().getPlayer(id);if(member!=null)settlements.worked(member,"abyss",1);}expeditions.verified(id,source);});
             events.setSurvivalMeteor((id,source)->{if(!eventBridge.enabled())journey.verified(id,"meteor",source);});
+            var goals=services.register(pl.lokos.core.goals.GoalService.class,new pl.lokos.core.goals.GoalService(this,database,economy,
+                    p->persistentModulesReady&&sessionGate!=null&&sessionGate.authenticated(p.getUniqueId())&&(staffChecks==null||!staffChecks.restricted(p.getUniqueId())),
+                    id->{var profile=journey.profile(id);return profile==null?-1:profile.count("contract");},battlePass::award));
+            goals.near(pl.lokos.core.goals.NearGoals.pass(battlePass));
+            goals.near(pl.lokos.core.goals.NearGoals.orders(quests));
+            goals.near(pl.lokos.core.goals.NearGoals.settlement(plots,settlements));
+            goals.near(pl.lokos.core.goals.NearGoals.seller(plots,economy));
+            getServer().getPluginManager().registerEvents(goals,this);
+            var returnReport=new pl.lokos.core.goals.ReturnReport(this,plots);
+            getServer().getPluginManager().registerEvents(returnReport,this);goals.returning(returnReport::lines);
+            dailyRewards.setGoals(goals::open);
+            commandModules.register(this,"cele",new io.papermc.paper.command.brigadier.BasicCommand(){
+                @Override public void execute(io.papermc.paper.command.brigadier.CommandSourceStack source,String[] args){
+                    if(source.getSender() instanceof Player p)goals.open(p);
+                    else source.getSender().sendMessage("Cele otwiera gracz.");
+                }
+            });
         }catch(IOException error){
             getLogger().severe("Nie można uruchomić eventów, skrzyń lub granicy: "+error.getMessage());
             admissionGate.failStartup();

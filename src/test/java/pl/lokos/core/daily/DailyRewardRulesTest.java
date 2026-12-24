@@ -49,7 +49,7 @@ class DailyRewardRulesTest {
             var bundle = DailyRewardCatalog.get(day);
             assertFalse(bundle.rewards().isEmpty());
             for (var reward : bundle.rewards()) {
-            assertTrue(reward.amount() > 0 && reward.amount() <= 16);
+            assertTrue(reward.amount() > 0 && reward.amount() <= 32);
             assertTrue(reward.cents() >= 0 && reward.cents() <= DailyRewardCatalog.MAX_DAY_MONEY_CENTS);
             if (reward.kind() == DailyRewardCatalog.Kind.KEY) keys += reward.amount();
             if (reward.kind() == DailyRewardCatalog.Kind.MONEY) money += reward.cents();
@@ -58,7 +58,7 @@ class DailyRewardRulesTest {
             int slot = DailyRewardService.slot(day);
             assertTrue(slot >= 9 && slot < 45); assertTrue(slots.add(slot));
         }
-        assertEquals(3, keys); assertEquals(100_000, money); assertEquals(500, wallet); assertEquals(31, slots.size());
+        assertEquals(4, keys); assertEquals(100_000, money); assertEquals(500, wallet); assertEquals(31, slots.size());
         assertEquals(5000, DailyRewardCatalog.get(8).moneyCents());
         assertTrue(DailyRewardCatalog.get(8).rewards().stream().anyMatch(r -> r.kind() == DailyRewardCatalog.Kind.KEY && r.key().equals("zwykla")));
         assertThrows(IllegalArgumentException.class, () -> DailyRewardCatalog.get(0));

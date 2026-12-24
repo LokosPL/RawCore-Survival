@@ -34,8 +34,21 @@ public final class SettlementService implements Listener,AutoCloseable {
     private boolean calm(Player p){return allowed(p)&&!p.isDead()&&pl.lokos.core.security.GameplayAccess.allModes(p)&&!combat.tagged(p.getUniqueId(),System.currentTimeMillis())&&System.currentTimeMillis()-hit.getOrDefault(p.getUniqueId(),0L)>=8000;}
     private void main(Runnable r){if(!closed&&plugin.isEnabled())try{Bukkit.getScheduler().runTask(plugin,()->{if(!closed)r.run();});}catch(org.bukkit.plugin.IllegalPluginAccessException ignored){}}
     private void loadPlot(String plot){if(!loadingPlots.add(plot))return;repository.load(plot).whenComplete((value,error)->main(()->{
-        loadingPlots.remove(plot);if(error==null){loadedPlots.add(plot);if(value==null)cache.remove(plot);else cache.put(plot,value);}
+        loadingPlots.remove(plot);if(error==null){loadedPlots.add(plot);if(value==null)cache.remove(plot);else{var old=cache.put(plot,value);if(old!=null&&value.level()>old.level())raised(plot,value);}}
     }));}
+    /** The whole crew worked for this level, so everybody online sees it. */
+    private void raised(String plot,Settlement now){
+        var at=plots.state().plots().get(plot);if(at==null)return;
+        var key=Settlement.key(now.level());
+        for(Player p:Bukkit.getOnlinePlayers()){
+            if(!at.memberOrOwner(p.getUniqueId()))continue;
+            pl.lokos.core.gui.Celebration.play(p,"OSADA: POZIOM "+now.level(),key==null?"Zapłata za dostawę: "+money(now.bounty()):"Klucz "+key.title()+" czeka w /odbierz",true);
+            var card=pl.lokos.core.helpers.ChatCard.titled("Osada").accent(pl.lokos.core.helpers.ChatCard.TIP).subject("poziom "+now.level()+" z "+Settlement.MAX_LEVEL)
+                    .line("Zapłata za dostawę: "+pl.lokos.core.helpers.ChatCard.VALUE+money(now.bounty()));
+            if(key!=null)card.line("Każdy w ekipie dostaje klucz do skrzyni "+key.color()+key.title());
+            p.sendMessage(card.line(now.level()<Settlement.MAX_LEVEL?"Następny poziom: "+EconomyManager.format(now.goal()*100)+" punktów i "+money(now.cost()):"To najwyższy poziom. Gratulacje!").build());
+        }
+    }
     private void remember(Player p,Caravan v){
         if(!allowed(p)||v==null||!v.running()||halted.containsKey(v.id())||interrupted.getOrDefault(p.getUniqueId(),0L)>v.started())return;
         Caravan old=active.get(p.getUniqueId());if(old==null||!old.id().equals(v.id())&&v.started()>old.started()||old.id().equals(v.id())&&(old.state().equals(v.state())||v.state().equals("RETURN")))active.put(p.getUniqueId(),v);

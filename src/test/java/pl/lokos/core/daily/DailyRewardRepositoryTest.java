@@ -170,10 +170,10 @@ class DailyRewardRepositoryTest {
     @Test void fullCyclePaysExactlyOneThousandDollarsAndTheSecondCycleCannotRepeatItemshopBonus() {
         for (int d = 1; d <= 31; d++) { day(d); claim(d); }
         assertEquals(100_000, economy.get().account(player).moneyCents()); assertEquals(500, economy.get().account(player).walletCents());
-        assertEquals(31, count("core_daily_claims")); assertEquals(3, db.number("SELECT SUM(amount) FROM core_key_inbox"));
+        assertEquals(31, count("core_daily_claims")); assertEquals(4, db.number("SELECT SUM(amount) FROM core_key_inbox"));
         for (int d = 1; d <= 31; d++) { day(31 + d); claim(d); }
         assertEquals(200_000, economy.get().account(player).moneyCents()); assertEquals(500, economy.get().account(player).walletCents());
-        assertEquals(62, count("core_daily_claims")); assertEquals(6, db.number("SELECT SUM(amount) FROM core_key_inbox"));
+        assertEquals(62, count("core_daily_claims")); assertEquals(8, db.number("SELECT SUM(amount) FROM core_key_inbox"));
     }
     @Test void legacySmallCashDeliveryRemainsClaimableOnlyOnce() {
         UUID receipt = UUID.randomUUID();

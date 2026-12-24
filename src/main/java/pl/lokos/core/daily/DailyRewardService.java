@@ -96,6 +96,8 @@ public final class DailyRewardService implements Listener, AutoCloseable {
             }
         }));
     }
+    private java.util.function.Consumer<Player> goals;
+    public void setGoals(java.util.function.Consumer<Player> opener) { goals = opener; }
     public void open(Player player) {
         if (!allowed(player) || !opening.add(player.getUniqueId())) return;
         Inventory previous = player.getOpenInventory().getTopInventory();
@@ -196,6 +198,8 @@ public final class DailyRewardService implements Listener, AutoCloseable {
                 "&#BFC9D6Pusty wagonik — nagroda odebrana.", "&#FF6B7CWagonik z TNT — pominięty dzień.",
                 "&#9CF2FFWagonik ze skrzynią — nagroda czeka.", "&#93A5B5Odbierasz tylko aktualny dzień.",
                 "&#93A5B5Pominięcie nie zeruje kolejnych dni.")));
+        if (goals != null) view.inventory.setItem(47, icon(Material.NETHER_STAR, 1, "&#FFE47AZadania dnia i cele", false, List.of(
+                "&#BFC9D6Trzy zadania dziennie i osiągnięcia.", "&#BFC9D6Nagrody: pieniądze, punkty karnetu i klucze.", "&#9CF2FFKliknij, aby otworzyć.")));
         view.inventory.setItem(49, icon(Material.ENDER_CHEST, 1, "&#89E5B0&lTWÓJ MAGAZYN • /odbierz", false, List.of(
                 "&#BFC9D6Przedmioty i klucze czekają w magazynie.",
                 "&#BFC9D6Pieniądze i ItemShop dopisuje kliknięcie wagonika.",
@@ -235,6 +239,7 @@ public final class DailyRewardService implements Listener, AutoCloseable {
         main(() -> {
             if (!allowed(p) || p.getOpenInventory().getTopInventory().getHolder() != view) return;
             if (slot == 49) { inbox.accept(p); return; }
+            if (slot == 47 && goals != null) { goals.accept(p); return; }
             for (int day = 1; day <= 31; day++) if (slot(day) == slot) { claim(p, view, day); return; }
         });
     }

@@ -505,6 +505,7 @@ public final class SpawnerService implements Listener, AutoCloseable, BuildingSh
                 configure(spawner,placed.get(device.position()));spawner.update(true,false);
             }
             Messages.success(player,"Spawner „"+device.mob().label+"” ma teraz poziom "+(from+1)+".");
+            pl.lokos.core.gui.Celebration.play(player,"POZIOM "+(from+1),"Spawner "+device.mob().label+" działa szybciej",from+1==5);
             menus.refresh(player);
         }));
     }

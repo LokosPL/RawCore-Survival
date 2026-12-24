@@ -1,6 +1,7 @@
 package pl.lokos.core.economy;
 
 import org.junit.jupiter.api.Test;
+import pl.lokos.core.goals.GoalRules;
 import pl.lokos.core.journey.Expedition;
 import pl.lokos.core.journey.Settlement;
 import pl.lokos.core.market.AutoSellPrices;
@@ -58,9 +59,9 @@ class YearEditionTest {
     @Test void moneyAlwaysHasSomewhereToGo() {
         long expedition = Expedition.REWARD - Expedition.FEE, order = masterOrder();
         // Two hours a day: one or two orders, one expedition, some selling; plus a share of a middle-sized plot.
-        long regular = YEAR * (order * 3 / 2 + expedition + 15_000 + plot(4, 3) / 2);
-        long active = YEAR * (order * 3 + 2 * expedition + 50_000 + plot(8, 4) / 2);
-        long top = YEAR * (IncomeBudget.PLAYER_DAILY_CENTS + plot(16, 5));
+        long regular = YEAR * (order * 3 / 2 + expedition + 15_000 + 2 * GoalRules.TASK_CENTS + plot(4, 3) / 2);
+        long active = YEAR * (order * 3 + 2 * expedition + 50_000 + 3 * GoalRules.TASK_CENTS + plot(8, 4) / 2);
+        long top = YEAR * (IncomeBudget.PLAYER_DAILY_CENTS + 3 * GoalRules.TASK_CENTS + plot(16, 5));
         long goals = goals(), weekly = treasures();
         System.out.println("Rok: zwykły " + regular / 100 + " $, aktywny " + active / 100 + " $, najlepszy " + top / 100
                 + " $; cele jednorazowe " + goals / 100 + " $, skarby co tydzień " + weekly / 100 + " $, zlecenie mistrza " + order / 100 + " $");
