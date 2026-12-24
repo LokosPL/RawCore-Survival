@@ -92,7 +92,7 @@ public final class TreasuryService {
                     "&#E8EEF62. &#BBC8D7Każdy z ekipy może coś wpłacić.","&#E8EEF63. &#BBC8D7Członkowie wypłacają do dziennego limitu,","&#BBC8D7właściciel i zarządcy bez limitu. Odnawia się o północy.",
                     "&#E8EEF64. &#BBC8D7Klucze za rangi działki też trafiają tutaj.",
                     "&#E8EEF65. &#BBC8D7Skarbiec musi stać na działce, aby zarabiać.",
-                    "&#BBC8D7Gdy działka zniknie, pieniądze dostaje właściciel."),null);
+                    "&#BBC8D7Gdy działka zniknie, wszystko dostaje właściciel."),null);
             view.back(49,"Wróć do działki",p->plots.show(p,id,"main"));
         });
     }
