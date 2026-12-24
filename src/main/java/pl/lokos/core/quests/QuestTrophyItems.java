@@ -34,7 +34,7 @@ public final class QuestTrophyItems {
                 "Postaw na działce swojej ekipy.","Twój mini-NPC otworzy zwykłe zlecenia tego patrona.",
                 "Jedno aktywne trofeum tego NPC na właściciela.","Po zabraniu wraca do właściciela przez /odbierz.");
         var detail=item.getItemMeta();var lore=new java.util.ArrayList<>(detail.lore());
-        lore.addAll(GuiTheme.lore("2500 punktów działki za każdego innego patrona.","Komplet 6 patronów: 15 000 punktów. Kopie nie zwiększają bonusu."));
+        lore.addAll(GuiTheme.lore(pl.lokos.core.plots.PlotTrophyScores.POINTS_PER_PATRON+" punktów działki za trofeum każdego innego NPC.","Komplet 6 trofeów: "+pl.lokos.core.plots.PlotTrophyScores.MAX_POINTS+" punktów. Drugie takie samo nic nie dodaje."));
         detail.lore(lore);item.setItemMeta(detail);
         SkullMeta meta=(SkullMeta)item.getItemMeta();
         meta.setPlayerProfile(profile(patron));

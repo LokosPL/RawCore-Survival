@@ -124,6 +124,7 @@ public final class HelpTopics {
             a(Material.CLOCK, "Wyścigi i nagrody", "Na torze lecisz Ghastem przez bramy na czas.", "Tory i najlepsze czasy pokazuje /wyscig.", "Terminy wyścigów z nagrodami są w /wydarzenia.")
         ),
         s("topki", Material.GOLD_BLOCK, "Rankingi", "Co liczy każdy ranking w /topki.",
+            a(Material.LODESTONE, "Punkty działki", "Dają je ulepszenia, generatory, AutoSprzedawca, osada, trofea mistrzów, wojny i dary. Wyższe poziomy są warte dużo więcej.", "Surowce w magazynie i pieniądze nie dają punktów.", "W /dzialka punkty zobaczysz, co ile daje, i oddasz surowce za punkty: najwyżej " + pl.lokos.core.plots.PlotPoints.DAILY + " dziennie.", "Za każdą rangę, od Brązowej do Diamentowej, cała ekipa dostaje klucze."),
             a(Material.IRON_SWORD, "Punkty walki", "Za pokonanie gracza dostajesz " + pl.lokos.core.rankings.CombatPoints.KILL + " pkt, a za asystę " + pl.lokos.core.rankings.CombatPoints.ASSIST + " pkt.", "Za tego samego gracza punkty dostaniesz znowu po 20 minutach. Gracze z tym samym adresem internetowym nie dają punktów.", "Wojny działek i Strefa mają osobne punkty."),
             a(Material.DIAMOND_SWORD, "Zabójstwa graczy", "Ilu graczy pokonałeś.", "Śmierć od potwora nikomu się tu nie liczy.", "Potwory mają osobny ranking."),
             a(Material.ROTTEN_FLESH, "Pokonane moby", "Ile potworów i zwierząt pokonałeś.", "Liczą się wszystkie zaliczone przez serwer."),

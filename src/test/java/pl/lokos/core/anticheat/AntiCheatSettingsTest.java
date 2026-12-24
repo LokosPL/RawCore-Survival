@@ -74,6 +74,14 @@ class AntiCheatSettingsTest {
                 AntiCheatManager.statisticsText(stats,
                         "{days}d: {players} graczy, AC {ac_bans}, ADMIN {admin_bans}, VL {violations}"));
     }
+    @Test void announcementHasOneHeadingAndOneFactInALine(){
+        var stats=new AntiCheatHistory.Statistics(5,0,8,28663);
+        var lines=AntiCheatManager.statisticsLines(AntiCheatManager.statisticsText(stats,new AntiCheatManager.Settings().statisticsBroadcastText()));
+        assertEquals(java.util.List.of("Wykryte sygnały: &#FFE47A28663","Zbanowani gracze: &#FFE47A5","Bany automatyczne: &#FFE47A0","Bany od ekipy: &#FFE47A8"),lines);
+        // A text saved earlier in the old card look loses its own heading and bars.
+        assertEquals(java.util.List.of("&#E8EEF6Bany: 3"),AntiCheatManager.statisticsLines("&#70D6E8&lANTICHEAT &#687A8C• 14 DNI&r\n&#42586C│ &#E8EEF6Bany: 3\n&#42586C│ "));
+        assertEquals(java.util.List.of("Bany: 3"),AntiCheatManager.statisticsLines("&#61C7DD[Anticheat] &fBany: 3"));
+    }
     @Test void rejectsUnsafeAnnouncementSettings(){
         var original=new AntiCheatManager.Settings();
         assertThrows(IllegalArgumentException.class,

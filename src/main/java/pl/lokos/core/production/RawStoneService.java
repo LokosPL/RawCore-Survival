@@ -93,6 +93,9 @@ public final class RawStoneService implements Listener,AutoCloseable,PlotsManage
                 queue.addLast(row.pos());
             });
             ready=true;
+            // Saved points of an older version used other values; ranks must not be paid from them.
+            var points=new HashMap<String,Integer>();devices.values().forEach(d->points.merge(d.plot(),RawStoneRules.points(d.tier()),Integer::sum));
+            plots.syncProduction(points);
         }));
     }
 
@@ -452,7 +455,7 @@ public final class RawStoneService implements Listener,AutoCloseable,PlotsManage
             if(next<=5){
                 better.addAll(gains(device.module(),device.tier(),next));
                 better.add("&#E8EEF6Węgiel na 30 min: &#FFE47A"+RawStoneRules.coal(device.tier())+" → "+RawStoneRules.coal(next));
-                better.add("&#E8EEF6Punkty działki: &#89E5B0+"+RawStoneRules.points(1));
+                better.add("&#E8EEF6Punkty działki: &#89E5B0+"+(RawStoneRules.points(next)-RawStoneRules.points(device.tier())));
                 long price=RawStoneRules.tier(next).dollars()*100L,money=economy.money(player.getUniqueId());
                 better.add("&#E8EEF6Koszt: "+(money>=price?"&#89E5B0":"&#FF727F")+money(RawStoneRules.tier(next).dollars())+(money>=price?"":" (brakuje "+EconomyManager.format(price-money)+" $)"));
                 better.add(owner?"&#70D6E8Kliknij, aby ulepszyć":"&#FF727FUlepsza właściciel działki.");
@@ -725,7 +728,7 @@ public final class RawStoneService implements Listener,AutoCloseable,PlotsManage
         var next=RawStoneRules.tier(device.tier()+1);
         UUID tx=UUID.randomUUID();
         plots.upgradeRawStone(economy,player.getUniqueId(),player.getName(),next.dollars()*100L,tx,
-                device.plot(),productionPoints(device.plot())+RawStoneRules.points(1),(sql,before,after)->{
+                device.plot(),productionPoints(device.plot())+RawStoneRules.points(device.tier()+1)-RawStoneRules.points(device.tier()),(sql,before,after)->{
             try(var update=sql.prepareStatement("UPDATE core_rawstone_devices SET tier=? WHERE device_id=? AND tier=? AND world_uuid<>''")){
                 update.setInt(1,device.tier()+1);update.setString(2,device.id().toString());update.setInt(3,device.tier());
                 if(update.executeUpdate()!=1)throw new java.sql.SQLException("RawStone upgrade no longer current");

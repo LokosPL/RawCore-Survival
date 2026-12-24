@@ -34,7 +34,7 @@ public final class SettlementService implements Listener,AutoCloseable {
     private boolean calm(Player p){return allowed(p)&&!p.isDead()&&pl.lokos.core.security.GameplayAccess.allModes(p)&&!combat.tagged(p.getUniqueId(),System.currentTimeMillis())&&System.currentTimeMillis()-hit.getOrDefault(p.getUniqueId(),0L)>=8000;}
     private void main(Runnable r){if(!closed&&plugin.isEnabled())try{Bukkit.getScheduler().runTask(plugin,()->{if(!closed)r.run();});}catch(org.bukkit.plugin.IllegalPluginAccessException ignored){}}
     private void loadPlot(String plot){if(!loadingPlots.add(plot))return;repository.load(plot).whenComplete((value,error)->main(()->{
-        loadingPlots.remove(plot);if(error==null){loadedPlots.add(plot);if(value==null)cache.remove(plot);else{var old=cache.put(plot,value);if(old!=null&&value.level()>old.level())raised(plot,value);}}
+        loadingPlots.remove(plot);if(error==null){loadedPlots.add(plot);if(value==null)cache.remove(plot);else{plots.settlementLevel(plot,value.level());var old=cache.put(plot,value);if(old!=null&&value.level()>old.level())raised(plot,value);}}
     }));}
     /** The whole crew worked for this level, so everybody online sees it. */
     private void raised(String plot,Settlement now){

@@ -38,6 +38,12 @@ public final class NearGoals {
         int work = percent(s.work(), s.goal()), cash = percent(s.invested(), s.cost());
         return new Near("Osada: poziom " + (s.level() + 1), Math.min(work, cash), work <= cash ? "Brakuje: " + Math.max(0, s.goal() - s.work()) + " punktów aktywności" : "Brakuje: " + money(Math.max(0, s.cost() - s.invested())) + " wpłat");
     }
+    static Near plotRank(int score) {
+        int rank = pl.lokos.core.plots.PlotScore.rank(score);
+        if (rank == pl.lokos.core.plots.PlotScore.RANKS.size()) return null;
+        var next = pl.lokos.core.plots.PlotScore.RANKS.get(rank); int from = rank == 0 ? 0 : pl.lokos.core.plots.PlotScore.RANKS.get(rank - 1).from();
+        return new Near(next.title() + " działka", percent(score - from, next.from() - from), "Brakuje: " + EconomyManager.format((next.from() - score) * 100L) + " punktów działki");
+    }
     static Near seller(PlotIndustry.Seller seller, long balance) {
         if (!seller.placed() || seller.level() >= 5) return null;
         long cost = PlotIndustry.upgradeCents(seller.level() + 1);
@@ -53,6 +59,9 @@ public final class NearGoals {
     }
     public static Function<Player, Near> settlement(PlotsManager plots, SettlementService settlements) {
         return p -> { var plot = plots.memberPlot(p); return plot == null ? null : settlement(settlements.settlement(plot.id())); };
+    }
+    public static Function<Player, Near> plotRank(PlotsManager plots) {
+        return p -> { var plot = plots.memberPlot(p); return plot == null ? null : plotRank(plots.score(plot)); };
     }
     public static Function<Player, Near> seller(PlotsManager plots, EconomyManager economy) {
         return p -> { var plot = plots.memberPlot(p); return plot == null ? null : seller(plots.state().meta(plot.id()).industry().seller(), economy.money(p.getUniqueId())); };

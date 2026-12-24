@@ -27,7 +27,7 @@ public final class RawStoneRules {
     static double burnedHourly(int tier,RawStoneModule module){return coal(tier)*60d/REFUEL_MINUTES*module.fuelShare();}
     /** Coal the plot has to add every hour, because the generator does not dig enough of it. */
     static double missingHourly(int tier,RawStoneModule module){return Math.max(0,burnedHourly(tier,module)-module.hourly(tier,"COAL"));}
-    static int points(int tier){return 250*tier;}
+    static int points(int tier){return pl.lokos.core.plots.PlotScore.generator(tier);}
     static int weight(int tier,String material){for(Reward reward:DROPS)if(reward.material().equals(material))return reward.weights()[tier-1];return 0;}
     /** First level that digs this material. */
     static int unlockedAt(String material){for(int tier=1;tier<=5;tier++)if(weight(tier,material)>0)return tier;return 0;}

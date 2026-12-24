@@ -46,6 +46,8 @@ public final class PlotCommand implements BasicCommand {
                 }
                 case "top" -> {if(args.length!=1)throw new IllegalArgumentException("/dzialka top");
                     plots.listTop(p);}
+                case "punkty" -> {if(args.length!=1)throw new IllegalArgumentException("/dzialka punkty");
+                    plots.openPoints(p);}
                 case "opusc", "opuść" -> {
                     if(args.length!=1)throw new IllegalArgumentException("/dzialka opusc");
                     plots.leavePlot(p);
@@ -173,6 +175,7 @@ public final class PlotCommand implements BasicCommand {
                 "&#FFE47A/dzialka dolacz &#687A8C— &#A8B7C9Dołącz z zaproszenia",
                 "&#FFE47A/dzialka opusc &#687A8C— &#A8B7C9Opuść działkę",
                 "&#FFE47A/dzialka top &#687A8C— &#A8B7C9Ranking działek",
+                "&#FFE47A/dzialka punkty &#687A8C— &#A8B7C9Skąd są punkty, ranga i dary",
                 "&#FFE47A/dzialka wolne &#687A8C— &#A8B7C9Znajdź wolny obszar"))
             Messages.line(sender,"&#687A8C» "+line);
         Messages.title(sender,"&#FFBE70RANKING, MAGAZYN I ROZWÓJ");
@@ -206,7 +209,7 @@ public final class PlotCommand implements BasicCommand {
     @Override public Collection<String> suggest(CommandSourceStack source,String[] args){
         if(args.length==0)return List.of();
         List<String> values=new ArrayList<>();
-        if(args.length==1)values.addAll(List.of("gui","info","status","top","dodaj","zapros","dolacz","odrzuc","opusc","wolne","wyrzuc","prawa",
+        if(args.length==1)values.addAll(List.of("gui","info","status","top","punkty","dodaj","zapros","dolacz","odrzuc","opusc","wolne","wyrzuc","prawa",
                 "skarbiec","wplac","wyplac","tp","spawn","teleportuj","sojusz","wojna","exp","ulepsz","sklep",
                 "dziennik","usun"));
         if(args.length==1&&source.getSender() instanceof Player staff

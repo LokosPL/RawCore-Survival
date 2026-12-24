@@ -190,7 +190,7 @@ public final class QuestTrophyService implements Listener,AutoCloseable {
                 d.setBillboard(Display.Billboard.CENTER);d.setSeeThrough(false);d.setShadowed(true);d.setLineWidth(260);
                 d.setBrightness(new Display.Brightness(15,15));d.setViewRange(1f);
                 d.text(Colors.color("&#FFE47AMISTRZ • "+row.patron().title().toUpperCase(java.util.Locale.ROOT)+
-                        "\n&#BBC8D7Trofeum &8: &#89E5B0"+row.name()+"\n&#FFE47A2500 pkt działki &#687A8C• &#BBC8D7unikalny patron"+
+                        "\n&#BBC8D7Trofeum &8: &#89E5B0"+row.name()+"\n&#FFE47A"+pl.lokos.core.plots.PlotTrophyScores.POINTS_PER_PATRON+" pkt działki &#687A8C• &#BBC8D7unikalny patron"+
                         "\n&#89E5B0PPM &#687A8C• &#BBC8D7Zlecenia dla ekipy"));
             });labels.put(row.identity(),label);
         }

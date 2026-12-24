@@ -1724,6 +1724,8 @@ public final class CorePlugin extends JavaPlugin {
             journey.section(40,"&#FFE47AKampania świata",org.bukkit.Material.NETHER_STAR,java.util.List.of("&#BBC8D7Cały serwer pracuje na wspólny cel.","&#89E5B0Za 30 punktów wkładu dostaniesz 500 $ po rozdziale.","&#70D6E8Kliknij, aby zobaczyć cel"),worldCampaign::open);
             journey.section(39,"&#89E5B0Zamówienia rzemieślnicze",org.bukkit.Material.WRITABLE_BOOK,java.util.List.of("&#BBC8D7Zamów wyrób z warsztatu u innego gracza","&#BBC8D7albo zrób go i odbierz zapłatę.","&#70D6E8Kliknij, aby otworzyć"),craftingOrders::open);
             plots.setDevelopmentOpener(journey::open);
+            var plotPoints=new pl.lokos.core.gui.plots.PlotPointsMenu(this,plots);
+            getServer().getPluginManager().registerEvents(plotPoints,this);plots.setPointsOpener(plotPoints::open);
             plotReactorMenu=new pl.lokos.core.gui.plots.PlotReactorMenu(this,plots,abyssReactors,journey,
                     p->persistentModulesReady&&(sessionGate==null||!sessionGate.locked(p.getUniqueId()))&&(staffChecks==null||!staffChecks.restricted(p.getUniqueId()))&&!combat.tagged(p.getUniqueId(),System.currentTimeMillis()));
             journey.setReactorOpener(plotReactorMenu::open);
@@ -1788,6 +1790,7 @@ public final class CorePlugin extends JavaPlugin {
             goals.near(pl.lokos.core.goals.NearGoals.orders(quests));
             goals.near(pl.lokos.core.goals.NearGoals.settlement(plots,settlements));
             goals.near(pl.lokos.core.goals.NearGoals.seller(plots,economy));
+            goals.near(pl.lokos.core.goals.NearGoals.plotRank(plots));
             getServer().getPluginManager().registerEvents(goals,this);
             var returnReport=new pl.lokos.core.goals.ReturnReport(this,plots);
             getServer().getPluginManager().registerEvents(returnReport,this);goals.returning(returnReport::lines);
