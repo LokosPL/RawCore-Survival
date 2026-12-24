@@ -23,7 +23,7 @@ import java.util.concurrent.CompletableFuture;
  */
 public final class ExplorationMilestones {
     public record Milestone(int sectors,CrateType key,int amount,String title){
-        public String reward(){return amount+"× klucz "+key.title();}
+        public String reward(){return amount+"× "+key.keyName();}
     }
     /** Ordered ascending. Keys go to the key inbox (/odbierz), never straight into the inventory. */
     public static final List<Milestone> ALL=List.of(

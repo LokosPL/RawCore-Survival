@@ -41,7 +41,7 @@ public final class GoalRules {
     public static final CrateType DAY_KEY = CrateType.ZWYKLA, WEEK_KEY = CrateType.PREMIUM;
     private static final String[] RANKS = {"Nowicjusz", "Uczeń", "Fachowiec", "Ekspert", "Mistrz", "Legenda"};
 
-    public record Reward(CrateType key, int amount) { public String text() { return amount + "× klucz " + key.title(); } }
+    public record Reward(CrateType key, int amount) { public String text() { return amount + "× " + key.keyName(); } }
     private GoalRules() {}
 
     public static String rank(int tier) { return RANKS[tier - 1]; }

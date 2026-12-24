@@ -42,10 +42,10 @@ public final class SettlementService implements Listener,AutoCloseable {
         var key=Settlement.key(now.level());
         for(Player p:Bukkit.getOnlinePlayers()){
             if(!at.memberOrOwner(p.getUniqueId()))continue;
-            pl.lokos.core.gui.Celebration.play(p,"OSADA: POZIOM "+now.level(),key==null?"Zapłata za dostawę: "+money(now.bounty()):"Klucz "+key.title()+" czeka w /odbierz",true);
+            pl.lokos.core.gui.Celebration.play(p,"OSADA: POZIOM "+now.level(),key==null?"Zapłata za dostawę: "+money(now.bounty()):key.keyName()+" czeka w /odbierz",true);
             var card=pl.lokos.core.helpers.ChatCard.titled("Osada").accent(pl.lokos.core.helpers.ChatCard.TIP).subject("poziom "+now.level()+" z "+Settlement.MAX_LEVEL)
                     .line("Zapłata za dostawę: "+pl.lokos.core.helpers.ChatCard.VALUE+money(now.bounty()));
-            if(key!=null)card.line("Każdy w ekipie dostaje klucz do skrzyni "+key.color()+key.title());
+            if(key!=null)card.line("Każdy w ekipie dostaje: "+key.color()+key.keyName());
             p.sendMessage(card.line(now.level()<Settlement.MAX_LEVEL?"Następny poziom: "+EconomyManager.format(now.goal()*100)+" punktów i "+money(now.cost()):"To najwyższy poziom. Gratulacje!").build());
         }
     }

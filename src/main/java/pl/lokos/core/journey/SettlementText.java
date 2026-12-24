@@ -40,7 +40,7 @@ public final class SettlementText {
         else{out.add(WHITE+"Zapłata za dostawę: "+GOLD+money(s.bounty())+" → "+money(up.bounty()));out.add(WHITE+"Dostawy na dzień: "+GOLD+s.dailyRuns()+" → "+up.dailyRuns());}
         if(s.focus().equals("FORGE"))out.add(WHITE+"Tańsza energia warsztatu: "+GOLD+s.energyDiscount()+"% → "+up.energyDiscount()+"%");
         if(s.focus().equals("WATCH"))out.add(WHITE+"Czas przekazania dostawy: "+GOLD+s.channel()+" s → "+up.channel()+" s");
-        var key=Settlement.key(up.level());if(key!=null)out.add(WHITE+"Dla każdego w ekipie: "+GREEN+"klucz do skrzyni "+key.color()+key.title());
+        var key=Settlement.key(up.level());if(key!=null)out.add(WHITE+"Dla każdego w ekipie: "+key.color()+key.keyName());
         return out;
     }
     static List<String> progress(Settlement s){
