@@ -35,7 +35,7 @@ public final class ProductionMenu implements Listener,AutoCloseable {
         @Override public Inventory getInventory(){return inventory;}
         public void put(int slot,ItemStack icon,Click action){items.put(slot,icon);if(action!=null)actions.put(slot,action);}
         public void put(int slot,Material icon,String title,List<String> lines,Click action){
-            put(slot,GuiTheme.button(icon,title,lines.toArray(String[]::new)),action);
+            put(slot,pl.lokos.core.items.CoreItemModels.device(GuiTheme.button(icon,title,lines.toArray(String[]::new)),title),action);
         }
         public void back(int slot,String title,Consumer<Player> to){put(slot,GuiTheme.action(Material.ARROW,"&#70D6E8"+title),(player,click)->to.accept(player));}
         private void paint(){

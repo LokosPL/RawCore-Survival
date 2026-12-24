@@ -487,8 +487,10 @@ public final class RawStoneService implements Listener,AutoCloseable,PlotsManage
                 else if(owned<1){lines.add("&#FF727FNie masz tego modułu przy sobie.");lines.add("&#BBC8D7Recepta: /crafting → Działkowe.");}
                 else lines.add("&#70D6E8Kliknij, aby zamontować (masz "+owned+")");
                 boolean can=!selected&&fits&&manager&&(module==RawStoneModule.BRAK||owned>0);
-                view.put(slot++,switch(module){case BRAK->Material.BARRIER;case GORNIK->Material.COBBLESTONE;case RUDNIK->Material.RAW_IRON;case OSZCZEDNY->Material.CHARCOAL;case GEOLOG->Material.AMETHYST_SHARD;},
-                        (selected?"&#89E5B0":"&#FFE47A")+(module==RawStoneModule.BRAK?"Bez modułu":module.label()),lines,can?(p,click)->module(p,device.id(),module):null);
+                ItemStack tile=pl.lokos.core.helpers.GuiTheme.button(switch(module){case BRAK->Material.BARRIER;case GORNIK->Material.FLINT;case RUDNIK->Material.RAW_GOLD;case OSZCZEDNY->Material.CHARCOAL;case GEOLOG->Material.AMETHYST_SHARD;},
+                        (selected?"&#89E5B0":"&#FFE47A")+(module==RawStoneModule.BRAK?"Bez modułu":module.label()),lines.toArray(String[]::new));
+                if(module!=RawStoneModule.BRAK)pl.lokos.core.items.CoreItemModels.apply(tile,module.item());
+                view.put(slot++,tile,can?(p,click)->module(p,device.id(),module):null);
             }
             view.put(34,Material.BOOK,"&#9CF2FFJak to działa?",List.of(
                     "&#E8EEF61. &#BBC8D7Włóż węgiel do magazynu działki.",
