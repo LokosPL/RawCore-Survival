@@ -82,7 +82,7 @@ public final class QuestChat {
         else if(job.teamTask())done="Wspólne zlecenie u "+patronName;
         else done=switch(job.patron()){case FARMER->"Plony dostarczone dla ";case DRWAL->"Zamówienie gotowe dla ";case GORNIK->"Zlecenie ukończone dla ";
             case KOWAL,KARTOGRAF,WEDKARZ->"Zlecenie wykonane u ";}+patronName;
-        var card=pl.lokos.core.helpers.ChatCard.titled(job.teamTask()?"Zlecenie zespołu":"Zlecenie").accent(pl.lokos.core.helpers.ChatCard.TIP).icon(icon(viewer,job.patron())).subject(names).compact();
+        var card=pl.lokos.core.helpers.ChatCard.titled(job.teamTask()?"Zlecenie zespołu":"Zlecenie").accent(pl.lokos.core.helpers.ChatCard.TIP).icon(icon(viewer,job.patron())).subject(names);
         boolean same=stages.values().stream().distinct().count()==1;
         if(same)return card.line(done+" &#687A8C• &#FFE47A"+stages.values().iterator().next()+"&#687A8C/50").build();
         card.line(done);

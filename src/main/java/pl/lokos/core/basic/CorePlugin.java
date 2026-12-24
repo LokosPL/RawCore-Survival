@@ -2529,7 +2529,7 @@ public final class CorePlugin extends JavaPlugin {
                 if(notifications==null)return;
                 String winner=cosmetics!=null&&cosmetics.incognito(player.getUniqueId())?cosmetics.look(player.getUniqueId()).alias():player.getName();
                 notifications.broadcast(pl.lokos.core.notifications.NotificationPreferences.Category.COINFLIP,viewer->
-                        pl.lokos.core.helpers.ChatCard.titled("Coinflip").accent(pl.lokos.core.helpers.ChatCard.TIP).icon(viewer,"[moneta]").subject(winner).compact()
+                        pl.lokos.core.helpers.ChatCard.titled("Coinflip").accent(pl.lokos.core.helpers.ChatCard.TIP).icon(viewer,"[moneta]").subject(winner)
                                 .line("Wygrana: &#89E5B0+"+EconomyManager.format(amount)+" $").build());
             });
             getServer().getPluginManager().registerEvents(coinflipService,this);
