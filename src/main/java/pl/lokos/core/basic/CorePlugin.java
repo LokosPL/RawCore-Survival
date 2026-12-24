@@ -1593,6 +1593,7 @@ public final class CorePlugin extends JavaPlugin {
             plots=services.register(PlotsManager.class,
                     new PlotsManager(this,regionManager,border,specialItems,combat,getDataFolder().toPath(),database));
             plots.setCosmetics(cosmetics);
+            plots.setEconomy(economy);
             if(events!=null)events.setPlotProtection(location->plots.at(location)!=null);
             seasonEvents.setPlotProtection(location->plots.at(location)!=null);
             abyss=services.register(AbyssManager.class,new AbyssManager(this,getDataFolder().toPath(),
@@ -2133,7 +2134,8 @@ public final class CorePlugin extends JavaPlugin {
         getServer().getPluginManager().registerEvents(abyssGui,this);
         getServer().getPluginManager().registerEvents(abyssGuideGui,this);
         getServer().getPluginManager().registerEvents(new PlotChatListener(this,plots),this);
-        commandModules.register(this,"dzialka",new PlotCommand(plots,cosmetics));
+        commandModules.register(this,"dzialka",new PlotCommand(plots,cosmetics)
+                .treasury((player,amount,deposit)->{if(industryService!=null)industryService.treasury().command(player,amount,deposit);}));
         buildTools=new pl.lokos.core.build.BuildTools(this);
         getServer().getPluginManager().registerEvents(buildTools,this);
         commandModules.register(this,"buduj",buildTools);

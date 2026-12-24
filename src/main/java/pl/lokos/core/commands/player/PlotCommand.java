@@ -21,6 +21,10 @@ public final class PlotCommand implements BasicCommand {
     public PlotCommand(PlotsManager plots,pl.lokos.core.skins.PlayerCosmetics cosmetics){
         this.plots=plots;this.cosmetics=cosmetics;
     }
+    /** Money of the plot treasury: /dzialka wplac and /dzialka wyplac. */
+    public interface Treasury { void move(Player player,String amount,boolean deposit); }
+    private Treasury treasury=(player,amount,deposit)->Messages.info(player,"Skarbiec działki jest jeszcze przygotowywany.");
+    public PlotCommand treasury(Treasury value){treasury=value;return this;}
     @Override public void execute(CommandSourceStack source,String[] args){
         CommandSender sender=source.getSender();
         if(!(sender instanceof Player p)){
@@ -79,6 +83,12 @@ public final class PlotCommand implements BasicCommand {
                     if(args.length!=3)throw new IllegalArgumentException(
                             "/dzialka wojna <wyzwij|akceptuj> <nick>");
                     plots.war(p,args[1].toLowerCase(Locale.ROOT),args[2]);
+                }
+                case "skarbiec" -> {if(args.length!=1)throw new IllegalArgumentException("/dzialka skarbiec");plots.openTreasury(p);}
+                case "wplac", "wpłać", "wyplac", "wypłać" -> {
+                    boolean deposit=cmd.startsWith("wp");
+                    if(args.length!=2)throw new IllegalArgumentException("/dzialka "+(deposit?"wplac":"wyplac")+" <kwota>");
+                    treasury.move(p,args[1],deposit);
                 }
                 case "exp" -> {
                     if(args.length!=3)throw new IllegalArgumentException(
@@ -187,6 +197,7 @@ public final class PlotCommand implements BasicCommand {
             case "usun" -> List.of("potwierdz");
             case "sojusz" -> List.of("zapros","akceptuj","zerwij");
             case "wojna" -> List.of("wyzwij","akceptuj");
+            case "wplac","wyplac" -> List.of("100","500","1000","5000","10000");
             case "exp" -> List.of("wplac","wyplac");
             case "ulepsz" -> List.of("generator","maskowanie");
             default -> List.of();
@@ -196,7 +207,7 @@ public final class PlotCommand implements BasicCommand {
         if(args.length==0)return List.of();
         List<String> values=new ArrayList<>();
         if(args.length==1)values.addAll(List.of("gui","info","status","top","dodaj","zapros","dolacz","odrzuc","opusc","wolne","wyrzuc","prawa",
-                "tp","spawn","teleportuj","sojusz","wojna","exp","ulepsz","sklep",
+                "skarbiec","wplac","wyplac","tp","spawn","teleportuj","sojusz","wojna","exp","ulepsz","sklep",
                 "dziennik","usun"));
         if(args.length==1&&source.getSender() instanceof Player staff
                 &&plots.canAdmin(staff))

@@ -95,6 +95,8 @@ public final class IndustryService implements Listener,AutoCloseable {
     /** Why no new offer goes on the market. */
     private final Map<String,String> offerRefusal=new HashMap<>();
     private boolean moving,closed,hooked;
+    private final TreasuryService treasury;
+    public TreasuryService treasury(){return treasury;}
 
     public IndustryService(JavaPlugin plugin,PlotsManager plots,SpecialItemService items,EconomyManager economy,Supplier<MarketOrdersService> orders,
                            RawStoneService rawStone,SpawnerService spawners,Predicate<Player> active){
@@ -103,11 +105,12 @@ public final class IndustryService implements Listener,AutoCloseable {
         menus=new ProductionMenu(plugin,active);
         rawStone.menus(menus,this::centre);
         spawners.menus(menus,this::centre);
+        treasury=new TreasuryService(plugin,plots,economy,menus,this::centre);
         plots.setIndustryOpener((player,view)->{
             var plot=plots.memberPlot(player);
             if(plot==null){Messages.error(player,"Nie należysz do działki.");return;}
             if(!plots.mayUse(player,plot,"magazyn")){Messages.error(player,"Przemysł widzą członkowie z prawem „Magazyn”. Poproś właściciela.");return;}
-            if(view.equals("spawnery"))spawners.openPlot(player,plot.id());else centre(player,plot.id());
+            if(view.equals("spawnery"))spawners.openPlot(player,plot.id());else if(view.equals("skarbiec"))treasury.open(player,plot.id());else centre(player,plot.id());
         });
         var scheduler=Bukkit.getScheduler();
         tasks.add(scheduler.runTaskTimer(plugin,this::transport,200L,200L));
@@ -147,7 +150,7 @@ public final class IndustryService implements Listener,AutoCloseable {
     private void sell(){
         var market=orders.get();
         if(closed||market==null||!market.loaded()||!healthy())return;
-        if(!hooked){hooked=true;market.market().setSaleHook(this::offerSold);}
+        if(!hooked){hooked=true;market.market().setDeviceAccount(this::treasuryOf);}
         long now=System.currentTimeMillis();int started=0;
         // A different order every time: with many sellers nobody waits behind the same four plots.
         var waiting=new ArrayList<>(plots.state().plots().values());
@@ -173,7 +176,9 @@ public final class IndustryService implements Listener,AutoCloseable {
                         ||order.unitCents()<fresh.seller().rules().get(order.material()).minCents())
                     throw new IllegalArgumentException("Ustawienia AutoSprzedawcy zmieniły się.");
                 long at=System.currentTimeMillis();
-                return old.withMeta(id,m->m.withIndustry(fresh.sold(order.material(),amount,order.unitCents()*amount,false,order.buyerName(),at,IncomeBudget.day(at))));
+                long income=Math.multiplyExact(order.unitCents(),(long)amount);
+                return old.withMeta(id,m->m.withIndustry(fresh.sold(order.material(),amount,income,false,order.buyerName(),at,IncomeBudget.day(at)))
+                        .withTreasury(m.treasury().earn(income,IncomeBudget.day(at),at)));
             },order.id(),owner,plot.ownerName(),amount).whenComplete((ok,error)->finished(id,error,false));
             return true;
         }
@@ -183,13 +188,13 @@ public final class IndustryService implements Listener,AutoCloseable {
         String id=plot.id(),owner=plot.owner(),today=IncomeBudget.day(now);
         if(nextServerSale.getOrDefault(id,0L)>now)return false;
         long room=PlotIndustry.SERVER_DAY_CENTS-industry.seller().paidToday(today);
-        var batch=new TreeMap<String,Integer>();long total=0;int count=0;
+        var batch=new TreeMap<String,Integer>();long total=0;
         for(var entry:new TreeMap<>(industry.seller().buffer()).entrySet()){
             if(!industry.serverAllowed(entry.getKey(),now))continue;
             int amount=AutoSellPrices.affordable(entry.getKey(),entry.getValue(),room-total);
             long cents=AutoSellPrices.cents(entry.getKey(),amount);
             if(cents<1||cents>room-total)continue;
-            batch.put(entry.getKey(),amount);total+=cents;count+=amount;
+            batch.put(entry.getKey(),amount);total+=cents;
         }
         if(batch.isEmpty()){
             if(room<=0)serverRefusal.put(id,"Dzisiejszy limit skupu dla działki ("+money(PlotIndustry.SERVER_DAY_CENTS)+") jest wykorzystany. Jutro ruszy dalej.");
@@ -207,8 +212,8 @@ public final class IndustryService implements Listener,AutoCloseable {
                 fresh=fresh.sold(entry.getKey(),entry.getValue(),AutoSellPrices.cents(entry.getKey(),entry.getValue()),true,"",at,day);
             }
             var done=fresh;
-            return old.withMeta(id,m->m.withIndustry(done));
-        },UUID.fromString(owner),plot.ownerName(),count,payout).whenComplete((ok,error)->finished(id,error,true));
+            return old.withMeta(id,m->m.withIndustry(done).withTreasury(m.treasury().earn(payout,day,at)));
+        },UUID.fromString(owner),payout).whenComplete((ok,error)->finished(id,error,true));
         return true;
     }
     /** In its last hour every market offer is 5% cheaper; the price is raised so that even then it is not below the owner's minimum. */
@@ -242,18 +247,20 @@ public final class IndustryService implements Listener,AutoCloseable {
         }
         return false;
     }
-    /** A device's offer was bought: the money already went to the owner, here only the statistics follow. */
-    private void offerSold(pl.lokos.core.market.MarketListing offer,String buyer,long cents){
+    /** A device's offer is being bought: its income and statistics go to the plot in the same commit as the sale. */
+    private pl.lokos.core.market.MarketService.Settlement<PlotsState> treasuryOf(pl.lokos.core.market.MarketListing offer,String buyer,long income){
         String owner=offer.sellerId().toString();
-        orders.get().market().repository().fromDevice(offer.id()).whenComplete((device,error)->{
-            if(error!=null||!Boolean.TRUE.equals(device))return;
-            long income=pl.lokos.core.economy.MarketFeePolicy.sellerReceives(cents);
-            plots.industry(old->{
-                for(var plot:old.plots().values())if(plot.owner().equals(owner)&&old.meta(plot.id()).industry().seller().items()+old.meta(plot.id()).industry().seller().rules().size()>0)
-                    return old.withMeta(plot.id(),m->m.withIndustry(m.industry().offerSold(offer.material(),offer.quantity(),income,buyer==null?"gracz":buyer,System.currentTimeMillis())));
-                return old;
-            }).exceptionally(failure->{plugin.getLogger().log(Level.WARNING,"AutoSprzedawca: statystyki oferty "+offer.id(),failure);return null;});
-        });
+        for(var plot:plots.state().plots().values()){
+            var seller=plots.state().meta(plot.id()).industry().seller();
+            if(!plot.owner().equals(owner)||seller.items()+seller.rules().size()<1)continue;
+            String id=plot.id();
+            return new pl.lokos.core.market.MarketService.Settlement<>(plots.document(),old->{
+                owned(old,id,owner);long at=System.currentTimeMillis();
+                return old.withMeta(id,m->m.withIndustry(m.industry().offerSold(offer.material(),offer.quantity(),income,buyer==null?"gracz":buyer,at))
+                        .withTreasury(m.treasury().earn(income,IncomeBudget.day(at),at)));
+            });
+        }
+        return null; // The plot is gone: the owner is paid like for an ordinary offer.
     }
     private static PlotsState.Plot owned(PlotsState state,String id,String owner){
         var plot=state.plots().get(id);
@@ -521,7 +528,7 @@ public final class IndustryService implements Listener,AutoCloseable {
             Open now=open(player,id);var setup=setup(id);var next=setup.next();
             long ready=java.util.Arrays.stream(SellerSetup.Step.values()).filter(setup::done).count();
             view.put(4,next==null?Material.LIME_DYE:Material.WRITABLE_BOOK,next==null?"&#89E5B0Wszystko gotowe":"&#FFE47ACo teraz zrobić?",next==null
-                    ?List.of("&#BBC8D7AutoSprzedawca sam bierze towar i go sprzedaje.","&#BBC8D7Pieniądze dostaje właściciel działki.")
+                    ?List.of("&#BBC8D7AutoSprzedawca sam bierze towar i go sprzedaje.","&#BBC8D7Pieniądze trafiają do skarbca działki.")
                     :List.of("&#E8EEF6Gotowe: &#FFE47A"+ready+" z 7","&#E8EEF6Następny krok: &#FFE47A"+next.title(),"&#BBC8D7To okno odświeża się samo."),null);
             for(var step:SellerSetup.Step.values()){
                 boolean done=setup.done(step),current=step==next;
@@ -602,10 +609,12 @@ public final class IndustryService implements Listener,AutoCloseable {
             view.put(34,Material.NETHER_STAR,"&#FFE47AUlepszenia działki",List.of("&#BBC8D7Teren, magazyn, farmer i miejsca na generatory.",
                     now.manager()?"&#70D6E8Kliknij, aby otworzyć":"&#FF727FUlepsza właściciel albo zarządca."),now.manager()?(p,c)->plots.show(p,id,"upgrades"):null);
             view.put(39,Material.CLOCK,"&#9CF2FFOstatnie 24 godziny",totals(industry,false,time),null);
+            view.put(37,Material.GOLD_BLOCK,"&#FFE47ASkarbiec działki",List.of("&#E8EEF6W skarbcu: &#FFE47A"+money(plots.state().meta(id).treasury().cents()),
+                    "&#BBC8D7Wspólne pieniądze ekipy z AutoSprzedawcy.","&#70D6E8Kliknij, aby wpłacić lub wypłacić"),(p,c)->treasury.open(p,id));
             view.put(40,Material.FILLED_MAP,"&#9CF2FFOstatnie 7 dni",totals(industry,true,time),null);
             view.put(41,Material.BOOK,"&#9CF2FFJak to działa?",List.of("&#E8EEF61. &#BBC8D7Generatory, farmer i Ty zapełniacie magazyn.",
                     "&#E8EEF62. &#BBC8D7Port wysyła wybrane materiały do lejów.","&#E8EEF63. &#BBC8D7Lej filtrujący przepuszcza tylko to, co wskażesz.",
-                    "&#E8EEF64. &#BBC8D7AutoSprzedawca sprzedaje towar i płaci właścicielowi."," ",
+                    "&#E8EEF64. &#BBC8D7AutoSprzedawca sprzedaje towar, a pieniądze trafiają do skarbca."," ",
                     "&#BBC8D7Przykład: port → lej filtrujący → AutoSprzedawca.","&#BBC8D7Urządzenia działają tylko w obrębie jednej działki."),null);
             view.back(49,"Wróć do działki",p->plots.show(p,id,"main"));
         });
@@ -770,7 +779,8 @@ public final class IndustryService implements Listener,AutoCloseable {
             int level=seller.level();String problem=sellerProblem(id,industry);long time=System.currentTimeMillis();
             view.put(4,Material.BLAST_FURNACE,"&#FFB366AutoSprzedawca RawCraft",List.of("&#E8EEF6Poziom: &#FFE47A"+level+"/5",
                     "&#E8EEF6Stan: "+(problem==null?"&#89E5B0pracuje":"&#FF727Fstoi"),"&#BBC8D7"+(problem==null?"Szuka kupujących i sprzedaje towar z bufora.":problem),
-                    "&#BBC8D7Pieniądze dostaje właściciel działki."),null);
+                    "&#89E5B0Pieniądze trafiają do skarbca działki.",
+                    "&#E8EEF6W skarbcu: &#FFE47A"+money(plots.state().meta(id).treasury().cents()),"&#70D6E8Kliknij, aby otworzyć skarbiec"),(p,c)->treasury.open(p,id));
             int index=0;
             for(var entry:new TreeMap<>(seller.rules()).entrySet()){
                 String material=entry.getKey();Rule rule=entry.getValue();
