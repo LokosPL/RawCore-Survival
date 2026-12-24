@@ -16,6 +16,8 @@ import org.bukkit.plugin.java.JavaPlugin;
 import pl.lokos.core.economy.EconomyManager;
 import pl.lokos.core.economy.IncomeBudget;
 import pl.lokos.core.helpers.Messages;
+import pl.lokos.core.crates.CrateType;
+import pl.lokos.core.plots.PlotRight;
 import pl.lokos.core.plots.PlotTreasury;
 import pl.lokos.core.plots.PlotsManager;
 import pl.lokos.core.plots.PlotsState;
@@ -52,17 +54,24 @@ public final class TreasuryService {
     public void open(Player player,String id){
         menus.open(player,54,"Skarbiec działki",view->{
             var plot=team(player,id);var treasury=treasury(id);UUID me=player.getUniqueId();
-            boolean manager=plot.manager(me);long free=treasury.available(me,manager,today()),wallet=economy.money(me),limit=treasury.limit(me,manager);
+            boolean manager=plot.manager(me);long free=free(plot,treasury,me),wallet=economy.money(me),limit=plot.permitted(me,"skarbiec")?treasury.limit(me,manager):0;
+            boolean stands=plots.state().meta(id).industry().treasury();
             view.put(4,Material.GOLD_BLOCK,"&#FFE47ASkarbiec działki",List.of("&#E8EEF6W skarbcu: &#FFE47A"+money(treasury.cents()),
+                    stands?"&#89E5B0Stoi na działce: działka zarabia.":"&#FF727FNie stoi na działce, więc działka nie zarabia.",
                     "&#E8EEF6Możesz teraz wypłacić: "+(free>0?"&#89E5B0":"&#FF727F")+money(free),
                     "&#E8EEF6Twój limit: &#FFE47A"+limit(limit)+(limit>0?" &#BBC8D7(dziś wypłacono "+money(treasury.spentToday(me,today()))+")":""),
                     "&#BBC8D7AutoSprzedawca zarobił łącznie: "+money(treasury.earned())),null);
+            if(!stands)view.put(13,Material.ORANGE_CONCRETE,"&#FFB366Postaw Skarbiec działki",List.of("&#BBC8D7Bez niego AutoSprzedawca nie sprzedaje,","&#BBC8D7a kluczy nie można wyjąć.",
+                    treasury.given()?"&#E8EEF6Dostaliście go za darmo: leży w magazynie działki.":"&#E8EEF6Zrobisz go w /crafting → Działkowe.",
+                    "&#E8EEF6Pieniądze, które już tu są, wypłacisz zawsze.","&#70D6E8Kliknij, aby "+(treasury.given()?"otworzyć magazyn":"zobaczyć recepturę")),
+                    (p,c)->{if(treasury(id).given())plots.show(p,id,"warehouse:0");else p.performCommand("crafting");});
+            else view.put(13,Material.TRIPWIRE_HOOK,"&#FFE47AKlucze działki",keyLines(plot,treasury,me),(p,c)->keys(p,id));
             int[] out={19,20,21,22},in={28,29,30,31};
             for(int i=0;i<AMOUNTS.length;i++){
                 long amount=AMOUNTS[i];
                 boolean can=free>=amount,has=wallet>=amount&&treasury.cents()+amount<=PlotTreasury.MAX_CENTS;
                 view.put(out[i],can?Material.LIME_DYE:Material.GRAY_DYE,(can?"&#89E5B0":"&#BBC8D7")+"Wypłać "+money(amount),
-                        List.of(can?"&#70D6E8Kliknij, aby wypłacić":limit==0?"&#FF727FNie masz prawa wypłacać. Ustawia je właściciel.":treasury.cents()<amount?"&#FF727FW skarbcu nie ma tylu pieniędzy.":"&#FF727FTo więcej niż Twój dzisiejszy limit."),
+                        List.of(can?"&#70D6E8Kliknij, aby wypłacić":limit==0?"&#FF727F"+PlotRight.SKARBIEC.missing():treasury.cents()<amount?"&#FF727FW skarbcu nie ma tylu pieniędzy.":"&#FF727FTo więcej niż Twój dzisiejszy limit."),
                         can?(p,c)->withdraw(p,id,amount):null);
                 view.put(in[i],has?Material.GOLD_INGOT:Material.GRAY_DYE,(has?"&#FFE47A":"&#BBC8D7")+"Wpłać "+money(amount),
                         List.of("&#E8EEF6Masz przy sobie: &#FFE47A"+money(wallet),has?"&#70D6E8Kliknij, aby wpłacić":"&#FF727FNie masz tylu pieniędzy."),has?(p,c)->deposit(p,id,amount):null);
@@ -80,8 +89,9 @@ public final class TreasuryService {
                     "&#E8EEF6Osobne ustawienia: &#FFE47A"+treasury.limits().size(),manager?"&#70D6E8Kliknij, aby zmienić":"&#BBC8D7Zmienia właściciel albo zarządca."),manager?(p,c)->limits(p,id):null);
             view.put(48,Material.WRITABLE_BOOK,"&#9CF2FFHistoria",history(treasury,10),null);
             view.put(50,Material.BOOK,"&#9CF2FFJak to działa?",List.of("&#E8EEF61. &#BBC8D7Zarobek AutoSprzedawcy trafia tutaj, a nie do jednej osoby.",
-                    "&#E8EEF62. &#BBC8D7Każdy z ekipy może coś wpłacić.","&#E8EEF63. &#BBC8D7Członkowie wypłacają do dziennego limitu.",
-                    "&#E8EEF64. &#BBC8D7Właściciel i zarządcy wypłacają bez limitu.","&#BBC8D7Limit odnawia się o północy.",
+                    "&#E8EEF62. &#BBC8D7Każdy z ekipy może coś wpłacić.","&#E8EEF63. &#BBC8D7Członkowie wypłacają do dziennego limitu,","&#BBC8D7właściciel i zarządcy bez limitu. Odnawia się o północy.",
+                    "&#E8EEF64. &#BBC8D7Klucze za rangi działki też trafiają tutaj.",
+                    "&#E8EEF65. &#BBC8D7Skarbiec musi stać na działce, aby zarabiać.",
                     "&#BBC8D7Gdy działka zniknie, pieniądze dostaje właściciel."),null);
             view.back(49,"Wróć do działki",p->plots.show(p,id,"main"));
         });
@@ -91,11 +101,84 @@ public final class TreasuryService {
         if(treasury.log().isEmpty())out.add("&#BBC8D7Nic się tu jeszcze nie działo.");
         var time=java.time.format.DateTimeFormatter.ofPattern("dd.MM HH:mm").withZone(IncomeBudget.ZONE);
         for(var entry:treasury.log().subList(0,Math.min(most,treasury.log().size()))){
+            if(entry.kind()==PlotTreasury.Kind.NAGRODA||entry.kind()==PlotTreasury.Kind.KLUCZE){
+                out.add("&#BBC8D7"+time.format(java.time.Instant.ofEpochMilli(entry.at()))+(entry.kind()==PlotTreasury.Kind.NAGRODA?" &#89E5B0+":" &#E8EEF6")+entry.who());continue;
+            }
             boolean plus=entry.kind()==PlotTreasury.Kind.SPRZEDAZ||entry.kind()==PlotTreasury.Kind.WPLATA;
-            String text=switch(entry.kind()){case SPRZEDAZ->"AutoSprzedawca";case WPLATA->entry.who()+" wpłaca";case WYPLATA->entry.who()+" wypłaca";case PODZIAL->"Podział: "+entry.who();};
+            String text=switch(entry.kind()){case SPRZEDAZ->"AutoSprzedawca";case WPLATA->entry.who()+" wpłaca";case WYPLATA->entry.who()+" wypłaca";case PODZIAL->"Podział: "+entry.who();default->entry.who();};
             out.add("&#BBC8D7"+time.format(java.time.Instant.ofEpochMilli(entry.at()))+" &#E8EEF6"+text+" "+(plus?"&#89E5B0+":"&#FFB366-")+money(entry.cents()));
         }
         return out;
+    }
+    /** Money this player may take now: nothing without the right, otherwise up to the daily limit. */
+    private static long free(PlotsState.Plot plot,PlotTreasury treasury,UUID me){return plot.permitted(me,"skarbiec")?treasury.available(me,plot.manager(me),today()):0;}
+
+    // ---- keys ----------------------------------------------------------------------------------------------------------
+    private static final int[] KEYS={11,12,13,14,15};
+    /** Every kind of key a rank of the plot may give. */
+    private static List<CrateType> types(){return pl.lokos.core.plots.PlotScore.RANKS.stream().map(rank->rank.key()).distinct().toList();}
+    private static List<String> keyLines(PlotsState.Plot plot,PlotTreasury treasury,UUID me){
+        var lines=new ArrayList<String>();
+        for(CrateType type:CrateType.values())if(treasury.keys(type.id())>0)lines.add(type.color()+type.keyName()+"&#E8EEF6: "+treasury.keys(type.id()));
+        if(lines.isEmpty())lines.add("&#BBC8D7Teraz pusto.");
+        lines.add("&#BBC8D7Działka dostaje je za każdą nową rangę.");
+        lines.add(plot.permitted(me,"klucze")?"&#70D6E8Kliknij, aby zabrać albo rozdać":"&#70D6E8Kliknij, aby zobaczyć");
+        return lines;
+    }
+    private void keys(Player player,String id){
+        menus.open(player,36,"Klucze działki",view->{
+            var plot=team(player,id);var treasury=treasury(id);UUID me=player.getUniqueId();int people=plot.members().size()+1;
+            boolean may=plot.permitted(me,"klucze"),stands=plots.state().meta(id).industry().treasury();
+            view.put(4,Material.TRIPWIRE_HOOK,"&#FFE47AKlucze działki",List.of("&#E8EEF6Razem: &#FFE47A"+treasury.keysTotal(),"&#BBC8D7Trafiają tu za nową rangę działki:","&#BBC8D7po jednej porcji na każdą osobę z ekipy.",
+                    may?"&#89E5B0Możesz je zabierać.":"&#FF727F"+PlotRight.KLUCZE.missing()),null);
+            var shown=new ArrayList<>(types());
+            for(CrateType type:CrateType.values())if(treasury.keys(type.id())>0&&!shown.contains(type))shown.add(type);
+            for(int i=0;i<Math.min(KEYS.length,shown.size());i++){
+                CrateType type=shown.get(i);int have=treasury.keys(type.id()),each=Math.min(64,have/people);boolean boss=plot.manager(me);
+                var lines=new ArrayList<String>(List.of("&#E8EEF6W skarbcu: &#FFE47A"+have));
+                if(have==0)lines.add("&#BBC8D7Zdobędziecie je za kolejną rangę.");
+                else if(!stands)lines.add("&#FF727FNajpierw postaw Skarbiec na działce.");
+                else if(!may)lines.add("&#FF727FNie masz prawa „"+PlotRight.KLUCZE.label()+"”.");
+                else{
+                    lines.add("&#70D6E8Lewy klik: zabierz 1");lines.add("&#70D6E8Shift i lewy klik: zabierz wszystkie");
+                    if(boss)lines.add(each>0?"&#70D6E8Prawy klik: rozdaj ekipie po "+each:"&#BBC8D7Za mało, aby rozdać po równo ("+people+" os.).");
+                }
+                view.put(KEYS[i],have>0?Material.TRIPWIRE_HOOK:Material.GRAY_DYE,type.color()+type.keyName(),lines,have>0&&stands&&may?(p,c)->{
+                    if(c.isRightClick()){if(p.getUniqueId().equals(me)&&boss&&each>0)giveKeys(p,id,type,each);}
+                    else giveKeys(p,id,type,c.isShiftClick()?-Math.min(64,have):-1);
+                }:null);
+            }
+            view.put(22,Material.CHEST,"&#9CF2FFGdzie są moje klucze?",List.of("&#BBC8D7Zabrane i rozdane klucze czekają w &#FFE47A/odbierz&#BBC8D7.","&#BBC8D7Rozdać może właściciel albo zarządca."),null);
+            view.back(31,"Wróć do skarbca",p->open(p,id));
+        });
+    }
+    /** A positive amount gives that many to every member; a negative one takes keys for the player alone. Both land in /odbierz. */
+    private void giveKeys(Player player,String id,CrateType type,int amount){
+        UUID me=player.getUniqueId();String who=player.getName();
+        if(!busy.add(me)){Messages.info(player,"Poprzednia operacja jeszcze się zapisuje.");return;}
+        var crew=new java.util.LinkedHashSet<UUID>();
+        plots.document().updateCommitted(old->{
+            var plot=old.plots().get(id);
+            if(plot==null||!plot.permitted(me,"klucze")||amount>0&&!plot.manager(me))throw new IllegalArgumentException(PlotRight.KLUCZE.missing());
+            if(!old.meta(id).industry().treasury())throw new IllegalArgumentException("Najpierw postaw Skarbiec na działce.");
+            var people=new java.util.LinkedHashSet<UUID>();
+            if(amount<0)people.add(me);else{people.add(UUID.fromString(plot.owner()));plot.members().keySet().forEach(member->people.add(UUID.fromString(member)));}
+            crew.clear();crew.addAll(people);int all=Math.abs(amount)*people.size();
+            return old.withMeta(id,m->m.withTreasury(m.treasury().take(type.id(),all,
+                    amount<0?who+" zabiera "+all+"× "+type.keyName():who+" rozdaje ekipie po "+amount+"× "+type.keyName(),System.currentTimeMillis())));
+        },(sql,before,after)->{
+            boolean sqlite=sql.getMetaData().getDatabaseProductName().toLowerCase(java.util.Locale.ROOT).contains("sqlite");
+            for(UUID member:crew)pl.lokos.core.rewards.KeyInbox.creditInTransaction(sql,sqlite,member,type,Math.abs(amount));
+        }).whenComplete((ok,error)->main(()->{
+            busy.remove(me);
+            if(error!=null){explain(player,error);return;}
+            for(UUID member:crew){
+                Player online=Bukkit.getPlayer(member);if(online==null)continue;
+                Messages.success(online,(member.equals(me)?"":who+" rozdaje klucze działki. ")+Math.abs(amount)+"× "+type.keyName()+" czeka w /odbierz.");
+                online.playSound(online.getLocation(),Sound.BLOCK_AMETHYST_BLOCK_CHIME,.8f,1.4f);
+            }
+            menus.refresh(player);
+        }));
     }
     private void confirmSplit(Player player,String id){
         menus.open(player,27,"Podział skarbca",view->{
@@ -118,7 +201,7 @@ public final class TreasuryService {
                 if(slot>=45)break;
                 UUID member=UUID.fromString(raw);boolean boss=plot.manager(member);Long own=treasury.limits().get(raw);
                 view.put(slot++,Material.PLAYER_HEAD,"&#FFE47A"+name(member),boss?List.of("&#89E5B0Zarządca: wypłaca bez limitu.")
-                        :List.of("&#E8EEF6Może wypłacić: &#FFE47A"+limit(treasury.limit(member,false)),own==null?"&#BBC8D7Limit jak dla wszystkich.":"&#FFB366Własne ustawienie.",
+                        :List.of("&#E8EEF6Może wypłacić: &#FFE47A"+(plot.permitted(member,"skarbiec")?limit(treasury.limit(member,false)):"nic, bo nie ma prawa „"+PlotRight.SKARBIEC.label()+"”"),own==null?"&#BBC8D7Limit jak dla wszystkich.":"&#FFB366Własne ustawienie.",
                         "&#E8EEF6Dziś wypłacono: &#FFE47A"+money(treasury.spentToday(member,today())),"&#70D6E8Lewy klik: więcej","&#70D6E8Prawy klik: mniej","&#70D6E8Shift + klik: jak dla wszystkich"),
                         boss?null:(p,c)->rule(p,id,t->t.withLimit(member,c.isShiftClick()?null:step(t.limit(member,false),c.isRightClick()?-1:1))));
             }
@@ -147,7 +230,9 @@ public final class TreasuryService {
     }
     private void withdraw(Player player,String id,long amount){
         UUID me=player.getUniqueId();String who=player.getName();
-        move(player,id,Map.of(me,new EconomyManager.Payee(who,amount)),(plot,treasury)->treasury.withdraw(me,who,amount,plot.manager(me),today(),System.currentTimeMillis()),
+        move(player,id,Map.of(me,new EconomyManager.Payee(who,amount)),(plot,treasury)->{
+            if(!plot.permitted(me,"skarbiec"))throw new IllegalArgumentException(PlotRight.SKARBIEC.missing());
+            return treasury.withdraw(me,who,amount,plot.manager(me),today(),System.currentTimeMillis());},
                 "Wypłacono ze skarbca: "+money(amount)+".");
     }
     private void deposit(Player player,String id,long amount){

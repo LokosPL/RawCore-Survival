@@ -180,7 +180,7 @@ public final class SpawnerService implements Listener, AutoCloseable, BuildingSh
         var plot=plots.at(block.getLocation());
         String problem=!ready?"Spawnery jeszcze się wczytują. Spróbuj za chwilę."
                 :plot==null?"Spawner postawisz tylko na działce."
-                :!plots.mayUse(player,plot,"buduj")?"Nie masz prawa budowania na tej działce. Włączy je właściciel: /dzialka → Ekipa i uprawnienia."
+                :!plots.mayUse(player,plot,"buduj")?pl.lokos.core.plots.PlotRight.BUDUJ.missing()
                 :player.getGameMode()!=org.bukkit.GameMode.SURVIVAL?"Spawner postawisz w trybie Survival."
                 :event.getHand()!=EquipmentSlot.HAND?"Weź spawner do głównej ręki, a nie do drugiej."
                 :!active.test(player)?"Nie możesz teraz postawić spawnera. Skończ walkę i spróbuj ponownie."
@@ -439,7 +439,7 @@ public final class SpawnerService implements Listener, AutoCloseable, BuildingSh
         menus.open(player,45,"Spawner",view->{
             var device=current(serial);var plot=plots.state().plots().get(device.plot());
             if(plot==null||!plots.mayUse(player,plot,"magazyn"))throw new ProductionMenu.Gone();
-            boolean manager=plots.mayManage(player,plot);
+            boolean manager=plots.mayUse(player,plot,"urzadzenia");
             int level=device.level(),next=level+1;String problem=problem(device);
             view.put(4,Material.SPAWNER,"&#FFE47ASpawner • "+device.mob().label,List.of("&#E8EEF6Poziom: &#FFE47A"+level+"/5",
                     "&#E8EEF6Stan: "+(problem==null?"&#89E5B0pracuje":"&#FF727Fstoi"),problem==null?"&#BBC8D7Wszystko w porządku.":"&#FFB366"+problem),null);
@@ -450,7 +450,7 @@ public final class SpawnerService implements Listener, AutoCloseable, BuildingSh
                     "&#E8EEF6Obok jest mniej niż "+nearbyLimit()+" takich mobów.","&#E8EEF6Świat nie jest w trybie pokojowym.",
                     "&#BBC8D7Ulepszenia nie zmieniają tych zasad."),null);
             view.put(23,device.paused()?Material.GRAY_DYE:Material.LIME_DYE,device.paused()?"&#FF727FWyłączony":"&#89E5B0Włączony",
-                    List.of("&#BBC8D7Możesz zatrzymać spawner, gdy nie potrzebujesz mobów.",manager?"&#70D6E8Kliknij, aby "+(device.paused()?"włączyć":"wyłączyć"):"&#FF727FZmienia właściciel albo zarządca."),
+                    List.of("&#BBC8D7Możesz zatrzymać spawner, gdy nie potrzebujesz mobów.",manager?"&#70D6E8Kliknij, aby "+(device.paused()?"włączyć":"wyłączyć"):"&#FF727FZmienia gracz z prawem „Urządzenia”."),
                     manager?(p,click)->pause(p,serial):null);
             var lines=new ArrayList<String>();
             lines.add("&#E8EEF6Poziom: &#FFE47A"+level+(next>5?"":" → "+next));
@@ -460,7 +460,7 @@ public final class SpawnerService implements Listener, AutoCloseable, BuildingSh
                 lines.add("&#E8EEF6Moby co: &#FFE47A"+interval(device)+" s → "+interval(device.withLevel(next))+" s");
                 lines.add("&#E8EEF6Ile naraz: &#FFE47A"+SpawnerCatalog.fewest(level)+"–"+SpawnerCatalog.most(level)+" → "+SpawnerCatalog.fewest(next)+"–"+SpawnerCatalog.most(next));
                 lines.add("&#E8EEF6Koszt: "+(have>=cost?"&#89E5B0":"&#FF727F")+money(cost)+(have>=cost?"":" (brakuje "+money(cost-have)+")"));
-                lines.add(can?"&#70D6E8Kliknij, aby ulepszyć":"&#FF727FUlepsza właściciel albo zarządca.");
+                lines.add(can?"&#70D6E8Kliknij, aby ulepszyć":"&#FF727FUlepsza gracz z prawem „Urządzenia”.");
             }else lines.add("&#89E5B0Najwyższy poziom.");
             view.put(25,Material.NETHER_STAR,"&#FFE47AUlepsz spawner",lines,can?(p,click)->upgrade(p,serial,level):null);
             var levels=new ArrayList<String>();
@@ -486,7 +486,7 @@ public final class SpawnerService implements Listener, AutoCloseable, BuildingSh
     }
     private void upgrade(Player player,UUID serial,int from){
         var device=current(serial);var plot=plots.state().plots().get(device.plot());
-        if(plot==null||!plots.mayManage(player,plot)||device.level()!=from||from>=SpawnerCatalog.MAX_LEVEL
+        if(plot==null||!plots.mayUse(player,plot,"urzadzenia")||device.level()!=from||from>=SpawnerCatalog.MAX_LEVEL
                 ||changing.contains(device.position())||!upgrading.add(serial))return;
         long cost=SpawnerCatalog.upgradeCents(price(device.mob()),from+1);
         economy.purchaseBuilding(player.getUniqueId(),player.getName(),cost,UUID.randomUUID(),(sql,before,after)->SpawnerRepository.upgrade(sql,serial,from))

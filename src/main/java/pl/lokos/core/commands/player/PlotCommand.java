@@ -73,7 +73,7 @@ public final class PlotCommand implements BasicCommand {
                 }
                 case "prawa" -> {
                     if(args.length!=3)throw new IllegalArgumentException(
-                            "/dzialka prawa <nick> <buduj|niszcz|skrzynie|magazyn|zarzadzaj>");
+                            "/dzialka prawa <nick> <"+String.join("|",java.util.Arrays.stream(pl.lokos.core.plots.PlotRight.values()).map(pl.lokos.core.plots.PlotRight::id).toList())+">");
                     plots.toggleRight(p,member(p,args[1]),args[2].toLowerCase(Locale.ROOT));
                 }
                 case "sojusz" -> {
@@ -244,7 +244,7 @@ public final class PlotCommand implements BasicCommand {
             }
         }
         if(args.length==3&&args[0].equalsIgnoreCase("prawa"))
-            values.addAll(List.of("buduj","niszcz","skrzynie","magazyn","zarzadzaj"));
+            for(var right:pl.lokos.core.plots.PlotRight.values())values.add(right.id());
         if(args.length==3&&(args[0].equalsIgnoreCase("sojusz")
                 ||args[0].equalsIgnoreCase("wojna"))){
             for(PlotsState.Plot plot:plots.state().plots().values())

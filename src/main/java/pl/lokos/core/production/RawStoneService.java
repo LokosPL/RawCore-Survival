@@ -140,7 +140,7 @@ public final class RawStoneService implements Listener,AutoCloseable,PlotsManage
         var plot=plots.at(block.getLocation());
         String problem=!ready?"Generatory jeszcze się wczytują. Spróbuj za chwilę."
                 :plot==null||!plot.box().contains(at.x(),at.z())?"Generator postawisz tylko na działce."
-                :!plots.mayUse(player,plot,"buduj")?"Nie masz prawa budowania na tej działce. Włączy je właściciel: /dzialka → Ekipa i uprawnienia."
+                :!plots.mayUse(player,plot,"buduj")?pl.lokos.core.plots.PlotRight.BUDUJ.missing()
                 :player.getGameMode()!=org.bukkit.GameMode.SURVIVAL?"Generator postawisz w trybie Survival."
                 :!active.test(player)?"Nie możesz teraz postawić generatora. Skończ walkę i spróbuj ponownie."
                 :at.y()+1>=block.getWorld().getMaxHeight()?"Postaw generator niżej. Nad nim musi być wolny blok."
@@ -479,7 +479,7 @@ public final class RawStoneService implements Listener,AutoCloseable,PlotsManage
             levels.add("&#89E5B0Od "+RawStoneRules.unlockedAt("EMERALD")+". poziomu trafiają się szmaragdy. Są bardzo rzadkie, tak jak diamenty.");
             levels.add("&#BBC8D7Od "+RawStoneModule.REQUIRED_TIER+". poziomu możesz włożyć jeden moduł.");
             view.put(22,Material.EXPERIENCE_BOTTLE,"&#9CF2FFWszystkie poziomy",levels,null);
-            boolean fits=device.tier()>=RawStoneModule.REQUIRED_TIER,manager=plots.mayManage(player,plot);
+            boolean fits=device.tier()>=RawStoneModule.REQUIRED_TIER,manager=plots.mayUse(player,plot,"urzadzenia");
             int slot=28;
             for(RawStoneModule module:RawStoneModule.values()){
                 boolean selected=module==device.module();
@@ -489,7 +489,7 @@ public final class RawStoneService implements Listener,AutoCloseable,PlotsManage
                 lines.add(" ");
                 if(selected)lines.add("&#89E5B0Używany teraz.");
                 else if(!fits)lines.add("&#FF727FModuły działają od "+RawStoneModule.REQUIRED_TIER+". poziomu generatora.");
-                else if(!manager)lines.add("&#FF727FModuł zmienia właściciel albo zarządca.");
+                else if(!manager)lines.add("&#FF727FModuł zmienia gracz z prawem „Urządzenia”.");
                 else if(module==RawStoneModule.BRAK)lines.add("&#70D6E8Kliknij, aby wyjąć moduł");
                 else if(owned<1){lines.add("&#FF727FNie masz tego modułu przy sobie.");lines.add("&#BBC8D7Recepta: /crafting → Działkowe.");}
                 else lines.add("&#70D6E8Kliknij, aby zamontować (masz "+owned+")");
@@ -525,7 +525,7 @@ public final class RawStoneService implements Listener,AutoCloseable,PlotsManage
     private void module(Player player,UUID id,RawStoneModule wanted){
         Device device=current(id);Pos at=device.pos();
         var plot=plots.state().plots().get(device.plot());
-        if(plot==null||!plots.mayManage(player,plot)||device.tier()<RawStoneModule.REQUIRED_TIER||device.module()==wanted)return;
+        if(plot==null||!plots.mayUse(player,plot,"urzadzenia")||device.tier()<RawStoneModule.REQUIRED_TIER||device.module()==wanted)return;
         if(device.module()!=RawStoneModule.BRAK&&player.getInventory().firstEmpty()<0){Messages.error(player,"Zwolnij miejsce w ekwipunku na wyjęty moduł.");return;}
         if(!busy.add(at)){Messages.info(player,"Generator właśnie zapisuje pracę. Spróbuj za chwilę.");return;}
         ItemStack taken=null;

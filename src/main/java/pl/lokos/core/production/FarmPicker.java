@@ -57,7 +57,7 @@ public final class FarmPicker {
 
     public void open(Player player,String id){
         menus.open(player,54,"Wybór farm",view->{
-            var plot=plot(player,id);var look=look(plot);var serving=plots.servedFarm(id);boolean manager=plots.mayManage(player,plot),stopped=stopped(id);
+            var plot=plot(player,id);var look=look(plot);var serving=plots.servedFarm(id);boolean manager=plots.mayUse(player,plot,"urzadzenia"),stopped=stopped(id);
             view.put(4,Material.ALLAY_SPAWN_EGG,"&#89E5B0Z której farmy zbiera Duszek?",List.of(
                     "&#E8EEF6Znalezione farmy: &#FFE47A"+look.farms().size(),"&#FFE47ADuszek zbiera tylko z jednej farmy.",
                     stopped?"&#FF727FDuszek jest zatrzymany.":serving==null?"&#FFB366Wybierz farmę, z której ma zbierać.":"&#89E5B0Wybrana farma świeci.",
@@ -76,7 +76,7 @@ public final class FarmPicker {
                 lines.add(" ");
                 if(manager){
                     lines.add(on?"&#89E5B0Wybrana":"&#70D6E8Kliknij, aby zbierał tylko stąd");
-                }else lines.add("&#FF727FWybiera właściciel albo zarządca.");
+                }else lines.add("&#FF727FWybiera gracz z prawem „Urządzenia”.");
                 Material icon=farm.crops().isEmpty()?Material.IRON_HOE:farm.mixed()?Material.COMPOSTER:Material.matchMaterial(farm.crops().getFirst());
                 if(icon==null||!icon.isItem())icon=Material.WHEAT;
                 var item=pl.lokos.core.helpers.GuiTheme.button(icon,(on?"&#89E5B0":"&#BBC8D7")+kind(farm),lines.toArray(String[]::new));
@@ -118,7 +118,7 @@ public final class FarmPicker {
     }
     private void save(Player player,String id,String only,String done){
         var plot=plots.state().plots().get(id);
-        if(plot==null||!plots.mayManage(player,plot)){Messages.error(player,"Farmy wybiera właściciel albo zarządca.");return;}
+        if(plot==null||!plots.mayUse(player,plot,"urzadzenia")){Messages.error(player,"Farmy wybiera gracz z prawem „Urządzenia”.");return;}
         if(!saving.add(id)){Messages.info(player,"Poprzednia zmiana jeszcze się zapisuje.");return;}
         plots.industry(old->{
             if(!old.plots().containsKey(id))throw new IllegalArgumentException("Ta działka już nie istnieje.");

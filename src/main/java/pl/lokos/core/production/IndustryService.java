@@ -62,6 +62,7 @@ import pl.lokos.core.plots.PlotIndustry.Mode;
 import pl.lokos.core.plots.PlotIndustry.Pos;
 import pl.lokos.core.plots.PlotIndustry.Rule;
 import pl.lokos.core.plots.PlotWarehouseCapacity;
+import pl.lokos.core.plots.PlotRight;
 import pl.lokos.core.plots.PlotsManager;
 import pl.lokos.core.plots.PlotsState;
 
@@ -109,7 +110,7 @@ public final class IndustryService implements Listener,AutoCloseable {
         plots.setIndustryOpener((player,view)->{
             var plot=plots.memberPlot(player);
             if(plot==null){Messages.error(player,"Nie należysz do działki.");return;}
-            if(!plots.mayUse(player,plot,"magazyn")){Messages.error(player,"Przemysł widzą członkowie z prawem „Magazyn”. Poproś właściciela.");return;}
+            if(!view.equals("skarbiec")&&!plots.mayUse(player,plot,"magazyn")){Messages.error(player,PlotRight.MAGAZYN.missing());return;}
             if(view.equals("spawnery"))spawners.openPlot(player,plot.id());else if(view.equals("skarbiec"))treasury.open(player,plot.id());else if(view.equals("farmy"))farms.open(player,plot.id());else centre(player,plot.id());
         });
         var scheduler=Bukkit.getScheduler();
@@ -128,7 +129,7 @@ public final class IndustryService implements Listener,AutoCloseable {
         boolean needed=false;
         for(var entry:plots.state().metadata().entrySet()){
             var industry=entry.getValue().industry();
-            if(industry.seller().placed()&&industry.seller().enabled())needed=true;
+            if(industry.treasury()&&industry.seller().placed()&&industry.seller().enabled())needed=true;
         }
         if(!needed)return;
         moving=true;
@@ -140,6 +141,7 @@ public final class IndustryService implements Listener,AutoCloseable {
                 var plot=old.plots().get(entry.getKey());
                 if(plot==null)continue;
                 var industry=entry.getValue().industry();
+                if(!industry.treasury())continue; // nowhere to put the money: the goods stay in the warehouse
                 var move=industry.transport(plot.warehouse(),now);
                 if(move!=null){industry=move.industry();next=next.update(plot.id(),p->p.withWarehouse(move.stock()));}
                 // What the owner sells to the server goes in the same write.
@@ -168,7 +170,7 @@ public final class IndustryService implements Listener,AutoCloseable {
         for(var plot:waiting){
             if(started>=4)return;
             var industry=plots.state().meta(plot.id()).industry();
-            if(!industry.seller().placed()||!industry.seller().enabled()||industry.seller().buffer().isEmpty()||selling.contains(plot.id()))continue;
+            if(!industry.treasury()||!industry.seller().placed()||!industry.seller().enabled()||industry.seller().buffer().isEmpty()||selling.contains(plot.id()))continue;
             if(sellToPlayers(market,plot,industry,now)||offerOnMarket(market,plot,industry,now))started++;
         }
     }
@@ -284,12 +286,12 @@ public final class IndustryService implements Listener,AutoCloseable {
         var plot=plots.at(event.getBlockPlaced().getLocation());
         String problem=null;
         if(plot==null)problem="To urządzenie postawisz tylko na działce.";
-        else if(!plots.mayUse(player,plot,"buduj"))problem="Nie masz prawa budowania na tej działce. Włączy je właściciel: /dzialka → Ekipa i uprawnienia.";
+        else if(!plots.mayUse(player,plot,"buduj"))problem=PlotRight.BUDUJ.missing();
         else if(player.getGameMode()!=org.bukkit.GameMode.SURVIVAL)problem="To urządzenie postawisz w trybie Survival.";
         else if(!active.test(player))problem="Nie możesz teraz postawić urządzenia. Skończ walkę i spróbuj ponownie.";
         else{
             var industry=plots.state().meta(plot.id()).industry();
-            if(industry.count(kind)>=kind.limit())problem=kind==Kind.SPRZEDAWCA?"Na działce może stać tylko jeden AutoSprzedawca.":"Limit na działkę: "+kind.limit()+"× "+kind.label()+".";
+            if(industry.count(kind)>=kind.limit())problem=kind.limit()==1?"Na działce może stać tylko jeden "+(kind==Kind.SPRZEDAWCA?"AutoSprzedawca.":"Skarbiec."):"Limit na działkę: "+kind.limit()+"× "+kind.label()+".";
             else if(changing.contains(plot.id()))problem="Poprzednie urządzenie jeszcze się zapisuje. Spróbuj za chwilę.";
         }
         if(problem!=null){event.setCancelled(true);Messages.error(player,problem);}
@@ -315,6 +317,12 @@ public final class IndustryService implements Listener,AutoCloseable {
                 return;
             }
             if(!player.isOnline())return;
+            if(kind==Kind.SKARBIEC){
+                Messages.success(player,"Skarbiec stoi! Tu trafiają pieniądze z AutoSprzedawcy i klucze za rangi działki. Kliknij go prawym.");
+                pl.lokos.core.gui.Celebration.play(player,"SKARBIEC DZIAŁKI","Działka może zarabiać",false);
+                if(plots.state().meta(id).industry().seller().placed())tellNext(player,id);
+                return;
+            }
             Messages.success(player,"Postawiono: "+kind.label()+". Kliknij prawym, aby otworzyć ustawienia.");
             tellNext(player,id);
         }));
@@ -335,7 +343,7 @@ public final class IndustryService implements Listener,AutoCloseable {
         }
         if(kind.retired()){retire(plot);Messages.info(player,"Ten blok nie jest już potrzebny. Materiały wrócą do magazynu działki.");return;}
         String id=plot.id();
-        if(kind==Kind.SPRZEDAWCA&&!plots.mayManage(player,plot)){Messages.error(player,"AutoSprzedawcę zdejmuje właściciel albo zarządca.");return;}
+        if(kind!=Kind.PORT&&!plots.mayUse(player,plot,"urzadzenia")){Messages.error(player,PlotRight.URZADZENIA.missing());return;}
         if(selling.contains(id)||!changing.add(id)){Messages.info(player,"Urządzenie właśnie pracuje. Spróbuj za chwilę.");return;}
         plots.industry(old->{
             var industry=old.meta(id).industry();
@@ -352,7 +360,8 @@ public final class IndustryService implements Listener,AutoCloseable {
             if(error!=null){explain(player,error,"Nie udało się zdjąć urządzenia. Spróbuj ponownie.");return;}
             if(kind(block)==kind)block.setType(Material.AIR,false);
             give(player,block,items.create(kind.item()));
-            if(player.isOnline())Messages.success(player,kind==Kind.SPRZEDAWCA?"Zdjęto AutoSprzedawcę. Towar wrócił do magazynu, a poziom i ustawienia zostają na działce.":"Zdjęto: "+kind.label()+".");
+            if(player.isOnline())Messages.success(player,kind==Kind.SPRZEDAWCA?"Zdjęto AutoSprzedawcę. Towar wrócił do magazynu, a poziom i ustawienia zostają na działce."
+                    :kind==Kind.SKARBIEC?"Zdjęto Skarbiec. Pieniądze i klucze są bezpieczne i czekają, aż postawisz go znowu. Do tego czasu działka nie zarabia.":"Zdjęto: "+kind.label()+".");
         }));
     }
     private static void give(Player player,Block block,ItemStack item){
@@ -416,10 +425,47 @@ public final class IndustryService implements Listener,AutoCloseable {
         }));
         return true;
     }
+    // ---- the block of the treasury for plots older than it ------------------------------------------------------------------
+    private static boolean waitsForTreasury(pl.lokos.core.plots.PlotMeta meta){
+        var treasury=meta.treasury();
+        return !treasury.given()&&!meta.industry().treasury()&&(meta.industry().seller().placed()||treasury.cents()>0||treasury.earned()>0)
+                &&meta.storageItems().size()<PlotWarehouseCapacity.MAX_ITEMS;
+    }
+    private boolean giving;
+    /** A plot that already earned money gets the block for free, once: it waits in the warehouse. */
+    private void giveTreasuries(){
+        var state=plots.state();
+        var waiting=giving?List.<String>of():state.plots().keySet().stream().filter(id->waitsForTreasury(state.meta(id))).toList();
+        if(!waiting.isEmpty()){
+            var blocks=new HashMap<String,String>();
+            for(String id:waiting)blocks.put(id,pl.lokos.core.plots.PlotStorageCodec.encode(items.create(Kind.SKARBIEC.item())));
+            giving=true;
+            plots.industry(old->{
+                PlotsState next=old;
+                for(var entry:blocks.entrySet()){
+                    if(!old.plots().containsKey(entry.getKey())||!waitsForTreasury(old.meta(entry.getKey())))continue;
+                    next=next.withMeta(entry.getKey(),m->{var stored=new ArrayList<>(m.storageItems());stored.add(entry.getValue());return m.withStorageItems(stored).withTreasury(m.treasury().withGiven());});
+                }
+                return next;
+            }).whenComplete((ok,error)->main(()->{giving=false;if(error!=null)plugin.getLogger().log(Level.WARNING,"Nie dodano skarbców do magazynów działek, ponowię.",error);}));
+        }
+        long now=System.currentTimeMillis();
+        for(Player player:Bukkit.getOnlinePlayers()){
+            var plot=plots.memberPlot(player);
+            if(plot==null)continue;
+            var meta=state.meta(plot.id());
+            if(meta.industry().treasury()||!meta.industry().seller().placed()&&meta.treasury().keysTotal()==0||now-reminded.getOrDefault(player.getUniqueId(),0L)<30*60_000L)continue;
+            reminded.put(player.getUniqueId(),now);
+            Messages.info(player,(meta.industry().seller().placed()?"AutoSprzedawca stoi, bo działka nie ma Skarbca. ":"Klucze działki czekają na Skarbiec. ")
+                    +(meta.treasury().given()?"Dostaliście go za darmo: leży w magazynie działki. Wyjmij go i postaw.":"Zrób go w /crafting → Działkowe i postaw na działce."));
+        }
+    }
+    private final Map<UUID,Long> reminded=new HashMap<>();
     /** After a crash the world may be older than the database: an entry without its block is dropped (goods return first). */
     private void reconcile(){
-        if(closed||!plots.ready().isDone())return;
+        if(closed||!plots.ready().isDone()||plots.ready().isCompletedExceptionally())return;
         for(Player player:Bukkit.getOnlinePlayers())takeBack(player);
+        giveTreasuries();
         for(var plot:plots.state().plots().values()){
             var industry=plots.state().meta(plot.id()).industry();
             if(industry.devices().isEmpty()||changing.contains(plot.id())||selling.contains(plot.id())||retire(plot))continue;
@@ -453,10 +499,10 @@ public final class IndustryService implements Listener,AutoCloseable {
         event.setCancelled(true);
         if(event.getHand()!=EquipmentSlot.HAND||!active.test(event.getPlayer()))return;
         var plot=plots.at(block.getLocation());Player player=event.getPlayer();
-        if(plot==null||!plots.mayUse(player,plot,"magazyn")){Messages.error(player,"To urządzenie obsługuje ekipa działki.");return;}
+        if(plot==null||(kind==Kind.SKARBIEC?!plot.memberOrOwner(player.getUniqueId()):!plots.mayUse(player,plot,"magazyn"))){Messages.error(player,"To urządzenie obsługuje ekipa działki.");return;}
         if(kind.retired()){if(!retire(plot))Messages.info(player,"Ten blok nie jest już potrzebny. Zdejmij go, a odzyskasz materiały.");return;}
         if(!plots.state().meta(plot.id()).industry().devices().containsKey(pos(block).key())){Messages.info(player,"To urządzenie nie jest podłączone. Zdejmij je i postaw ponownie.");return;}
-        if(kind==Kind.SPRZEDAWCA)seller(player,plot.id());else device(player,plot.id(),pos(block));
+        if(kind==Kind.SPRZEDAWCA)seller(player,plot.id());else if(kind==Kind.SKARBIEC)treasury.open(player,plot.id());else device(player,plot.id(),pos(block));
     }
     private static boolean industry(org.bukkit.inventory.Inventory inventory){
         var at=inventory.getLocation();
@@ -483,12 +529,12 @@ public final class IndustryService implements Listener,AutoCloseable {
     private Open open(Player player,String id){
         var plot=plots.state().plots().get(id);
         if(plot==null||!plots.mayUse(player,plot,"magazyn"))throw new ProductionMenu.Gone();
-        return new Open(plot,plots.state().meta(id).industry(),plots.mayManage(player,plot));
+        return new Open(plot,plots.state().meta(id).industry(),plots.mayUse(player,plot,"urzadzenia"));
     }
     /** Saves a setting. Every setting is checked again on the newest state, so two clicks cannot overwrite each other. */
     private void change(Player player,String id,UnaryOperator<PlotIndustry> edit){
         var plot=plots.state().plots().get(id);
-        if(plot==null||!plots.mayManage(player,plot)){Messages.error(player,"Ustawienia zmienia właściciel albo zarządca.");return;}
+        if(plot==null||!plots.mayUse(player,plot,"urzadzenia")){Messages.error(player,PlotRight.URZADZENIA.missing());return;}
         if(!changing.add(id)){Messages.info(player,"Poprzednia zmiana jeszcze się zapisuje.");return;}
         var before=setup(id).next();
         plots.industry(old->{
@@ -531,6 +577,8 @@ public final class IndustryService implements Listener,AutoCloseable {
     private List<String> how(String id,SellerSetup setup,SellerSetup.Step step){
         return switch(step){
             case SELLER->List.of("Zrób go w /crafting → Działkowe i postaw na działce.","Na działce może stać tylko jeden.");
+            case TREASURY->List.of(plots.state().meta(id).treasury().given()?"Dostałeś go od nas: leży w magazynie działki. Wyjmij go i postaw.":"Zrób go w /crafting → Działkowe i postaw na działce.",
+                    "Do niego trafiają wszystkie pieniądze z urządzeń.","Bez skarbca działka nie zarabia, a towar czeka w magazynie.");
             case PORT->List.of("Zrób go w /crafting → Działkowe i postaw w dowolnym miejscu działki.",
                     "Wygląda jak beczka. Bierze towar z magazynu działki","i sam podaje go do AutoSprzedawcy.");
             case PORT_MATERIAL->List.of("Kliknij port prawym i wybierz, co ma wysyłać, np. żelazo.","Możesz wybrać kilka materiałów.");
@@ -541,11 +589,11 @@ public final class IndustryService implements Listener,AutoCloseable {
         };
     }
     private static Material icon(SellerSetup.Step step){
-        return switch(step){case SELLER->Material.BLAST_FURNACE;case PORT->Material.BARREL;case PORT_MATERIAL->Material.IRON_INGOT;
+        return switch(step){case SELLER->Material.BLAST_FURNACE;case TREASURY->Material.GOLD_BLOCK;case PORT->Material.BARREL;case PORT_MATERIAL->Material.IRON_INGOT;
             case RULE->Material.NAME_TAG;case STOCK->Material.CHEST;case ENABLED->Material.LEVER;};
     }
     private static String clickText(SellerSetup.Step step){
-        return switch(step){case SELLER,PORT->"Kliknij, aby otworzyć /crafting";case PORT_MATERIAL->"Kliknij, aby wybrać materiał";
+        return switch(step){case SELLER,TREASURY,PORT->"Kliknij, aby otworzyć /crafting";case PORT_MATERIAL->"Kliknij, aby wybrać materiał";
             case RULE->"Kliknij, aby dodać materiał";case STOCK->"Kliknij, aby otworzyć magazyn";case ENABLED->"Kliknij, aby włączyć";};
     }
     public void guide(Player player,String id){
@@ -562,7 +610,7 @@ public final class IndustryService implements Listener,AutoCloseable {
                 lines.add(done?"&#89E5B0Zrobione":current?"&#FFB366Zrób to teraz":"&#BBC8D7Później");
                 if(!done){
                     if(current)for(String line:how(id,setup,step))lines.add("&#E8EEF6"+line);
-                    lines.add(!current?"&#BBC8D7Najpierw dokończ wcześniejsze kroki.":allowed?"&#70D6E8"+clickText(step):"&#FF727FZrobi to właściciel albo zarządca.");
+                    lines.add(!current?"&#BBC8D7Najpierw dokończ wcześniejsze kroki.":allowed?"&#70D6E8"+clickText(step):"&#FF727FZrobi to gracz z prawem „Urządzenia”.");
                 }
                 view.put(18+step.number(),icon(step),(done?"&#89E5B0✔ ":current?"&#FFE47A➤ ":"&#BBC8D7")+step.number()+". "+step.title(),lines,
                         current&&allowed?(p,c)->act(p,id,step):null);
@@ -578,6 +626,7 @@ public final class IndustryService implements Listener,AutoCloseable {
     private void act(Player player,String id,SellerSetup.Step step){
         var industry=plots.state().meta(id).industry();
         switch(step){
+            case TREASURY->{if(plots.state().meta(id).treasury().given()&&plots.mayUse(player,plots.state().plots().get(id),"magazyn"))plots.show(player,id,"warehouse:0");else player.performCommand("crafting");}
             case SELLER,PORT->player.performCommand("crafting");
             case PORT_MATERIAL->industry.devices().entrySet().stream().filter(e->e.getValue().kind()==Kind.PORT)
                     .map(e->Pos.parse(e.getKey())).findFirst().ifPresent(at->device(player,id,at));
@@ -625,17 +674,17 @@ public final class IndustryService implements Listener,AutoCloseable {
                     "&#E8EEF6Na godzinę: &#FFB366spalają "+RawStoneService.rate(generators.burned())+"&#E8EEF6, same wykopią &#89E5B0"+RawStoneService.rate(generators.dug()),
                     coalLeft(generators,now),
                     generators.all()==0?"&#BBC8D7Nie masz jeszcze generatora.":"&#70D6E8Lewy klik: dołóż paliwo wszystkim",
-                    now.manager()?"&#70D6E8Prawy klik: ustaw minimalny zapas":"&#BBC8D7Zapas ustawia właściciel albo zarządca."),
+                    now.manager()?"&#70D6E8Prawy klik: ustaw minimalny zapas":"&#BBC8D7Zapas ustawia gracz z prawem „Urządzenia”."),
                     (p,c)->{if(c.isRightClick()){if(open(p,id).manager())reserve(p,id,"COAL",q->centre(q,id));}else if(generators.all()>0)rawStone.refuelAll(p,id);});
             view.put(34,Material.NETHER_STAR,"&#FFE47AUlepszenia działki",List.of("&#BBC8D7Teren, magazyn, farmer i miejsca na generatory.",
-                    now.manager()?"&#70D6E8Kliknij, aby otworzyć":"&#FF727FUlepsza właściciel albo zarządca."),now.manager()?(p,c)->plots.show(p,id,"upgrades"):null);
+                    plots.mayUse(player,now.plot(),"ulepszenia")?"&#70D6E8Kliknij, aby otworzyć":"&#FF727F"+PlotRight.ULEPSZENIA.missing()),plots.mayUse(player,now.plot(),"ulepszenia")?(p,c)->plots.show(p,id,"upgrades"):null);
             view.put(39,Material.CLOCK,"&#9CF2FFOstatnie 24 godziny",totals(industry,false,time),null);
-            view.put(28,Material.GOLD_BLOCK,"&#FFE47ASkarbiec działki",List.of("&#E8EEF6W skarbcu: &#FFE47A"+money(plots.state().meta(id).treasury().cents()),
-                    "&#BBC8D7Wspólne pieniądze ekipy z AutoSprzedawcy.","&#70D6E8Kliknij, aby wpłacić lub wypłacić"),(p,c)->treasury.open(p,id));
+            view.put(28,Material.GOLD_BLOCK,"&#FFE47ASkarbiec działki",List.of("&#E8EEF6W skarbcu: &#FFE47A"+money(plots.state().meta(id).treasury().cents())+"&#E8EEF6, klucze: &#FFE47A"+plots.state().meta(id).treasury().keysTotal(),
+                    industry.treasury()?"&#BBC8D7Tu trafia wszystko, co zarobi działka.":"&#FF727FNie stoi na działce, więc nic nie zarabiasz.","&#70D6E8Kliknij, aby otworzyć"),(p,c)->treasury.open(p,id));
             view.put(40,Material.FILLED_MAP,"&#9CF2FFOstatnie 7 dni",totals(industry,true,time),null);
             view.put(41,Material.BOOK,"&#9CF2FFJak to działa?",List.of("&#E8EEF61. &#BBC8D7Generatory, farmer i Ty zapełniacie magazyn.",
                     "&#E8EEF62. &#BBC8D7Port podaje wybrane materiały do AutoSprzedawcy,","&#BBC8D7z każdego miejsca na działce.",
-                    "&#E8EEF63. &#BBC8D7AutoSprzedawca sprzedaje towar, a pieniądze trafiają do skarbca."," ",
+                    "&#E8EEF63. &#BBC8D7AutoSprzedawca sprzedaje towar, a pieniądze","&#BBC8D7trafiają do Skarbca. Bez niego nic nie zarobisz."," ",
                     "&#BBC8D7Urządzenia działają tylko w obrębie jednej działki."),null);
             view.back(49,"Wróć do działki",p->plots.show(p,id,"main"));
         });
@@ -665,7 +714,7 @@ public final class IndustryService implements Listener,AutoCloseable {
                 List.of("&#E8EEF6Bufor: &#FFE47A"+seller.buffered()+"/"+PlotIndustry.buffer(seller.level())+" szt."),(p,c)->{if(plots.state().meta(id).industry().seller().placed())seller(p,id);else guide(p,id);}));
         int devices=ports(industry).size();
         var step=seller.placed()?setup(id).next():null;
-        boolean broken=step==SellerSetup.Step.PORT||step==SellerSetup.Step.PORT_MATERIAL||step==SellerSetup.Step.RULE;
+        boolean broken=step==SellerSetup.Step.TREASURY||step==SellerSetup.Step.PORT||step==SellerSetup.Step.PORT_MATERIAL||step==SellerSetup.Step.RULE;
         String jam=industry.jam();
         out.add(new Stage(23,Material.BARREL,"Port magazynu",devices==0&&!seller.placed()?3:broken||jam!=null?2:0,
                 devices==0&&!seller.placed()?"Nie ma jeszcze portu.":broken?step.title()+".":jam!=null?"Towar stoi, bo AutoSprzedawca nie ma miejsca.":"Podaje towar.",
@@ -760,6 +809,7 @@ public final class IndustryService implements Listener,AutoCloseable {
                 Block block=world.getBlockAt(at.x(),at.y(),at.z());
                 if(kind(block)!=kind)continue;
                 boolean seller=kind==Kind.SPRZEDAWCA;
+                if(kind==Kind.SKARBIEC){models.show(block,DeviceModels.Look.TREASURY,true);continue;}
                 models.show(block,seller?DeviceModels.Look.SELLER:DeviceModels.Look.PORT,seller
                         ?industry.seller().enabled()&&!industry.seller().rules().isEmpty()&&industry.jam()==null&&sellerProblem(plot.id(),industry)==null
                         :industry.seller().placed()&&!entry.getValue().filters().isEmpty()&&industry.jam()==null);
@@ -775,9 +825,13 @@ public final class IndustryService implements Listener,AutoCloseable {
         String jam=industry.jam();
         if(kind==Kind.SPRZEDAWCA){
             var seller=industry.seller();
-            String state=!seller.enabled()?"&#FF727F● Wyłączony":seller.rules().isEmpty()?"&#FFB366● Wybierz materiały":jam!=null?"&#FF727F● Korek: "+name(jam)
+            String state=!industry.treasury()?"&#FF727F● Postaw Skarbiec działki":!seller.enabled()?"&#FF727F● Wyłączony":seller.rules().isEmpty()?"&#FFB366● Wybierz materiały":jam!=null?"&#FF727F● Korek: "+name(jam)
                     :sellerProblem(plot.id(),industry)!=null?"&#FF727F● Brakuje portu":selling(seller)?"&#89E5B0● Sprzedaje &#BBC8D7• dziś "+money(seller.paidToday(today())):"&#BBC8D7● Czeka na towar";
             return "&#FFB366AutoSprzedawca "+RawStoneService.levels(seller.level())+"\n"+state;
+        }
+        if(kind==Kind.SKARBIEC){
+            var treasury=plots.state().meta(plot.id()).treasury();
+            return "&#FFE47ASkarbiec działki\n&#89E5B0"+money(treasury.cents())+(treasury.keysTotal()>0?" &#BBC8D7• klucze: &#FFE47A"+treasury.keysTotal():"");
         }
         var meta=plots.state().meta(plot.id());long used=PlotWarehouseCapacity.used(plot,meta);int limit=PlotWarehouseCapacity.limit(plot,meta);
         var sent=industry.devices().get(at.key()).filters();
@@ -787,7 +841,7 @@ public final class IndustryService implements Listener,AutoCloseable {
     }
 
     private void rawstone(Player player,PlotsState.Plot plot){
-        if(plots.mayManage(player,plot)){plots.show(player,plot.id(),"rawstone");return;}
+        if(plots.mayUse(player,plot,"urzadzenia")){plots.show(player,plot.id(),"rawstone");return;}
         var list=rawStone.generators(plot.id());
         if(list.isEmpty())Messages.info(player,"Na działce nie ma jeszcze generatora.");else rawStone.open(player,plot.id(),list.getFirst());
     }
@@ -920,7 +974,7 @@ public final class IndustryService implements Listener,AutoCloseable {
             if(now.manager()){
                 lines.add("&#70D6E8Lewy klik: "+(on?"usuń":"dodaj"));
                 if(port)lines.add("&#70D6E8Prawy klik: ustaw minimalny zapas");
-            }else lines.add("&#FF727FZmienia właściciel albo zarządca.");
+            }else lines.add("&#FF727FZmienia gracz z prawem „Urządzenia”.");
             ItemStack icon=pl.lokos.core.helpers.GuiTheme.button(icon(material),(on?"&#89E5B0":"&#E8EEF6")+name(material),lines.toArray(String[]::new));
             if(on)icon.editMeta(meta->meta.setEnchantmentGlintOverride(true));
             view.put(slot++,icon,now.manager()?(p,click)->pick.run(p,material,click):null);
@@ -945,6 +999,7 @@ public final class IndustryService implements Listener,AutoCloseable {
     private String sellerProblem(String id,PlotIndustry industry){
         var seller=industry.seller();
         if(!seller.placed())return "AutoSprzedawca nie stoi na działce.";
+        if(!industry.treasury())return "Brakuje Skarbca działki. Bez niego nie ma gdzie wpłacać pieniędzy.";
         if(!seller.enabled())return "Sprzedaż jest wyłączona. Włącz ją w panelu.";
         if(seller.rules().isEmpty())return "Wybierz materiały na sprzedaż.";
         if(ports(industry).isEmpty()&&seller.buffer().isEmpty())return "Brakuje portu magazynu. Postaw go na działce.";
@@ -980,7 +1035,7 @@ public final class IndustryService implements Listener,AutoCloseable {
             int limit=PlotIndustry.filters(level);
             if(index<limit&&now.manager())view.put(GRID[index],Material.LIME_DYE,"&#89E5B0Dodaj materiał",List.of("&#E8EEF6Wybrane: &#FFE47A"+seller.rules().size()+"/"+limit,"&#70D6E8Kliknij, aby wybrać"),(p,c)->add(p,id));
             view.put(37,seller.enabled()?Material.LIME_DYE:Material.GRAY_DYE,seller.enabled()?"&#89E5B0Sprzedaż włączona":"&#FF727FSprzedaż wyłączona",
-                    List.of("&#BBC8D7Wyłączony sprzedawca nie bierze towaru z magazynu.",now.manager()?"&#70D6E8Kliknij, aby "+(seller.enabled()?"wyłączyć":"włączyć"):"&#FF727FZmienia właściciel albo zarządca."),
+                    List.of("&#BBC8D7Wyłączony sprzedawca nie bierze towaru z magazynu.",now.manager()?"&#70D6E8Kliknij, aby "+(seller.enabled()?"wyłączyć":"włączyć"):"&#FF727FZmienia gracz z prawem „Urządzenia”."),
                     now.manager()?(p,c)->change(p,id,i->i.withSeller(i.seller().withEnabled(!seller.enabled()))):null);
             var buffer=new ArrayList<String>();
             buffer.add("&#E8EEF6Zajęte: &#FFE47A"+seller.buffered()+"/"+PlotIndustry.buffer(level)+" szt.");
@@ -1033,12 +1088,12 @@ public final class IndustryService implements Listener,AutoCloseable {
         long price=PlotIndustry.upgradeCents(next),have=economy.money(player.getUniqueId());
         out.add("&#E8EEF6Pieniądze: "+(have>=price?"&#89E5B0":"&#FF727F")+money(price)+(have>=price?"":" (brakuje "+money(price-have)+")"));
         out.addAll(PlotsManager.costLines(now.plot(),PlotIndustry.upgradeMaterials(next)));
-        out.add(now.manager()?"&#70D6E8Kliknij, aby ulepszyć":"&#FF727FUlepsza właściciel albo zarządca.");
+        out.add(now.manager()?"&#70D6E8Kliknij, aby ulepszyć":"&#FF727FUlepsza gracz z prawem „Urządzenia”.");
         return out;
     }
     private void upgrade(Player player,String id,int from){
         var plot=plots.state().plots().get(id);
-        if(plot==null||!plots.mayManage(player,plot)||from>=5||!changing.add(id))return;
+        if(plot==null||!plots.mayUse(player,plot,"urzadzenia")||from>=5||!changing.add(id))return;
         plots.industryPurchase(economy,player.getUniqueId(),player.getName(),PlotIndustry.upgradeCents(from+1),UUID.randomUUID(),old->{
             var current=old.plots().get(id);
             if(current==null)throw new IllegalArgumentException("Ta działka już nie istnieje.");
@@ -1104,7 +1159,7 @@ public final class IndustryService implements Listener,AutoCloseable {
                 boolean on=rule.mode()==mode,locked=mode==Mode.SMART&&industry.seller().level()<PlotIndustry.SMART_LEVEL,refused=mode==Mode.SKUP&&!AutoSellPrices.buys(material);
                 view.put(slot,switch(mode){case RYNEK->Material.EMERALD;case SKUP->Material.GOLD_NUGGET;case SMART->Material.COMPARATOR;},(on?"&#89E5B0":"&#E8EEF6")+mode.label(),List.of(
                         "&#BBC8D7"+switch(mode){case RYNEK->"Sprzedaje tylko do zamówień kupna innych graczy.";case SKUP->"Serwer kupuje od razu, ale bardzo tanio.";case SMART->"Czeka na gracza, a potem może sprzedać serwerowi.";},
-                        on?"&#89E5B0Wybrany":locked?"&#FF727FDziała od "+PlotIndustry.SMART_LEVEL+". poziomu urządzenia.":refused?"&#FF727FSerwer nie kupuje tego materiału.":manager?"&#70D6E8Kliknij, aby wybrać":"&#FF727FZmienia właściciel albo zarządca."),
+                        on?"&#89E5B0Wybrany":locked?"&#FF727FDziała od "+PlotIndustry.SMART_LEVEL+". poziomu urządzenia.":refused?"&#FF727FSerwer nie kupuje tego materiału.":manager?"&#70D6E8Kliknij, aby wybrać":"&#FF727FZmienia gracz z prawem „Urządzenia”."),
                         on||locked||refused||!manager?null:(p,c)->change(p,id,i->i.withRule(material,new Rule(mode,i.seller().rules().get(material).minCents(),false,i.seller().rules().get(material).offers()))));
                 slot+=2;
             }
@@ -1120,7 +1175,7 @@ public final class IndustryService implements Listener,AutoCloseable {
             }
             if(rule.mode()==Mode.SMART)view.put(32,rule.fallback()?Material.LIME_DYE:Material.GRAY_DYE,rule.fallback()?"&#89E5B0Skup po 2 godzinach: tak":"&#FF727FSkup po 2 godzinach: nie",
                     List.of("&#BBC8D7Gdy nikt nie kupi towaru przez 2 godziny,","&#BBC8D7serwer weźmie go za "+serverPrice(material)+".","&#FFB366To mniej niż Twoja najniższa cena dla graczy.",
-                            !manager?"&#FF727FZmienia właściciel albo zarządca.":!AutoSellPrices.buys(material)?"&#FF727FSerwer nie kupuje tego materiału.":"&#70D6E8Kliknij, aby "+(rule.fallback()?"zabronić":"pozwolić")),
+                            !manager?"&#FF727FZmienia gracz z prawem „Urządzenia”.":!AutoSellPrices.buys(material)?"&#FF727FSerwer nie kupuje tego materiału.":"&#70D6E8Kliknij, aby "+(rule.fallback()?"zabronić":"pozwolić")),
                     manager&&AutoSellPrices.buys(material)?(p,c)->change(p,id,x->x.withRule(material,new Rule(Mode.SMART,rule.minCents(),!rule.fallback(),rule.offers()))):null);
             if(rule.mode()!=Mode.SKUP){
                 int stack=icon(material).getMaxStackSize();
@@ -1128,11 +1183,11 @@ public final class IndustryService implements Listener,AutoCloseable {
                         "&#BBC8D7Gdy przez 10 minut nie ma zamówienia,","&#BBC8D7wystawi "+stack+" szt. na 7 dni w /rynek.",
                         "&#E8EEF6Cena oferty: &#FFE47A"+money(offerPrice(rule.minCents(),stack)),"&#E8EEF6Prowizja rynku po sprzedaży: &#FFE47A3%",
                         "&#BBC8D7Oferta zajmuje jedno z Twoich miejsc na rynku.","&#BBC8D7Niesprzedany towar wraca do skrzynki w /rynek.",
-                        manager?"&#70D6E8Kliknij, aby "+(rule.offers()?"wyłączyć":"włączyć"):"&#FF727FZmienia właściciel albo zarządca."),
+                        manager?"&#70D6E8Kliknij, aby "+(rule.offers()?"wyłączyć":"włączyć"):"&#FF727FZmienia gracz z prawem „Urządzenia”."),
                         manager?(p,c)->change(p,id,x->{var old=x.seller().rules().get(material);if(old==null)throw new IllegalArgumentException("Ten materiał nie jest już sprzedawany.");
                             return x.withRule(material,new Rule(old.mode(),old.minCents(),old.fallback(),!old.offers()));}):null);
             }
-            view.put(28,Material.CHEST,"&#9CF2FFMinimalny zapas",List.of("&#E8EEF6Zawsze zostaje w magazynie: &#FFE47A"+industry.reserve(material),manager?"&#70D6E8Kliknij, aby zmienić":"&#FF727FZmienia właściciel albo zarządca."),
+            view.put(28,Material.CHEST,"&#9CF2FFMinimalny zapas",List.of("&#E8EEF6Zawsze zostaje w magazynie: &#FFE47A"+industry.reserve(material),manager?"&#70D6E8Kliknij, aby zmienić":"&#FF727FZmienia gracz z prawem „Urządzenia”."),
                     manager?(p,c)->reserve(p,id,material,q->rule(q,id,material)):null);
             if(manager)view.put(34,Material.BARRIER,"&#FF727FNie sprzedawaj tego",List.of("&#BBC8D7Towar z bufora możesz potem zwrócić do magazynu.","&#70D6E8Kliknij, aby usunąć z listy"),(p,c)->{change(p,id,i->i.withRule(material,null));seller(p,id);});
             view.back(40,"Wróć do AutoSprzedawcy",p->seller(p,id));

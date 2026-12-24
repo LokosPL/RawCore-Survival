@@ -28,6 +28,7 @@ public final class DeviceModels implements AutoCloseable {
         GENERATOR(Material.BARREL,"core:block_generator","core:block_generator_stop"),
         PORT(Material.BARREL,"core:block_port","core:block_port_stop"),
         SELLER(Material.BLAST_FURNACE,"core:block_seller","core:block_seller_stop"),
+        TREASURY(Material.BARREL,"core:block_treasury","core:block_treasury"),
         CORE(Material.LODESTONE,"core:block_core","core:block_core");
         final Material block;final String works,stands;
         Look(Material block,String works,String stands){this.block=block;this.works=works;this.stands=stands;}
