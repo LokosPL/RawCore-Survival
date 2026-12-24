@@ -22,8 +22,10 @@ public final class CraftingOrdersService implements Listener,AutoCloseable {
     private final SurvivalProgressService journey;private final CombatManager combat;private final Predicate<UUID> blocked;private final BooleanSupplier ready;
     private final Set<UUID> busyPlayers=new HashSet<>(),busyOrders=new HashSet<>(),recovering=new HashSet<>();private boolean closed,scanning;private long seconds;
     private static final NamespacedKey PRODUCT=new NamespacedKey("core","journey_product_id"),RECEIPT=new NamespacedKey("core","journey_order_receipt"),UNCERTAIN=new NamespacedKey("core","journey_order_uncertain");
-    private static final int[] SLOTS={19,20,21,22,23,24,25,28,29,30,31,32,33,34,37,38,39,40,41,42,43};
-    private static final List<WorkshopRecipes.Recipe> RECIPES=WorkshopRecipes.ALL.stream().filter(r->!r.output().startsWith("relic:")).toList();
+    /** Two rows of products to order, two rows of open offers: an offer must never share a slot with a product. */
+    private static final int[] PRODUCTS={10,11,12,13,14,15,16,19,20,21,22,23,24,25};
+    private static final int[] SLOTS={28,29,30,31,32,33,34,37,38,39,40,41,42,43};
+    private static final List<WorkshopRecipes.Recipe> RECIPES=WorkshopRecipes.ALL.stream().filter(r->!r.output().startsWith("relic:")&&!WorkshopRecipes.dragon(r.id())).toList();
     private static final class Menu implements InventoryHolder{
         final UUID owner;final boolean mine;final int page;final Map<Integer,CraftingOrdersRepository.Order> orders=new HashMap<>();Inventory inventory;
         Menu(UUID owner,boolean mine,int page){this.owner=owner;this.mine=mine;this.page=page;}public Inventory getInventory(){return inventory;}
@@ -122,12 +124,12 @@ public final class CraftingOrdersService implements Listener,AutoCloseable {
     private void open(Player p,boolean mine,int page){
         if(!calm(p))return;int selected=Math.max(0,Math.min(10000,page));
         Inventory previous=p.getOpenInventory().getTopInventory();
-        repository.list(p.getUniqueId(),mine,selected*21,System.currentTimeMillis()).whenComplete((rows,error)->main(()->{
+        repository.list(p.getUniqueId(),mine,selected*SLOTS.length,System.currentTimeMillis()).whenComplete((rows,error)->main(()->{
             if(!calm(p)||p.getOpenInventory().getTopInventory()!=previous)return;if(error!=null){Messages.error(p,"Nie udało się wczytać zamówień. Spróbuj za chwilę.");return;}
             Menu m=new Menu(p.getUniqueId(),mine,selected);Inventory inv=Bukkit.createInventory(m,54,Colors.guiTitle(GuiTheme.title(mine?"MOJE ZAMÓWIENIA":"ZAMÓWIENIA RZEMIEŚLNICZE")));m.inventory=inv;ProfileGuiStyle.fill(inv);
             inv.setItem(4,GuiTheme.button(Material.WRITABLE_BOOK,"&#70D6E8Jak to działa?","&#BBC8D7Zamów wyrób z warsztatu albo zrób go dla kogoś.","&#BBC8D7Wykonawca dostaje 95% ceny. 5% to prowizja.","&#BBC8D7Płacisz od razu. Nikt nie zrobi w 48 godzin? Dostaniesz zwrot.","&#BBC8D7Możesz mieć 3 zamówienia naraz."));
-            for(int i=0;i<RECIPES.size();i++){var recipe=RECIPES.get(i);inv.setItem(10+i,GuiTheme.button(Material.CRAFTING_TABLE,"&#FFE47AZamów: "+recipe.title(),"&#BBC8D7Zapłacisz "+EconomyManager.format(CraftingOrdersRepository.price(recipe.id()))+" $.","&#BBC8D7Kliknij: sprawdź koszt i potwierdź zamówienie."));}
-            for(int i=0;i<Math.min(21,rows.size());i++){
+            for(int i=0;i<Math.min(PRODUCTS.length,RECIPES.size());i++){var recipe=RECIPES.get(i);inv.setItem(PRODUCTS[i],GuiTheme.button(Material.CRAFTING_TABLE,"&#FFE47AZamów: "+recipe.title(),"&#BBC8D7Zapłacisz "+EconomyManager.format(CraftingOrdersRepository.price(recipe.id()))+" $.","&#BBC8D7Kliknij: sprawdź koszt i potwierdź zamówienie."));}
+            for(int i=0;i<Math.min(SLOTS.length,rows.size());i++){
                 var o=rows.get(i);boolean own=o.buyer().equals(p.getUniqueId());int slot=SLOTS[i];m.orders.put(slot,o);
                 inv.setItem(slot,GuiTheme.button(Material.PAPER,"&#70D6E8"+WorkshopRecipes.get(o.recipe()).title(),"&#BBC8D7Zamawiający: "+o.buyerName(),"&#BBC8D7Cena: "+EconomyManager.format(o.price())+" $ • "+displayState(o.state()),
                         own?"&#FFE47AKliknij, aby anulować i odzyskać pieniądze.":"&#FFE47AWeź gotowy wyrób do ręki i kliknij, aby oddać.","&#BBC8D7Wypłata: "+EconomyManager.format(CraftingOrdersRepository.payout(o.price()))+" $."));
@@ -135,7 +137,7 @@ public final class CraftingOrdersService implements Listener,AutoCloseable {
             SystemPanels.explain(inv,"orders",mine?"Sprawdź stan swoich zamówień. Niewykonana oferta wygasa po 48 godzinach.":"Chcesz zarobić? Wybierz cudzą ofertę poniżej. Chcesz kupić? Wybierz wyrób u góry.");
             inv.setItem(45,GuiTheme.action(Material.CHEST,"&#70D6E8"+(mine?"Pokaż otwarte oferty":"Moje zamówienia")));inv.setItem(46,GuiTheme.action(Material.COMPASS,"&#70D6E8Rozwój działki"));
             if(selected>0)inv.setItem(48,GuiTheme.action(Material.ARROW,"&#FFE47APoprzednia strona"));inv.setItem(49,GuiTheme.action(Material.BARRIER,"&#FF737FZamknij"));
-            if(rows.size()>21)inv.setItem(50,GuiTheme.action(Material.ARROW,"&#FFE47ANastępna strona"));inv.setItem(53,GuiTheme.action(Material.CLOCK,"&#70D6E8Odśwież"));p.openInventory(inv);
+            if(rows.size()>SLOTS.length)inv.setItem(50,GuiTheme.action(Material.ARROW,"&#FFE47ANastępna strona"));inv.setItem(53,GuiTheme.action(Material.CLOCK,"&#70D6E8Odśwież"));p.openInventory(inv);
         }));
     }
     @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=false)public void click(InventoryClickEvent e){
@@ -147,7 +149,8 @@ public final class CraftingOrdersService implements Listener,AutoCloseable {
     private void activate(Player p,Menu m,int slot,boolean next){
         if(slot==49){p.closeInventory();return;}if(slot==45){open(p,!m.mine,0);return;}if(slot==46){journey.open(p);return;}
         if(slot==48&&m.page>0){open(p,m.mine,m.page-1);return;}if(slot==50&&next){open(p,m.mine,m.page+1);return;}if(slot==53){open(p,m.mine,m.page);return;}
-        if(slot>=10&&slot<10+RECIPES.size()){var r=RECIPES.get(slot-10);confirm(p,"Zamów: "+r.title(),EconomyManager.format(CraftingOrdersRepository.price(r.id()))+" $ zapłacisz teraz. Czekasz najwyżej 48 godzin.","Wyrób trafi do /odbierz. Nikt nie zrobi? Dostaniesz zwrot.",()->create(p,r.id()),()->open(p,m.mine,m.page));return;}
+        int product=Arrays.binarySearch(PRODUCTS,slot);
+        if(product>=0&&product<RECIPES.size()){var r=RECIPES.get(product);confirm(p,"Zamów: "+r.title(),EconomyManager.format(CraftingOrdersRepository.price(r.id()))+" $ zapłacisz teraz. Czekasz najwyżej 48 godzin.","Wyrób trafi do /odbierz. Nikt nie zrobi? Dostaniesz zwrot.",()->create(p,r.id()),()->open(p,m.mine,m.page));return;}
         var o=m.orders.get(slot);if(o!=null){
             if(o.buyer().equals(p.getUniqueId()))confirm(p,"Anuluj swoje zamówienie","Rezygnujesz z otrzymania wyrobu.","Pieniądze wrócą, jeśli nikt jeszcze nie oddał wyrobu.",()->cancel(p,o),()->open(p,m.mine,m.page));
             else if(o.state().equals("OPEN"))confirm(p,"Dostarcz: "+WorkshopRecipes.get(o.recipe()).title(),"Oddajesz jeden wyrób z ręki.","95% ceny oferty. Wyrób dostanie zamawiający.",()->deliver(p,o),()->open(p,m.mine,m.page));

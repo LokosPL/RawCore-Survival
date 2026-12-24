@@ -328,7 +328,7 @@ public final class IndustryService implements Listener,AutoCloseable {
         if(plot==null||!plots.state().meta(plot.id()).industry().devices().containsKey(at.key())){
             // The plot is gone or the entry was already removed: only the block is left.
             block.setType(Material.AIR,false);
-            if(kind.retired())refund(player,block.getLocation(),kind,1);else give(player,block,items.create(kind.item()));
+            if(kind.retired())refund(player,block.getLocation(),kind.refund(),1);else give(player,block,items.create(kind.item()));
             return;
         }
         if(kind.retired()){retire(plot);Messages.info(player,"Ten blok nie jest już potrzebny. Materiały wrócą do magazynu działki.");return;}
@@ -359,8 +359,8 @@ public final class IndustryService implements Listener,AutoCloseable {
         }else block.getWorld().dropItem(block.getLocation().add(.5,.5,.5),item).setOwner(player.getUniqueId());
     }
     /** Materials of retired devices, straight to the player. */
-    private static void refund(Player player,org.bukkit.Location at,Kind kind,int amount){
-        kind.refund().forEach((material,each)->{
+    private static void refund(Player player,org.bukkit.Location at,Map<String,Integer> materials,int amount){
+        materials.forEach((material,each)->{
             Material type=Material.valueOf(material);
             for(int left=each*amount;left>0;left-=type.getMaxStackSize()){
                 var stack=new ItemStack(type,Math.min(left,type.getMaxStackSize()));
@@ -368,18 +368,25 @@ public final class IndustryService implements Listener,AutoCloseable {
             }
         });
     }
-    /** Hoppers and splitters in a player's inventory turn back into their materials. */
+    /** Retired items in a player's inventory turn back into their materials. */
     private void takeBack(Player player){
         if(!player.isOnline()||!active.test(player)||player.getGameMode()!=org.bukkit.GameMode.SURVIVAL)return;
-        var bag=player.getInventory();var found=new java.util.EnumMap<Kind,Integer>(Kind.class);
+        var bag=player.getInventory();var found=new java.util.LinkedHashMap<String,Integer>();
         for(int slot=0;slot<bag.getSize();slot++){
-            ItemStack item=bag.getItem(slot);Kind kind=kind(item);
-            if(kind==null||!kind.retired())continue;
-            found.merge(kind,item.getAmount(),Integer::sum);bag.setItem(slot,null);
+            ItemStack item=bag.getItem(slot);String old=retiredItem(item);
+            if(old==null)continue;
+            found.merge(old,item.getAmount(),Integer::sum);bag.setItem(slot,null);
         }
         if(found.isEmpty())return;
-        found.forEach((kind,amount)->refund(player,player.getLocation(),kind,amount));
-        Messages.info(player,"Leje transportowe, leje filtrujące i rozdzielacze nie są już potrzebne. Oddaliśmy Ci za nie materiały.");
+        found.forEach((id,amount)->refund(player,player.getLocation(),pl.lokos.core.items.RetiredItems.refund(id),amount));
+        Messages.info(player,"Nie są już potrzebne: "+found.entrySet().stream().map(e->pl.lokos.core.items.RetiredItems.name(e.getKey())+" ×"+e.getValue())
+                .collect(java.util.stream.Collectors.joining(", "))+". Oddaliśmy Ci za nie materiały.");
+    }
+    /** Id of a genuine item no feature uses any more, or null. */
+    private String retiredItem(ItemStack item){
+        if(item==null||!item.hasItemMeta())return null;
+        for(String id:pl.lokos.core.items.RetiredItems.ids())if(items.isSpecial(item,id))return id;
+        return null;
     }
     /** Placed hoppers and splitters in loaded terrain: the blocks disappear, the materials go to the plot warehouse. Returns true when there was something to do. */
     private boolean retire(PlotsState.Plot plot){

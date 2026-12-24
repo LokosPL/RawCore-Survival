@@ -109,6 +109,15 @@ public final class WorkshopService implements Listener,AutoCloseable {
         }
         return new Inputs(before,after,List.copyOf(consumed),parent);
     }
+    /** The recipe tile shows the finished product, not a crafting table for every recipe. */
+    private Material output(String output){
+        String[] id=output.split(":",2);var def=id[0].equals("special")?special.config().get(id[1]):null;
+        return def!=null?Material.valueOf(def.material()):id[0].equals("potion")?Material.POTION:Material.CRAFTING_TABLE;
+    }
+    private static String model(String output){return switch(output){
+        case "potion:fire"->"journey_fire_tonic";case "potion:fall"->"journey_fall_tonic";
+        default->output.startsWith("relic:")?"relic_komety_"+output.substring(6):output.startsWith("special:")?output.substring(8):"";
+    };}
     private ItemStack product(WorkshopRecipes.Recipe recipe,UUID nonce,String author){
         String[] output=recipe.output().split(":",2);ItemStack item;
         if(output[0].equals("event"))item=special.eventSouvenir(recipe.id(),nonce,author);
@@ -221,7 +230,7 @@ public final class WorkshopService implements Listener,AutoCloseable {
         inv.setItem(4,GuiTheme.button(Material.CRAFTING_TABLE,"&#70D6E8"+(relics?"Osobiste próby i rozwój":"Warsztat Twojej działki"),
                 relics?"&#BBC8D7Próby: meteoryt "+profile.count("meteor")+", Tytan "+profile.count("titan")+", Otchłań "+profile.count("abyss"):"&#BBC8D7Robisz tu przedmioty, których nie zrobisz w stole.",
                 "&#E8EEF6Potrzebujesz: &#FFE47Amateriałów, pieniędzy i energii reaktora","&#BBC8D7Pracę zaczyna właściciel lub zarządca, stojąc na działce.","&#89E5B0Gotowy przedmiot odbierzesz przez /odbierz."));
-        int[] slots={19,20,21,22,23,24,25,28,29,30,31,32,33,34};int n=0;
+        int[] slots={10,11,12,13,14,15,16,19,20,21,22,23,24,25,28,29,30,31,32,33,34};int n=0;
         for(var recipe:WorkshopRecipes.ALL){if(recipe.output().startsWith("relic:")!=relics)continue;
             List<String> lore=new ArrayList<>();lore.add("&#E8EEF6Koszt: &#FFE47A"+EconomyManager.format(recipe.fee())+" $ i "+quote(p,recipe.energy())+" energii");
             lore.add("&#E8EEF6Reaktor: &#FFE47Amoduł "+WorkshopRecipes.station(recipe.module())+", poziom "+recipe.level()+" lub wyższy");
@@ -239,9 +248,10 @@ public final class WorkshopService implements Listener,AutoCloseable {
             boolean selectable=souvenir==null||config.eventIntegration().enabled()&&config.eventDevelopment().enabled()&&config.eventDevelopment().workshopEnabled()&&right!=null&&!right.alreadyCrafted();
             lore.add(!selectable?right!=null&&right.alreadyCrafted()?"&#89E5B0Masz już pamiątkę z tego wydarzenia.":"&#FF727FZablokowane. Ukończcie projekt osady.":recipe.available(profile)?"&#70D6E8Kliknij, aby wykonać":"&#FF727FNajpierw spełnij czerwone wymagania.");
             int slot=slots[n++];if(selectable)holder.recipes.put(slot,recipe.id());
-            Material icon=souvenir!=null?Material.valueOf(souvenir.material()):relics?Material.NETHERITE_SWORD:Material.CRAFTING_TABLE;
+            Material icon=souvenir!=null?Material.valueOf(souvenir.material()):relics?Material.NETHERITE_SWORD:output(recipe.output());
             ItemStack card=selectable?GuiTheme.action(icon,"&#70D6E8"+recipe.title(),lore.toArray(String[]::new)):GuiTheme.button(icon,"&#A8B7C9"+recipe.title(),lore.toArray(String[]::new));
-            if(souvenir!=null&&!souvenir.model().isEmpty()){var meta=card.getItemMeta();pl.lokos.core.items.CoreItemModels.apply(meta,souvenir.model());card.setItemMeta(meta);}inv.setItem(slot,card);
+            String model=souvenir!=null?souvenir.model():model(recipe.output());
+            if(!model.isEmpty()){var meta=card.getItemMeta();pl.lokos.core.items.CoreItemModels.apply(meta,model);card.setItemMeta(meta);}inv.setItem(slot,card);
         }
         SystemPanels.explain(inv,relics?"relics":"workshop","Wybierz recepturę. Potrzebujesz materiałów, pieniędzy i energii reaktora.");
         var op=pending(p);inv.setItem(40,GuiTheme.button(Material.CLOCK,"&#FFE47A"+(op==null?"Brak pracy w toku":"Praca: "+switch(op.state()){case "PREPARED"->"przygotowanie";case "INPUTS"->"materiały oddane, brakuje pieniędzy";case "PAID"->"opłacona, brakuje energii";default->"sprawdza ją administracja";}),op==null?"&#BBC8D7Wybierz recepturę, aby zacząć.":"&#70D6E8Uzupełnij, czego brakuje, i kliknij, aby dokończyć"));
