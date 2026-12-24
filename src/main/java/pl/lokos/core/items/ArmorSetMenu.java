@@ -44,8 +44,10 @@ public final class ArmorSetMenu implements Listener {
         if(!hunt.complete()){
             int percent=(int)Math.min(99,hunt.since()*100L/set.limit(hunt));
             lines.add(GREEN+"▰".repeat(percent/10)+DIM+"▱".repeat(10-percent/10)+" "+WHITE+percent+"%");
-            lines.add(WHITE+"Następna najpóźniej za: "+GOLD+set.left(hunt)+" "+set.unit());
-            lines.add(GRAY+"Może wypaść dużo wcześniej, zwykle po około "+set.average(hunt)+".");
+            int wait=set.wait(hunt);
+            lines.add(wait>0?WHITE+"Następna najwcześniej za: "+GOLD+number(wait)+" "+set.unit():GREEN+"Następna może wypaść już teraz!");
+            lines.add(WHITE+"Na pewno wypadnie za: "+GOLD+number(set.left(hunt))+" "+set.unit());
+            lines.add(GRAY+"Zwykle trzeba około "+number(set.average(hunt))+". Każda kolejna część jest trudniejsza.");
         }else lines.add(set.average(hunt)>0?GREEN+"Masz cały zestaw. Czasem wypadnie druga sztuka na sprzedaż.":GREEN+"Masz cały zestaw.");
         view.inventory.setItem(slot,GuiTheme.button(Material.valueOf(set.tool()),set.colour()+set.title(),lines.toArray(String[]::new)));
         for(int part=0;part<4;part++){
@@ -62,6 +64,7 @@ public final class ArmorSetMenu implements Listener {
                 (worn>=4?GREEN+"✔ ":DIM+"• ")+(worn>=4?GREEN:GRAY)+"4 części: "+set.four(),
                 DIM+"Nie zwiększa obrażeń na graczach i bossach."));
     }
+    private static String number(int value){return pl.lokos.core.economy.EconomyManager.format(value*100L);}
     private static void put(View view,int slot,ItemStack item,Runnable action){view.inventory.setItem(slot,item);view.actions.put(slot,action);}
     @EventHandler(priority=EventPriority.HIGHEST)public void click(InventoryClickEvent e){
         if(!(e.getView().getTopInventory().getHolder() instanceof View view))return;

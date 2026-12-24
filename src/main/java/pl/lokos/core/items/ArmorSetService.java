@@ -103,7 +103,8 @@ public final class ArmorSetService implements Listener,AutoCloseable {
         // Only ore the world itself made, dug with a proper pickaxe.
         if(!tool.getType().name().endsWith("_PICKAXE")||!block.isPreferredTool(tool)||QuestBlockOrigin.artificial(block))return;
         if(worn(p,ArmorSet.GORNIK)==4&&ThreadLocalRandom.current().nextDouble()<DOUBLE)doubled.put(block.getLocation(),System.currentTimeMillis()+2000);
-        act(p,ArmorSet.GORNIK);
+        // Quartz and nether gold lie in huge open veins: an hour there would be worth a week of mining.
+        if(!block.getType().name().startsWith("NETHER_"))act(p,ArmorSet.GORNIK);
     }
     @EventHandler(priority=EventPriority.MONITOR,ignoreCancelled=true)public void drops(BlockDropItemEvent e){
         Long until=doubled.remove(e.getBlock().getLocation());
