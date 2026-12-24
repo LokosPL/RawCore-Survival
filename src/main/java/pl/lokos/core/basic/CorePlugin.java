@@ -2498,6 +2498,7 @@ public final class CorePlugin extends JavaPlugin {
             sharedMarketMenu.setBuildingShop(buildingShopMenu);
             spawnerService=new pl.lokos.core.production.SpawnerService(this,database,economy,marketService,plots,canTravel);
             buildingShopMenu.setSpawnerShop(spawnerService);
+            buildingShopMenu.setTreasureShop(new pl.lokos.core.market.TreasureService(this,database,economy,marketService));
             getServer().getPluginManager().registerEvents(spawnerService,this);
             getServer().getScheduler().runTaskTimer(this,spawnerService::tick,20L,10L);
             rawStoneService=new pl.lokos.core.production.RawStoneService(this,database,plots,specialItems,marketService,economy,canTravel);

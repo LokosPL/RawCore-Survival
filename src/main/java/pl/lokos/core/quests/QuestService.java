@@ -411,8 +411,8 @@ public final class QuestService implements Listener,AutoCloseable {
                             boolean hadMastery=Optional.ofNullable(board(id)).map(b->b.appearance().unlocked().contains(j.patron)).orElse(false);
                             refresh(target,()->{
                                 if(!Boolean.TRUE.equals(changed))return;Board updated=board(id);int count=updated.account().stats(j.patron()).completed;
-                                target.sendMessage(QuestChat.settled(target,j.patron(),money(payouts.get(id)),count));
-                                var lines=new ArrayList<String>();var cues=new ArrayList<QuestFeedback.Cue>();cues.add(QuestFeedback.Cue.COMPLETE);lines.add("UKOŃCZYŁEŚ ZADANIE!|+"+money(payouts.get(id))+" • "+count+"/50 u "+j.patron().genitive());
+                                target.sendMessage(QuestChat.settled(target,j.patron(),money(payouts.get(id)),count,j.master));
+                                var lines=new ArrayList<String>();var cues=new ArrayList<QuestFeedback.Cue>();cues.add(QuestFeedback.Cue.COMPLETE);lines.add("UKOŃCZYŁEŚ ZADANIE!|+"+money(payouts.get(id))+(j.master?" • zlecenie mistrza":" • "+count+"/50 u "+j.patron().genitive()));
                                 if(j.members.stream().mapToLong(part->part.finishedAt).max().orElseThrow()>j.deadline&&!member.insured){lines.add("Ehh… liczyłem na Ciebie.|Trzymaj chociaż "+money(payouts.get(id))+" za tę pracę.");cues.add(QuestFeedback.Cue.LATE);}
                                 else if(!hadBonus&&updated.account().stats(j.patron()).bonus){lines.add("Mam dla Ciebie operację specjalną!|Inne cele, pieniądze ×1,5 i 2 godziny. Zajrzyj do oferty.");cues.add(QuestFeedback.Cue.BONUS);}
                                 boolean master=count==50&&!j.bonus&&!hadMastery;
@@ -420,7 +420,7 @@ public final class QuestService implements Listener,AutoCloseable {
                                     lines.add("Wszystkie zlecenia ukończone!|Dziękuję! "+thanks(j.patron()));cues.add(QuestFeedback.Cue.TALK);
                                     lines.add("Jesteś wolny!|Nie jesteś już przypisany do mnie. Odwiedź kolejnego mistrza na spawnie.");cues.add(QuestFeedback.Cue.JOIN);
                                     celebrate(target,j.patron());}
-                                else{lines.add("Dziękuję za pomoc!|"+QuestDialogue.completion(j.patron()));cues.add(QuestFeedback.Cue.TALK);}
+                                else{lines.add(j.master?"Świetna robota, mistrzu!|Następne zlecenie znajdziesz u mnie. Najwyżej "+QuestRules.MASTER_DAILY+" dziennie.":"Dziękuję za pomoc!|"+QuestDialogue.completion(j.patron()));cues.add(QuestFeedback.Cue.TALK);}
                                 dialog(target,j.patron(),lines,cues,()->{if(near(target,j.patron()))open(target,j.patron());});
 
                             });

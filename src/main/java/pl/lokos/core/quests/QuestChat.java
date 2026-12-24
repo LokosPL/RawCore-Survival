@@ -59,10 +59,10 @@ public final class QuestChat {
         return pl.lokos.core.chat.ChatEmotes.badge(viewer,"["+patron.id()+"]",fallback);
     }
     /** Personal line after a quest is settled: icon, profession gradient, payout and stage. */
-    public static Component settled(org.bukkit.entity.Player viewer,QuestCatalog.Patron patron,String money,int stage){
+    public static Component settled(org.bukkit.entity.Player viewer,QuestCatalog.Patron patron,String money,int stage,boolean master){
         return Component.textOfChildren(icon(viewer,patron),Component.text(" "),
-                Colors.color("&#FAFAF7Zlecenie rozliczone u "+patronName(patron)
-                        +" &#687A8C» &#89E5B0+"+money+" &#687A8C» &#BBC8D7poziom &#FAFAF7"+stage+"&#687A8C/50"));
+                Colors.color("&#FAFAF7"+(master?"Zlecenie mistrza rozliczone u ":"Zlecenie rozliczone u ")+patronName(patron)
+                        +" &#687A8C» &#89E5B0+"+money+(master?"":" &#687A8C» &#BBC8D7poziom &#FAFAF7"+stage+"&#687A8C/50")));
     }
     public static Component announcement(Job job,Map<UUID,Integer> stages,Function<UUID,Component> hover){
         return announcement(job,stages,hover,null);
@@ -78,12 +78,14 @@ public final class QuestChat {
         }
         String patronName=patronName(job.patron());
         String done;
-        if(job.bonus)done="Bonusowe zlecenie u "+patronName;
+        if(job.master)done="Zlecenie mistrza u "+patronName;
+        else if(job.bonus)done="Bonusowe zlecenie u "+patronName;
         else if(job.teamTask())done="Wspólne zlecenie u "+patronName;
         else done=switch(job.patron()){case FARMER->"Plony dostarczone dla ";case DRWAL->"Zamówienie gotowe dla ";case GORNIK->"Zlecenie ukończone dla ";
             case KOWAL,KARTOGRAF,WEDKARZ->"Zlecenie wykonane u ";}+patronName;
         var card=pl.lokos.core.helpers.ChatCard.titled(job.teamTask()?"Zlecenie zespołu":"Zlecenie").accent(pl.lokos.core.helpers.ChatCard.TIP).icon(icon(viewer,job.patron())).subject(names);
         boolean same=stages.values().stream().distinct().count()==1;
+        if(job.master)return card.line(done).build();
         if(same)return card.line(done+" &#687A8C• &#FFE47A"+stages.values().iterator().next()+"&#687A8C/50").build();
         card.line(done);
         for(var member:job.members)

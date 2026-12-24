@@ -56,7 +56,7 @@ public final class QuestDetails {
     public static List<String> focused(Job job,UUID player,long now){
         List<String> lines=new ArrayList<>();
         lines.add(job.patron().color()+"ZLECENIE • "+job.patron().title());
-        lines.add("&7Etap celu: &e"+job.number+"&7/50 &8• &f"+(job.teamTask()?"Zadanie zespołowe":job.bonus?"BONUS ×3":"SOLO"));
+        lines.add(job.master?"&#FFE47AZlecenie mistrza ×1,5":"&7Etap celu: &e"+job.number+"&7/50 &8• &f"+(job.teamTask()?"Zadanie zespołowe":job.bonus?"Bonus ×1,5":"SOLO"));
         lines.add(" ");
         if(!job.state.equals("ACTIVE")){
             lines.add("&eRezygnacja czeka na rozliczenie.");

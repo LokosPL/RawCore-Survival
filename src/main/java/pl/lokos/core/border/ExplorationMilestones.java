@@ -31,7 +31,14 @@ public final class ExplorationMilestones {
             new Milestone(25,CrateType.ZWYKLA,2,"Tropiciel"),
             new Milestone(50,CrateType.PREMIUM,1,"Odkrywca"),
             new Milestone(100,CrateType.PREMIUM,2,"Kartograf krain"),
-            new Milestone(200,CrateType.SPECJALNA,1,"Legenda map"));
+            new Milestone(200,CrateType.SPECJALNA,1,"Legenda map"),
+            // The world grows during a long edition, so discovering must pay after the first weeks too.
+            new Milestone(350,CrateType.PREMIUM,3,"Zdobywca krańców"),
+            new Milestone(500,CrateType.PREMIUM,4,"Wieczny wędrowiec"),
+            new Milestone(750,CrateType.SPECJALNA,1,"Władca szlaków"),
+            new Milestone(1000,CrateType.SPECJALNA,2,"Tysiąc krain"),
+            new Milestone(1500,CrateType.SPECJALNA,2,"Strażnik horyzontu"),
+            new Milestone(2000,CrateType.SPECJALNA,3,"Odkrywca wszystkiego"));
 
     private final JavaPlugin plugin;
     private final DatabaseExecutor database;
