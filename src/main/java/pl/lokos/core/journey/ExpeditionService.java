@@ -82,7 +82,7 @@ public final class ExpeditionService implements Listener,AutoCloseable {
             busy.remove(id);if(error==null){if(interrupted.getOrDefault(id,0L)>run.started()){repository.fail(run.id(),id,"Przerwano podczas rozpoczynania");return;}remember(p,run);if(allowed(p))Messages.success(p,"Wyprawa rozpoczęta: 20 minut, trzy punkty, pięć potworów i powrót do obozu. Koszt 100 $. /dzialka → Technologie i rozwój");}
             else if(allowed(p)){
                 Throwable cause=error;while(cause.getCause()!=null)cause=cause.getCause();
-                Messages.error(p,cause instanceof pl.lokos.core.economy.IncomeBudget.LimitReachedException?cause.getMessage():"Wyprawa nie ruszyła. Potrzebujesz 100 $, a dziennie możesz iść 2 razy.");
+                Messages.error(p,cause instanceof pl.lokos.core.economy.IncomeBudget.LimitReachedException?cause.getMessage():"Wyprawa nie ruszyła. Potrzebujesz 100 $, a dziennie możesz iść "+Expedition.DAILY+" razy.");
             }
         }));
     }
@@ -144,7 +144,7 @@ public final class ExpeditionService implements Listener,AutoCloseable {
     public void open(Player p){
         if(!allowed(p))return;if(!loaded.contains(p.getUniqueId())){load(p);Messages.info(p,"Wczytuję wyprawę. Otwórz panel ponownie za chwilę.");return;}
         Expedition e=active.get(p.getUniqueId());Menu m=new Menu(p.getUniqueId());Inventory inv=Bukkit.createInventory(m,54,Colors.guiTitle(GuiTheme.title("WYPRAWY OTCHŁANI")));m.inventory=inv;ProfileGuiStyle.fill(inv);
-        inv.setItem(4,GuiTheme.button(Material.ECHO_SHARD,"&#B58AFFSzlak trzech pieczęci","&#BBC8D7Dostaniesz 500 $ i Esencję Otchłani.","&#BBC8D7Opłata 100 $ • 20 minut • maks. 2 starty dziennie.","&#BBC8D7Odwiedź 3 punkty i pokonaj 5 naturalnych potworów.","&#BBC8D7Silny przeciwnik (elita) liczy się za 2. Potem wróć do obozu.","&#BBC8D7Przy punkcie stój 5 sekund, a w obozie 10 sekund."));
+        inv.setItem(4,GuiTheme.button(Material.ECHO_SHARD,"&#B58AFFSzlak trzech pieczęci","&#BBC8D7Dostaniesz 500 $ i Esencję Otchłani.","&#BBC8D7Opłata 100 $ • 20 minut • maks. "+Expedition.DAILY+" starty dziennie.","&#BBC8D7Odwiedź 3 punkty i pokonaj 5 naturalnych potworów.","&#BBC8D7Silny przeciwnik (elita) liczy się za 2. Potem wróć do obozu.","&#BBC8D7Przy punkcie stój 5 sekund, a w obozie 10 sekund."));
         if(e==null)inv.setItem(22,GuiTheme.button(Material.LIME_DYE,"&#71DC93Rozpocznij • 100 $","&#BBC8D7Zacznij w obozie. Zobaczysz jeszcze potwierdzenie."));
         else{
             for(int i=0;i<3;i++){var point=e.route().get(i);inv.setItem(20+i*2,GuiTheme.button(i<e.step()?Material.LIME_DYE:Material.MAP,"&#FFE47APunkt "+(i+1)+": "+point.name(),"&#BBC8D7X: "+point.x()+" • Z: "+point.z(),i<e.step()?"&#71DC93Zbadany.":i==e.step()?"&#FFE47AIdź tutaj i stój spokojnie 5 sekund.":"&#BBC8D7Najpierw zbadaj wcześniejszy punkt."));}

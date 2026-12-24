@@ -1552,7 +1552,7 @@ public final class CorePlugin extends JavaPlugin {
                     getLogger().warning("Nie zapisano statystyk kariery: "+error);
                     return null;
                 });
-            },1200L,6000L);
+            },1200L,2400L);
             if(sessionGate!=null){events.setLoginBlocked(sessionGate::locked);seasonEvents.setLoginBlocked(sessionGate::locked);}
             if(notifications!=null){
                 seasonEvents.setNotificationAudience(id->notifications.allows(id,NotificationPreferences.Category.EVENTY));
@@ -2929,7 +2929,7 @@ public final class CorePlugin extends JavaPlugin {
                             "Nie zapisano statystyk graczy/światów SQL.",error);
                     return null;
                 });
-            },1200L,6000L); // First after 1 min, subsequent every 5 min.
+            },1200L,2400L); // First after 1 min, subsequent every 2 min: the rankings read these numbers.
         }
         if (playerData != null) {
             getServer().getPluginManager().registerEvents(new PlayerConnectionListener(playerData), this);

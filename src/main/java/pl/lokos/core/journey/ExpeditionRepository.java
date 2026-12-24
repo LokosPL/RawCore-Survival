@@ -34,7 +34,7 @@ public final class ExpeditionRepository {
             p.setString(1,e.player().toString());try(var r=p.executeQuery()){if(!r.next())throw new IllegalArgumentException("Brak profilu.");}
         }
         try(var p=c.prepareStatement("SELECT COUNT(*) FROM core_journey_expeditions WHERE player_uuid=? AND day_key=?")){
-            p.setString(1,e.player().toString());p.setString(2,SurvivalProgress.day(e.started()));try(var r=p.executeQuery()){r.next();if(r.getInt(1)>=2)throw new IllegalArgumentException("Limit dwóch wypraw dziennie.");}
+            p.setString(1,e.player().toString());p.setString(2,SurvivalProgress.day(e.started()));try(var r=p.executeQuery()){r.next();if(r.getInt(1)>=Expedition.DAILY)throw new IllegalArgumentException("Limit trzech wypraw dziennie.");}
         }
         IncomeBudget.reserve(c,"expedition:"+e.id(),e.player(),Expedition.REWARD-Expedition.FEE,e.started());
         try(var p=c.prepareStatement("INSERT INTO core_journey_expeditions(session_id,player_uuid,active_player,last_name,day_key,world_uuid,camp_x,camp_y,camp_z,route_json,session_state,started_at,expires_at,reward_payload,budget_reserved) VALUES(?,?,?,?,?,?,?,?,?,?,'RUNNING',?,?,?,1)")){

@@ -4,6 +4,7 @@ import java.util.*;
 
 public record Expedition(UUID id,UUID player,String name,UUID world,double campX,double campY,double campZ,
                          List<Point> route,int step,int kills,String state,long started,long expires,byte[] reward,long revision) {
+    public static final int DAILY=3;
     public static final long FEE=10_000,REWARD=50_000,DURATION=20*60_000L;
     public record Point(String name,int x,int z,int radius){
         public boolean contains(double atX,double atZ){return Math.pow(atX-x,2)+Math.pow(atZ-z,2)<=Math.pow(radius,2);}

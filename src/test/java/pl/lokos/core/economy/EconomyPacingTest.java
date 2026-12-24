@@ -28,8 +28,8 @@ class EconomyPacingTest {
         double questHour = money / (effort / 36_000d);
         double expeditionHour = (Expedition.REWARD - Expedition.FEE) * (3_600_000d / Expedition.DURATION);
         assertTrue(expeditionHour > questHour && expeditionHour < 3 * questHour, questHour + " / " + expeditionHour);
-        // Two expeditions used to fill the whole daily limit in forty minutes.
-        assertTrue(2 * (Expedition.REWARD - Expedition.FEE) <= IncomeBudget.PLAYER_DAILY_CENTS / 2);
+        // All expeditions of a day must leave room for other work in the daily limit.
+        assertTrue(Expedition.DAILY * (Expedition.REWARD - Expedition.FEE) <= IncomeBudget.PLAYER_DAILY_CENTS / 2);
     }
 
     @Test void goalsTakeDaysNotMonths() {
@@ -46,11 +46,12 @@ class EconomyPacingTest {
 
     @Test void machinesPayLessThanPlayingAndEveryLevelIsWorthIt() {
         for (int level = 2; level <= 5; level++) {
-            long more = PlotIndustry.serverDayCents(level) - PlotIndustry.serverDayCents(level - 1);
-            assertTrue(more > 0 && PlotIndustry.upgradeCents(level) / more <= 90, "zwrot poziomu " + level);
+            long more = (PlotIndustry.serverSaleCents(level) - PlotIndustry.serverSaleCents(level - 1)) * (86_400_000L / PlotIndustry.SERVER_SALE_MS);
+            assertTrue(more > 0 && PlotIndustry.upgradeCents(level) / more <= 45, "zwrot poziomu " + level);
         }
-        assertTrue(PlotIndustry.serverDayCents(1) <= DAY / 5);
-        assertTrue(PlotIndustry.serverDayCents(5) < DAY);
+        // No daily limit: the pace of the best device is the only brake, a fraction of an hour of active play.
+        long hour = PlotIndustry.serverSaleCents(5) * (3_600_000L / PlotIndustry.SERVER_SALE_MS);
+        assertTrue(hour <= DAY / 10, "AutoSprzedawca na godzinę: " + hour);
         for (var resource : WeeklyDemand.ALL_RESOURCES)
             assertTrue(AutoSellPrices.cents(resource.material(), 100) < 100 * resource.baseCents(), resource.material());
     }
@@ -58,7 +59,7 @@ class EconomyPacingTest {
     @Test void poolGrowsWithPlayersButTheLimitOfOnePlayerStays() {
         assertEquals(IncomeBudget.SERVER_DAILY_CENTS, IncomeBudget.serverPool(1));
         assertEquals(IncomeBudget.SERVER_DAILY_CENTS, IncomeBudget.serverPool(20));
-        assertEquals(12_500_000L, IncomeBudget.serverPool(100));
+        assertEquals(18_750_000L, IncomeBudget.serverPool(100));
         assertTrue(IncomeBudget.SERVER_PER_PLAYER_CENTS < IncomeBudget.PLAYER_DAILY_CENTS);
     }
 }

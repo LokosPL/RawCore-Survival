@@ -497,7 +497,7 @@ public final class BankSafeService implements Listener,AutoCloseable {
             if(!on)screen.actions.put(1+i,()->statement(viewer,0,target));
         }
         inv.setItem(7,GuiTheme.button(Material.GOLD_INGOT,"&#FFE47A&lZAGRAJ W COINFLIP",
-                "&#A8B7C9Jedna gra z Bankierem raz na 3 godziny.",
+                "&#A8B7C9Jedna gra z Bankierem raz na godzinę.",
                 "&#89E5B0Kliknij, aby zagrać."));
         screen.actions.put(7,()->coinflip.open(viewer));
         inv.setItem(8,GuiTheme.button(Material.KNOWLEDGE_BOOK,"&#FFE47A&lJAK TO DZIAŁA?",

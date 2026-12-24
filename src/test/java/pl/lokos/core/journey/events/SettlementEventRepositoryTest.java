@@ -106,7 +106,7 @@ class SettlementEventRepositoryTest {
         db.query(c->{try(var s=c.createStatement()){s.execute("UPDATE core_journey_settlements SET stock_units=0");}return null;}).join();
         assertThrows(CompletionException.class,()->caravans.start(run(player),project.id()).join());assertEquals("AVAILABLE",current().caravanState());
         db.query(c->{try(var s=c.createStatement()){s.execute("UPDATE core_journey_settlements SET stock_units=500");}return null;}).join();
-        for(int i=0;i<3;i++){var normal=run(player);caravans.start(normal).join();caravans.failRun(normal.id(),player,"normal fail").join();}
+        for(int i=0;i<4;i++){var normal=run(player);caravans.start(normal).join();caravans.failRun(normal.id(),player,"normal fail").join();}
         assertThrows(CompletionException.class,()->caravans.start(run(player),project.id()).join());assertEquals("AVAILABLE",current().caravanState());
     }
     @Test void failedThemedRunRefundsOnlyOldPercentageAndDoesNotResetAttempt(){

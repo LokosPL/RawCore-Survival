@@ -190,7 +190,7 @@ public final class SettlementService implements Listener,AutoCloseable {
         if(p.isInsideVehicle()&&p.isGliding()||p.getWorld().getEnvironment()!=World.Environment.NORMAL||!calm(p))return;
         String day=SurvivalProgress.day(System.currentTimeMillis());if(!day.equals(sectorDay)){sectorDay=day;sectors.clear();}
         var seen=sectors.computeIfAbsent(p.getUniqueId(),k->new HashSet<>());
-        if(seen.size()<40&&seen.add((p.getLocation().getBlockX()>>8)+":"+(p.getLocation().getBlockZ()>>8))&&seen.size()>1)worked(p,"explore",1);
+        if(seen.size()<60&&seen.add((p.getLocation().getBlockX()>>8)+":"+(p.getLocation().getBlockZ()>>8))&&seen.size()>1)worked(p,"explore",1);
     }
     @EventHandler(priority=EventPriority.MONITOR,ignoreCancelled=true)public void harvested(org.bukkit.event.block.BlockBreakEvent e){
         if(e.isDropItems()&&e.getBlock().getBlockData() instanceof org.bukkit.block.data.Ageable crop&&crop.getAge()==crop.getMaximumAge()

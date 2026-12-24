@@ -10,7 +10,7 @@ public final class SettlementText {
     /** Activities in display order: key, what the player does. */
     static final List<String[]> WORK=List.of(new String[]{"harvest","dojrzała roślina zebrana ręcznie"},new String[]{"hunt","zabity potwór z natury"},
             new String[]{"workshop","wyrób z warsztatu działki"},new String[]{"abyss","łup lub wygrana w Otchłani"},
-            new String[]{"contract","ukończone zlecenie NPC"},new String[]{"explore","nowy sektor mapy (do 40 dziennie)"});
+            new String[]{"contract","ukończone zlecenie NPC"},new String[]{"explore","nowy sektor mapy (do 60 dziennie)"});
     private SettlementText(){}
     private static String money(long cents){return EconomyManager.format(cents)+" $";}
     static Settlement blank(String focus,int level){return new Settlement("",focus,level,0,0,0,0);}

@@ -148,7 +148,7 @@ public final class QuestRepository {
         var task=QuestCatalog.task(offer.patron(),number,offer.bonus());j.goals=task.goals();j.inventoryDelivery=QuestInventory.materialJob(j);j.naturalProgress=true;
         for(UUID id:ids){Account a=accounts.get(id);var stats=a.stats(offer.patron());
             if(!a.active.isBlank()||!a.pending.isBlank()||stats.completed>=50)throw new IllegalArgumentException("Masz już zadanie albo ukończone 50/50");
-            if(j.bonus&&(!stats.bonus||bonusToday(c,id,acceptedAt)>=1))throw new IllegalArgumentException("Bonusowe zlecenie nie jest dostępne");
+            if(j.bonus&&(!stats.bonus||bonusToday(c,id,acceptedAt)>=QuestRules.BONUS_DAILY))throw new IllegalArgumentException("Bonusowe zlecenie nie jest dostępne");
             if(j.bonus){stats.bonus=false;stats.fastStreak=0;}
             Member m=new Member();m.player=id.toString();m.name=a.name;m.fullQuote=QuestRules.reward(task,j.bonus,ids.size()==2,multiplier)*rankQuestPercent(c,id,acceptedAt)/100;m.recoveryPercent=QuestRules.recoveryPercent(stats.recoveryRemaining);m.quote=QuestRules.returningQuote(m.fullQuote,stats.recoveryRemaining);m.insuranceCents=QuestRules.insurance(m.quote);j.members.add(m);
             a.active=j.id;save(c,a);
@@ -319,7 +319,7 @@ public final class QuestRepository {
             pl.lokos.core.economy.IncomeBudget.consume(c,"quest:"+j.id+":"+m.player,id,amount,at,!j.incomeReserved);
             try(var p=c.prepareStatement(insert()+" INTO core_quest_player_day(player_uuid,day_key) VALUES(?,?)")){p.setString(1,m.player);p.setString(2,day);p.executeUpdate();}
             try(var p=c.prepareStatement("UPDATE core_quest_player_day SET paid_cents=paid_cents+?,bonus_count=bonus_count+? WHERE player_uuid=? AND day_key=? AND bonus_count<=?")){
-                p.setLong(1,amount);p.setInt(2,j.bonus?1:0);p.setString(3,m.player);p.setString(4,day);p.setInt(5,j.bonus?0:1);if(p.executeUpdate()!=1)throw new IllegalArgumentException("Dzienny bonus jest już odebrany");}
+                p.setLong(1,amount);p.setInt(2,j.bonus?1:0);p.setString(3,m.player);p.setString(4,day);p.setInt(5,j.bonus?QuestRules.BONUS_DAILY-1:QuestRules.BONUS_DAILY);if(p.executeUpdate()!=1)throw new IllegalArgumentException("Dzienny bonus jest już odebrany");}
             Account a=account(c,id,m.name,true);if(!a.active.equals(j.id)||!a.pending.isBlank())throw new IllegalArgumentException("Stan konta zlecenia zmienił się");
             Stats s=a.stats(j.patron());s.earned+=amount;long completedAt=j.members.stream().mapToLong(part->part.finishedAt).max().orElseThrow();long duration=completedAt-j.acceptedAt;s.fastest=s.fastest==0?duration:Math.min(s.fastest,duration);
             boolean newRecord=!j.bonus&&s.completed+1>s.highestCompleted;
