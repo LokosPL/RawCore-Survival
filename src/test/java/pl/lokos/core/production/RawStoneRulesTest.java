@@ -29,15 +29,17 @@ class RawStoneRulesTest {
         }
         assertEquals(4,RawStoneRules.unlockedAt("EMERALD"));
         assertEquals(1,RawStoneRules.unlockedAt("DIAMOND"));
-        assertTrue(RawStoneModule.BRAK.hourly(5,"DIAMOND")*24<=21,"diamenty dalej warto kopać samemu");
+        // Four of the best generators: a handful of gems a day, never a stack.
+        assertTrue(4*RawStoneModule.BRAK.hourly(5,"DIAMOND")*24<=14,"diamenty dalej warto kopać samemu");
+        assertTrue(4*RawStoneModule.BRAK.hourly(5,"EMERALD")*24<=12,"szmaragdy też");
     }
     @Test void exactBasisPointsAndBoundedCombo(){
         for(int tier=1;tier<=5;tier++){
             var counts=new HashMap<String,Integer>();int level=tier;
-            for(int i=0;i<10000;i++){
+            for(int i=0;i<RawStoneRules.SCALE;i++){
                 int draw=i;
                 counts.merge(RawStoneRules.draw(new java.util.Random(0){
-                    @Override public int nextInt(int bound){assertEquals(10_000,bound);return draw;}
+                    @Override public int nextInt(int bound){assertEquals(RawStoneRules.SCALE,bound);return draw;}
                 },RawStoneModule.BRAK,level),1,Integer::sum);
             }
             for(String material:RawStoneRules.minerals())assertEquals(RawStoneRules.weight(tier,material),counts.getOrDefault(material,0),material+" "+tier);

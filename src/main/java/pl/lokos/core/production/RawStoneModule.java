@@ -49,6 +49,6 @@ public enum RawStoneModule {
     public double hourly(int tier,String material){
         int blocks=RawStoneRules.tier(tier).blocks();
         if(material.equals("COBBLESTONE"))return 60d*Math.max(1,blocks*stone/100);
-        return 60d*blocks*weight(material,RawStoneRules.weight(tier,material))/10_000;
+        return 60d*blocks*weight(material,RawStoneRules.weight(tier,material))/RawStoneRules.SCALE;
     }
 }

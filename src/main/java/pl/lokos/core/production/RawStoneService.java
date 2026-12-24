@@ -130,18 +130,18 @@ public final class RawStoneService implements Listener,AutoCloseable,PlotsManage
         Player player=event.getPlayer();
         var plot=plots.at(block.getLocation());
         String problem=!ready?"Generatory jeszcze się wczytują. Spróbuj za chwilę."
-                :plot==null||!plot.box().contains(at.x(),at.z())?"RawStone postawisz tylko na działce."
+                :plot==null||!plot.box().contains(at.x(),at.z())?"Generator postawisz tylko na działce."
                 :!plots.mayUse(player,plot,"buduj")?"Nie masz prawa budowania na tej działce. Włączy je właściciel: /dzialka → Ekipa i uprawnienia."
-                :player.getGameMode()!=org.bukkit.GameMode.SURVIVAL?"RawStone postawisz w trybie Survival."
+                :player.getGameMode()!=org.bukkit.GameMode.SURVIVAL?"Generator postawisz w trybie Survival."
                 :!active.test(player)?"Nie możesz teraz postawić generatora. Skończ walkę i spróbuj ponownie."
-                :at.y()+1>=block.getWorld().getMaxHeight()?"Postaw RawStone niżej. Nad nim musi być wolny blok."
+                :at.y()+1>=block.getWorld().getMaxHeight()?"Postaw generator niżej. Nad nim musi być wolny blok."
                 :devices.containsKey(at)||busy.contains(at)?"To miejsce jeszcze się zapisuje. Spróbuj za chwilę.":null;
         if(problem!=null){event.setCancelled(true);Messages.error(player,problem);return;}
         var rows=plotDevices(plot.id());
         int limit=plots.state().meta(plot.id()).rawStoneSlots();
         if(rows.size()>=limit){
             event.setCancelled(true);
-            Messages.error(player,"RawStone na tej działce: "+rows.size()+"/"+limit
+            Messages.error(player,"Generatory na tej działce: "+rows.size()+"/"+limit
                     +". Kolejne miejsce kupisz w Ulepszeniach działki.");
         }
     }
@@ -184,7 +184,7 @@ public final class RawStoneService implements Listener,AutoCloseable,PlotsManage
             if(error!=null||level<1||level>5){
                 devices.remove(pos);
                 if(error!=null)failure("Aktywacja RawStone "+id,error);
-                Messages.error(event.getPlayer(),"Nie potwierdzono aktywacji RawStone. Zgłoś urządzenie do sprawdzenia.");
+                Messages.error(event.getPlayer(),"Nie potwierdzono uruchomienia generatora. Zgłoś urządzenie do sprawdzenia.");
                 return;
             }
             devices.put(pos,new Device(id,holder,plot.id(),plot.owner(),pos,level,stored.module()));
@@ -194,7 +194,7 @@ public final class RawStoneService implements Listener,AutoCloseable,PlotsManage
             Player owner=event.getPlayer();
             var home=plots.state().plots().get(plot.id());
             if(owner.isOnline()&&home!=null){
-                Messages.success(owner,"Generator RawStone stoi. Kliknij go prawym, aby otworzyć panel.");
+                Messages.success(owner,"Generator stoi. Kliknij go prawym, aby otworzyć panel.");
                 String shortage=power.get(pos).fuel()>0?null:coalShortage(devices.get(pos),home);
                 Messages.hint(owner,shortage==null?"Sam weźmie węgiel z magazynu działki. Urobek też trafi do magazynu."
                         :shortage+" Włóż węgiel przez /dzialka → Magazyn, a generator ruszy sam.");
@@ -257,8 +257,8 @@ public final class RawStoneService implements Listener,AutoCloseable,PlotsManage
         String status=supply.fuel()<=0?"&#FF727F● Brak węgla"
                 :supply.tray().full()?"&#FF727F● Zapchany, magazyn pełny"
                 :supply.tray().minutes()>0?"&#FFB366● Korek "+supply.tray().minutes()+"/"+RawStoneTray.MINUTES
-                :!healthy?"&#FFB366● Krótka przerwa":"&#89E5B0● Kopie &#BBC8D7• węgiel "+supply.fuel()+" min";
-        holograms.show(block,"&#FFE47ARawStone "+levels(device.tier())+"\n"+status);
+                :!healthy?"&#FFB366● Krótka przerwa":"&#89E5B0● Kopie"+(supply.fuel()<=30?" &#FFB366• węgiel "+supply.fuel()+" min":"");
+        holograms.show(block,"&#FFE47AGenerator "+levels(device.tier())+"\n"+status);
     }
 
     /** Five small bars, the reached levels lit. */
@@ -407,14 +407,14 @@ public final class RawStoneService implements Listener,AutoCloseable,PlotsManage
     }
     private void open(Player player,Device opened){
         if(menus==null)return;
-        menus.open(player,45,"Generator RawStone",view->{
+        menus.open(player,45,"Generator",view->{
             Device device=current(opened.id());
             var plot=plots.state().plots().get(device.plot());
             if(plot==null||!plots.mayUse(player,plot,"magazyn"))throw new ProductionMenu.Gone();
             var supply=power.getOrDefault(device.pos(),Power.NONE);
             String problem=problem(device);
             long left=Math.max(0,(deadlines.getOrDefault(device.pos(),0L)-System.currentTimeMillis()+999)/1000);
-            view.put(4,Material.BARREL,"&#70D6E8Generator RawStone",List.of(
+            view.put(4,Material.BARREL,"&#70D6E8Generator",List.of(
                     "&#E8EEF6Poziom: &#FFE47A"+device.tier()+"/5",
                     "&#E8EEF6Stan: "+(problem==null?"&#89E5B0pracuje":"&#FF727Fstoi"),
                     problem==null?"&#E8EEF6Następna porcja za: &#FFE47A"+Math.min(60,left)+" s":"&#FFB366"+problem,
@@ -425,7 +425,7 @@ public final class RawStoneService implements Listener,AutoCloseable,PlotsManage
             rate.add("&#BBC8D7Średnio na godzinę:");
             rate.add("&#E8EEF6Bruk: &#FFE47A"+Math.round(device.module().hourly(device.tier(),"COBBLESTONE")));
             for(String mineral:RawStoneRules.minerals())if(RawStoneRules.weight(device.tier(),mineral)>0)
-                rate.add("&#E8EEF6"+pl.lokos.core.helpers.PolishMaterials.name(mineral)+": &#FFE47A"+rate(device.module().hourly(device.tier(),mineral)));
+                rate.add("&#E8EEF6"+pl.lokos.core.helpers.PolishMaterials.name(mineral)+": &#FFE47A"+often(device.module().hourly(device.tier(),mineral)));
             view.put(10,Material.CLOCK,"&#9CF2FFWydajność",rate,null);
             boolean full=supply.fuel()>120;
             int coal=RawStoneRules.coal(device.tier());String shortage=coalShortage(device,plot);
@@ -466,7 +466,7 @@ public final class RawStoneService implements Listener,AutoCloseable,PlotsManage
                     +Math.round(device.module().hourly(tier,"COBBLESTONE"))+" bruku/h"+(tier==1?"":" &#BBC8D7• &#89E5B0rudy +"+RawStoneRules.moreOre(tier)+"%")+" &#BBC8D7• &#FFE47A"+RawStoneRules.coal(tier)+" węgla/30 min"
                     +(tier==1?"":" &#BBC8D7• &#FFE47A"+money(RawStoneRules.tier(tier).dollars())));
             levels.add("&#BBC8D7Każdy poziom kopie dużo więcej rud i tylko trochę więcej bruku.");
-            levels.add("&#89E5B0Od "+RawStoneRules.unlockedAt("EMERALD")+". poziomu trafiają się szmaragdy.");
+            levels.add("&#89E5B0Od "+RawStoneRules.unlockedAt("EMERALD")+". poziomu trafiają się szmaragdy. Są bardzo rzadkie, tak jak diamenty.");
             levels.add("&#BBC8D7Od "+RawStoneModule.REQUIRED_TIER+". poziomu możesz włożyć jeden moduł.");
             view.put(22,Material.EXPERIENCE_BOTTLE,"&#9CF2FFWszystkie poziomy",levels,null);
             boolean fits=device.tier()>=RawStoneModule.REQUIRED_TIER,manager=plots.mayManage(player,plot);
@@ -502,6 +502,8 @@ public final class RawStoneService implements Listener,AutoCloseable,PlotsManage
         });
     }
     static String rate(double hourly){return String.format(java.util.Locale.forLanguageTag("pl-PL"),"%.1f",hourly);}
+    /** Rare things are counted in days: "1,5 na dobę". */
+    static String often(double hourly){return hourly<1?rate(hourly*24)+" na dobę":rate(hourly);}
     private int count(Player player,RawStoneModule module){
         int sum=0;
         for(ItemStack item:player.getInventory().getStorageContents())if(items.isSpecial(item,module.item()))sum+=item.getAmount();
@@ -761,14 +763,14 @@ public final class RawStoneService implements Listener,AutoCloseable,PlotsManage
         for(String material:RawStoneRules.minerals()){
             if(material.equals("COAL")||RawStoneRules.weight(next,material)==0)continue;
             boolean fresh=RawStoneRules.weight(tier,material)==0;
-            out.add((fresh?"&#89E5B0Nowość! ":"&#E8EEF6")+pl.lokos.core.helpers.PolishMaterials.name(material)+": &#FFE47A"+(fresh?"":rate(module.hourly(tier,material))+" → ")+rate(module.hourly(next,material)));
+            out.add((fresh?"&#89E5B0Nowość! ":"&#E8EEF6")+pl.lokos.core.helpers.PolishMaterials.name(material)+": &#FFE47A"+(fresh?"":often(module.hourly(tier,material))+" → ")+often(module.hourly(next,material)));
         }
         return out;
     }
     /** A new level is a small celebration for the owner, right at the generator when it is loaded. */
     private void celebrate(Player player,Pos at,int level){
         boolean fresh=RawStoneRules.unlockedAt("EMERALD")==level;
-        Messages.success(player,"Generator RawStone ma poziom "+level+". Rud i minerałów: +"+RawStoneRules.moreOre(level)+"%"+(fresh?", a do tego szmaragdy":"")+".");
+        Messages.success(player,"Generator ma poziom "+level+". Rud i minerałów: +"+RawStoneRules.moreOre(level)+"%"+(fresh?", a do tego szmaragdy":"")+".");
         player.showTitle(net.kyori.adventure.title.Title.title(Colors.color("&#FFE47A&lPOZIOM "+level),
                 Colors.color("&#89E5B0Rudy +"+RawStoneRules.moreOre(level)+"%"+(fresh?" &#BBC8D7• &#89E5B0nowość: szmaragdy":"")),
                 net.kyori.adventure.title.Title.Times.times(java.time.Duration.ofMillis(200),java.time.Duration.ofMillis(2200),java.time.Duration.ofMillis(500))));

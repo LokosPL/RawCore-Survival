@@ -6,14 +6,17 @@ import java.util.random.RandomGenerator;
 public final class RawStoneRules {
     /** @param blocks blocks one minute of work digs */
     public record Tier(int blocks,int dollars) {public int ticks(){return 1200/blocks;}}
-    /** @param weights chance per block on every level, in 1/10 000 */
+    /** @param weights chance per block on every level, in 1/100 000 */
     public record Reward(String material,int... weights) {}
+    static final int SCALE=100_000;
     private static final List<Tier> TIERS=List.of(new Tier(8,0),new Tier(10,500),
-            new Tier(13,1000),new Tier(16,2000),new Tier(20,4000));
+            new Tier(13,1000),new Tier(16,2000),new Tier(20,3000));
     /** Better levels dig much more ore and only a little more cobblestone, so the warehouse does not drown in stone. */
-    private static final List<Reward> DROPS=List.of(new Reward("COPPER_INGOT",400,500,620,760,900),new Reward("COAL",110,130,133,135,130),
-            new Reward("RAW_IRON",100,170,260,370,500),new Reward("REDSTONE",100,180,280,400,550),new Reward("LAPIS_LAZULI",70,120,190,280,380),
-            new Reward("GOLD_NUGGET",50,100,180,280,400),new Reward("DIAMOND",4,4,5,6,7),new Reward("EMERALD",0,0,0,5,9));
+    private static final List<Reward> DROPS=List.of(new Reward("COPPER_INGOT",3000,3600,4200,4900,5600),new Reward("COAL",1100,1300,1330,1350,1300),
+            new Reward("RAW_IRON",800,1200,1700,2350,3100),new Reward("REDSTONE",750,1250,1850,2550,3400),new Reward("LAPIS_LAZULI",500,800,1200,1700,2300),
+            new Reward("GOLD_NUGGET",400,750,1250,1850,2600),
+            // A generator works day and night, so diamonds and emeralds have to stay a rare surprise.
+            new Reward("DIAMOND",4,6,8,10,12),new Reward("EMERALD",0,0,0,5,10));
     private RawStoneRules() {}
     public static Tier tier(int tier){return TIERS.get(tier-1);}
     /** Minutes of work one refuelling gives. */
@@ -36,7 +39,7 @@ public final class RawStoneRules {
     }
     public static List<String> minerals(){return DROPS.stream().map(Reward::material).toList();}
     static String draw(RandomGenerator random,RawStoneModule module,int tier){
-        int draw=random.nextInt(10_000);
+        int draw=random.nextInt(SCALE);
         for(Reward reward:DROPS){int weight=module.weight(reward.material(),reward.weights()[tier-1]);if(draw<weight)return reward.material();draw-=weight;}
         return "";
     }

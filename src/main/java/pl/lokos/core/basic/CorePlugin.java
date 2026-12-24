@@ -2507,6 +2507,7 @@ public final class CorePlugin extends JavaPlugin {
             industryService=new pl.lokos.core.production.IndustryService(this,plots,specialItems,economy,()->marketOrders,rawStoneService,spawnerService,canTravel);
             getServer().getPluginManager().registerEvents(industryService,this);
             getServer().getPluginManager().registerEvents(new pl.lokos.core.production.DeviceJobSites(this),this);
+            getServer().getPluginManager().registerEvents(new pl.lokos.core.market.VillagerEmeraldLimit(),this);
             getServer().getPluginManager().registerEvents(buildingShopMenu,this);
             getServer().getPluginManager().registerEvents(marketService,this);
             getServer().getPluginManager().registerEvents(sharedMarketMenu,this);

@@ -55,7 +55,9 @@ import pl.lokos.core.manager.RegionManager;
  * or clicks one gets a real key through the same durable inbox as every giveaway, so it cannot be picked up twice.
  */
 public final class KeyRain implements Listener,AutoCloseable {
-    static final int SECONDS=600,EVERY_SECONDS=10,STORM_SECONDS=60,STORM_EVERY_SECONDS=4,LIFE_SECONDS=90,MAX_ON_GROUND=14,SPECIAL_PERCENT=15,RADIUS=70;
+    static final int SECONDS=600,EVERY_SECONDS=15,STORM_SECONDS=60,STORM_EVERY_SECONDS=5,LIFE_SECONDS=90,MAX_ON_GROUND=14,RADIUS=70;
+    /** Chance of a special key in one roll out of {@link #ROLLS}: about one rain in four has any, and never more than one. */
+    static final int SPECIAL=6,ROLLS=1000;
     /** Free blocks a key needs above it: a room has a ceiling lower than this, a square does not. */
     static final int OPEN_SKY=9;
     private static final double FALL_HEIGHT=14;
@@ -82,13 +84,14 @@ public final class KeyRain implements Listener,AutoCloseable {
     private BossBar bar;
     private long endsAt,nextDrop;
     private int taken,step,lastSecond;
-    private boolean storm;
+    private boolean storm,specialFell;
 
     public KeyRain(JavaPlugin plugin,CrateManager crates,RegionManager regions,BossBarHub bars,Predicate<Player> allowed){
         this.plugin=plugin;this.crates=crates;this.regions=regions;this.bars=bars;this.allowed=allowed;
         Bukkit.getPluginManager().registerEvents(this,plugin);
     }
-    static CrateType pick(int roll){return roll<SPECIAL_PERCENT?CrateType.SPECJALNA:CrateType.ZWYKLA;}
+    static CrateType pick(int roll,boolean specialFell){return roll<SPECIAL&&!specialFell?CrateType.SPECJALNA:CrateType.ZWYKLA;}
+    static int drops(){return (SECONDS-STORM_SECONDS)/EVERY_SECONDS+STORM_SECONDS/STORM_EVERY_SECONDS;}
     private static String heading(boolean storm){return pl.lokos.core.helpers.TextWave.gradient(storm?"ULEWA KLUCZY":"DESZCZ KLUCZY",0xFFD06E,0xFFF0A9,true);}
     static String clock(long seconds){return seconds/60+":"+(seconds%60<10?"0":"")+seconds%60;}
     public boolean running(){return task!=null;}
@@ -98,7 +101,7 @@ public final class KeyRain implements Listener,AutoCloseable {
         if(!crates.giveawayFree()){Messages.error(sender,"Trwa inne rozdanie kluczy. Sprawdź /skrzynia status.");return;}
         Location centre=centre();
         if(centre==null){Messages.error(sender,"Najpierw ustaw główny region spawnu i jego punkt startu.");return;}
-        endsAt=System.currentTimeMillis()+SECONDS*1000L;nextDrop=System.currentTimeMillis()+3000L;taken=0;step=0;lastSecond=-1;storm=false;
+        endsAt=System.currentTimeMillis()+SECONDS*1000L;nextDrop=System.currentTimeMillis()+3000L;taken=0;step=0;lastSecond=-1;storm=false;specialFell=false;
         collected.clear();names.clear();reachable.clear();visited.clear();frontier.clear();
         for(int y=centre.getBlockY()+1;y>=centre.getBlockY()-2;y--)enqueue(new Spot(centre.getBlockX(),y,centre.getBlockZ()));
         bar=BossBar.bossBar(Colors.color(heading(false)),1f,BossBar.Color.YELLOW,BossBar.Overlay.NOTCHED_10);
@@ -107,8 +110,8 @@ public final class KeyRain implements Listener,AutoCloseable {
         title("DESZCZ KLUCZY","&#FFFFFFKlucze spadają na spawn przez &#89E5B010 minut",4000);
         for(Player player:audience()){
             player.sendMessage(ChatCard.titled("Deszcz kluczy").icon(player,"[prezent]")
-                    .line("Na spawn spadają klucze "+ChatCard.VALUE+"zwykłe"+ChatCard.TEXT+" i &#FF727Fspecjalne"+ChatCard.TEXT+".")
-                    .line("Podejdź do klucza albo go kliknij, aby go zabrać.")
+                    .line("Na spawn spadają klucze "+ChatCard.VALUE+"zwykłe"+ChatCard.TEXT+". Klucz &#FF727Fspecjalny"+ChatCard.TEXT+" trafia się bardzo rzadko.")
+                    .line("Podejdź do klucza albo go kliknij. Od razu trafi do ekwipunku.")
                     .line("W ostatniej minucie spada ich znacznie więcej!")
                     .command("/spawn").build());
         }
@@ -125,10 +128,11 @@ public final class KeyRain implements Listener,AutoCloseable {
     private void everyone(Sound sound,float volume,float pitch,long delay){
         Bukkit.getScheduler().runTaskLater(plugin,()->{for(Player player:audience())player.playSound(player.getLocation(),sound,volume,pitch);},delay);
     }
-    private void title(String heading,String subtitle,long millis){
+    private void title(String heading,String subtitle,long millis){title(audience(),heading,subtitle,millis);}
+    private static void title(List<Player> viewers,String heading,String subtitle,long millis){
         var title=Title.title(Colors.color(TeleportTitles.heading(heading)),Colors.color(subtitle),
                 Title.Times.times(Duration.ofMillis(300),Duration.ofMillis(millis),Duration.ofMillis(500)));
-        for(Player player:audience())player.showTitle(title);
+        for(Player player:viewers)player.showTitle(title);
     }
     private void finish(boolean announce){
         if(task!=null)task.cancel();
@@ -143,7 +147,6 @@ public final class KeyRain implements Listener,AutoCloseable {
             for(int i=0;i<best.size();i++)card.step(i+1,ChatCard.VALUE+names.getOrDefault(best.get(i),"Gracz")+ChatCard.TEXT+" • "+keys(collected.get(best.get(i))));
             int mine=collected.getOrDefault(player.getUniqueId(),0);
             card.line(mine==0?"Tym razem bez klucza. Powodzenia następnym razem!":"Twój wynik: &#89E5B0"+keys(mine));
-            if(mine>0)card.command("/odbierz");
             player.sendMessage(card.build());
         }
         everyone(Sound.ENTITY_FIREWORK_ROCKET_LARGE_BLAST,.6f,1f,0L);
@@ -206,8 +209,7 @@ public final class KeyRain implements Listener,AutoCloseable {
         boolean special=drop.type==CrateType.SPECJALNA;
         world.spawnParticle(Particle.HAPPY_VILLAGER,drop.at.clone().add(0,.3,0),10,.5,.1,.5,0);
         world.playSound(drop.at,special?Sound.BLOCK_BEACON_POWER_SELECT:Sound.BLOCK_AMETHYST_CLUSTER_PLACE,1.2f,special?1.4f:1.1f);
-        if(special)for(Player player:nearSpawn())
-            ActionBarBridge.send(player,"&#FFE47A⚿ &#FF727F&lKlucz Specjalny &r&#FFFFFFspadł na spawn! &#BBC8D7Szukaj świetlnego słupa.","key-rain");
+        if(special)title(nearSpawn(),"KLUCZ SPECJALNY","&#FFFFFFSpadł na spawn! &#FFE47ASzukaj świetlnego słupa.",3500);
     }
     private List<Player> nearSpawn(){
         Location centre=centre();
@@ -224,7 +226,8 @@ public final class KeyRain implements Listener,AutoCloseable {
         if(special){
             world.spawnParticle(Particle.TOTEM_OF_UNDYING,middle,30,.4,.5,.4,.25);
             world.playSound(middle,Sound.UI_TOAST_CHALLENGE_COMPLETE,.8f,1.3f);
-            for(Player other:nearSpawn())if(other!=player)other.sendMessage(Colors.color("&#FFBB58» &#FFE47A"+player.getName()+" &#E8EEF6znalazł &#FF727FKlucz Specjalny&#E8EEF6!"));
+            title(nearSpawn(),"KLUCZ SPECJALNY","&#FFE47A"+player.getName()+" &#E8EEF6znalazł &#FF727FKlucz Specjalny&#E8EEF6!",3500);
+            for(Player other:nearSpawn())if(other!=player)other.playSound(other.getLocation(),Sound.UI_TOAST_CHALLENGE_COMPLETE,.5f,1.3f);
         }else{
             world.spawnParticle(Particle.HAPPY_VILLAGER,middle,12,.4,.4,.4,0);
             // Every next key of one player sounds a little higher.
@@ -264,7 +267,7 @@ public final class KeyRain implements Listener,AutoCloseable {
     private void spawn(long now){
         Location at=place();
         if(at==null)return;
-        CrateType type=pick(ThreadLocalRandom.current().nextInt(100));
+        CrateType type=pick(ThreadLocalRandom.current().nextInt(ROLLS),specialFell);specialFell|=type==CrateType.SPECJALNA;
         boolean special=type==CrateType.SPECJALNA;
         ItemDisplay display=at.getWorld().spawn(at.clone().add(0,.75+FALL_HEIGHT,0),ItemDisplay.class,d->{
             d.setPersistent(false);d.setItemStack(crates.previewKey(type));d.setBillboard(Display.Billboard.FIXED);

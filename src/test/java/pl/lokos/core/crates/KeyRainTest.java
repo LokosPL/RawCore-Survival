@@ -7,12 +7,15 @@ import static org.junit.jupiter.api.Assertions.*;
 class KeyRainTest {
     @Test void onlyOrdinaryAndSpecialKeysForTenMinutes() {
         int special = 0;
-        for (int roll = 0; roll < 100; roll++) {
-            var type = KeyRain.pick(roll);
+        for (int roll = 0; roll < KeyRain.ROLLS; roll++) {
+            var type = KeyRain.pick(roll, false);
             assertTrue(type == CrateType.ZWYKLA || type == CrateType.SPECJALNA);
             if (type == CrateType.SPECJALNA) special++;
         }
-        assertEquals(KeyRain.SPECIAL_PERCENT, special);
+        assertEquals(KeyRain.SPECIAL, special);
+        for (int roll = 0; roll < KeyRain.ROLLS; roll++) assertEquals(CrateType.ZWYKLA, KeyRain.pick(roll, true), "najwyżej jeden na deszcz");
+        double chance = 1 - Math.pow(1 - KeyRain.SPECIAL / (double) KeyRain.ROLLS, KeyRain.drops());
+        assertTrue(chance > .2 && chance < .3, "klucz specjalny w deszczu: " + chance);
         assertEquals("10:00", KeyRain.clock(KeyRain.SECONDS));
         assertEquals("0:09", KeyRain.clock(9));
     }

@@ -560,7 +560,7 @@ public final class IndustryService implements Listener,AutoCloseable {
             }
             view.put(39,Material.EMERALD,"&#FFE47AJak szybciej sprzedać?",List.of(
                     "&#E8EEF6Rynek graczy: &#BBC8D7czeka na zamówienie kupna innego gracza.","&#BBC8D7Niższa cena sprzeda się szybciej.",
-                    "&#E8EEF6Skup serwera: &#BBC8D7kupuje od razu wszystko,","&#BBC8D7ale płaci 20% ceny bazowej, a przy dużej ilości mniej.","&#89E5B0Opłaca się sprzedawać różne materiały.",
+                    "&#E8EEF6Skup serwera: &#BBC8D7kupuje od razu wszystko,","&#BBC8D7ale płaci mało, a przy dużej ilości jeszcze mniej.","&#89E5B0Najwięcej dostaniesz sam w /sklep rotacja.",
                     "&#BBC8D7Zmienisz to, klikając materiał w AutoSprzedawcy."),null);
             if(now.industry().seller().placed())view.put(41,Material.BLAST_FURNACE,"&#FFB366Panel AutoSprzedawcy",List.of("&#70D6E8Kliknij, aby otworzyć"),(p,c)->seller(p,id));
             view.back(40,"Wróć do przemysłu",p->centre(p,id));
@@ -593,7 +593,7 @@ public final class IndustryService implements Listener,AutoCloseable {
             var generators=rawStone.summary(id);var mobs=spawners.summary(id);
             view.put(4,Material.BLAST_FURNACE,"&#FFE47APrzemysł działki",List.of("&#BBC8D7Tu widzisz wszystkie urządzenia, ich stan",
                     "&#BBC8D7i zarobki. Kliknij urządzenie, aby je ustawić."),null);
-            view.put(10,Material.BARREL,"&#70D6E8Generatory RawStone",status(generators.working(),generators.all(),generators.problems(),"Zrobisz generator w /crafting."),(p,c)->rawstone(p,now.plot()));
+            view.put(10,Material.BARREL,"&#70D6E8Generatory",status(generators.working(),generators.all(),generators.problems(),"Zrobisz generator w /crafting."),(p,c)->rawstone(p,now.plot()));
             FarmerActivity farmer=plots.farmerActivity(now.plot());
             view.put(12,Material.ALLAY_SPAWN_EGG,"&#89E5B0Duszek Farmer",List.of("&#E8EEF6Poziom: &#FFE47A"+now.plot().farmer()+"/10",
                     "&#E8EEF6Stan: "+(farmer.reason()==null?"&#89E5B0pracuje":"&#FFB366"+farmer.status()),"&#BBC8D7"+(farmer.reason()==null?"Zbiera plony i sadzi nowe.":farmer.reason()),
@@ -665,7 +665,7 @@ public final class IndustryService implements Listener,AutoCloseable {
         out.add(new Stage(21,Material.CHEST,"Magazyn działki",used>=limit?2:used*10>=limit*9L?1:0,used>=limit?"Pełny. "+RawStoneService.crowded(plot):used*10>=limit*9L?"Prawie pełny. "+RawStoneService.crowded(plot):"Ma wolne miejsce.",
                 List.of("&#E8EEF6Zajęte miejsca: &#FFE47A"+used+"/"+limit),(p,c)->plots.show(p,id,"warehouse:0")));
         var g=rawStone.summary(id);
-        out.add(new Stage(19,Material.BARREL,"Generatory RawStone",g.all()==0?3:g.working()==0?2:g.working()<g.all()||g.jammed()>0?1:0,
+        out.add(new Stage(19,Material.BARREL,"Generatory",g.all()==0?3:g.working()==0?2:g.working()<g.all()||g.jammed()>0?1:0,
                 g.all()==0?"Nie masz jeszcze generatora.":!g.problems().isEmpty()?g.problems().getFirst():g.jammed()>0?"Korek: urobek z "+g.jammed()+" generatorów czeka na miejsce w magazynie.":"Kopią.",
                 List.of("&#E8EEF6Pracuje: &#FFE47A"+g.working()+" z "+g.all(),coalLeft(g,now)),(p,c)->rawstone(p,plot)));
         FarmerActivity farmer=plots.farmerActivity(plot);
@@ -813,16 +813,27 @@ public final class IndustryService implements Listener,AutoCloseable {
     /** What the server pays for one piece, in cents with fractions. */
     private static double unit(String material){return AutoSellPrices.cents(material,900)/900d;}
     private static int stack(String material){return PlotWarehouseCapacity.stackSize(material);}
-    /** Two lines: how much one piece and a whole stack are worth. */
+    /**
+     * Who pays what, always with the same words: the AutoSprzedawca from the server, the player in the rotation of /sklep
+     * and a proposal for other players.
+     */
     static List<String> worth(String material){
-        if(!AutoSellPrices.buys(material))return List.of("&#FFB366Serwer tego nie kupuje. Sprzedasz tylko graczom.");
-        double unit=unit(material);int stack=stack(material);
-        var lines=new ArrayList<String>();
-        long now=System.currentTimeMillis();var rotation=DemandRotation.find(DemandRotation.period(now).key(),material);
-        if(rotation!=null)lines.add("&#89E5B0Teraz w rotacji: &#FFE47A"+price(DemandRotation.effectiveDemand(rotation,now).unitCents())+"&#89E5B0 za 1 szt. Sprzedaj sam: /sklep rotacja");
-        java.util.Collections.addAll(lines,"&#E8EEF6Serwer płaci: &#FFE47A"+price(unit)+"&#E8EEF6 za 1 szt., &#FFE47A"+price(unit*stack)+"&#E8EEF6 za stack ("+stack+")",
-                "&#E8EEF6Cena bazowa dla graczy: &#89E5B0"+price(unit*5)+"&#E8EEF6 za 1 szt., &#89E5B0"+price(unit*5*stack)+"&#E8EEF6 za stack");
+        if(!AutoSellPrices.buys(material))return List.of("&#FFB366Serwer tego nie kupuje. AutoSprzedawca sprzeda to tylko graczom.");
+        var lines=new ArrayList<String>(payouts(material));
+        lines.add("&#E8EEF6Dobra cena dla graczy: &#9CF2FF"+price(unit(material)*5)+"&#E8EEF6 za 1 szt., &#9CF2FF"+price(unit(material)*5*stack(material))+"&#E8EEF6 za stack");
         return lines;
+    }
+    /** The AutoSprzedawca on the plot against selling by hand in /sklep. */
+    private static List<String> payouts(String material){
+        if(!AutoSellPrices.buys(material))return List.of("&#FFB366Serwer tego nie kupuje.","&#BBC8D7Sprzedasz to tylko graczom.");
+        int stack=stack(material);
+        long now=System.currentTimeMillis();var offer=DemandRotation.find(DemandRotation.period(now).key(),material);
+        String hand="&#BBC8D7Ty w /sklep rotacja: teraz tego nie kupuje.";
+        if(offer!=null){
+            long cents=DemandRotation.effectiveDemand(offer,now).unitCents();
+            hand="&#89E5B0Ty w /sklep rotacja: "+price(cents*(double)stack)+" za stack, "+Math.max(1,(int)(cents/unit(material)))+" razy więcej";
+        }
+        return List.of("&#E8EEF6AutoSprzedawca dostanie: &#FFE47A"+serverPrice(material),hand);
     }
     private static String today(){return IncomeBudget.day(System.currentTimeMillis());}
     /** What the server would really pay now, after today's sales of the same material. */
@@ -839,9 +850,9 @@ public final class IndustryService implements Listener,AutoCloseable {
     private static List<String> priceNow(PlotIndustry industry,String material){
         if(!AutoSellPrices.buys(material))return List.of();
         var seller=industry.seller();int rate=rate(industry,material);long quota=PlotIndustry.quotaCents(seller.level());
-        if(rate<100)return List.of("&#E8EEF6Cena teraz: &#FFB366"+rate+"% &#BBC8D7(sprzedano dziś dużo tego samego)","&#BBC8D7O północy cena wróci do 100%.");
+        if(rate<100)return List.of("&#E8EEF6Cena AutoSprzedawcy teraz: &#FFB366"+rate+"%","&#BBC8D7Dziś sprzedał dużo tego samego. O północy wróci 100%.");
         long used=Math.min(quota,AutoSellPrices.cents(material,seller.soldToday(material,today())));int lit=(int)(used*10/quota);
-        return List.of("&#E8EEF6Cena teraz: &#89E5B0100%","&#E8EEF6Dziś w pełnej cenie: &#FFE47A"+"▮".repeat(lit)+"&#5B6675"+"▮".repeat(10-lit)+" &#FFE47A"+money(used)+" &#BBC8D7z "+dollars(quota));
+        return List.of("&#E8EEF6Dziś zarobił na tym: &#FFE47A"+money(used)+" &#BBC8D7z "+dollars(quota)+" w pełnej cenie","&#FFE47A"+"▮".repeat(lit)+"&#5B6675"+"▮".repeat(10-lit)+" &#BBC8D7Potem płaci 50%, 25% i 10%.");
     }
     /** Goods of this plot that are worth the most now, over the reserve that has to stay. */
     private static List<String> best(Open now){
@@ -913,13 +924,13 @@ public final class IndustryService implements Listener,AutoCloseable {
             int index=0;
             for(var entry:new TreeMap<>(seller.rules()).entrySet()){
                 String material=entry.getKey();Rule rule=entry.getValue();
-                var lines=new ArrayList<String>(List.of("&#E8EEF6Sprzedaż: &#FFE47A"+rule.mode().label()));
+                var lines=new ArrayList<String>(List.of("&#E8EEF6Sprzedaje do: &#FFE47A"+rule.mode().label()));
                 if(rule.mode()!=Mode.SKUP){
                     lines.add("&#E8EEF6Najniższa cena: &#FFE47A"+money(rule.minCents())+" za szt.");
                     lines.add("&#E8EEF6Wystawia na rynku: "+(rule.offers()?"&#89E5B0tak":"&#BBC8D7nie"));
                 }
                 if(rule.mode()==Mode.SKUP||rule.fallback()){
-                    lines.add("&#E8EEF6Serwer płaci: &#FFE47A"+serverPrice(material));
+                    lines.addAll(payouts(material));
                     lines.addAll(priceNow(industry,material));
                 }
                 lines.add("&#E8EEF6W buforze: &#FFE47A"+seller.buffer().getOrDefault(material,0));
@@ -958,13 +969,13 @@ public final class IndustryService implements Listener,AutoCloseable {
             view.put(43,Material.NETHER_STAR,"&#FFE47AUlepsz AutoSprzedawcę",upgradeLines(player,now),level<5&&now.manager()?(p,c)->upgrade(p,id,level):null);
             view.put(45,Material.BOOK,"&#9CF2FFJak to działa?",List.of("&#E8EEF61. &#BBC8D7Postaw port magazynu w dowolnym miejscu działki.","&#E8EEF62. &#BBC8D7Wybierz w nim materiały na sprzedaż.",
                     "&#E8EEF63. &#BBC8D7Dodaj tu te same materiały i ustaw ceny."," ","&#E8EEF6Rynek graczy: &#BBC8D7realizuje zamówienia kupna z /rynek,","&#BBC8D7a gdy pozwolisz, wystawia też własne oferty.",
-                    "&#E8EEF6Skup serwera: &#BBC8D7od razu, za 20% ceny bazowej.","&#BBC8D7Dużo tego samego jednego dnia jest coraz tańsze.","&#E8EEF6Inteligentna: &#BBC8D7najpierw gracze, a po 2 godzinach","&#BBC8D7skup, tylko jeśli na to pozwolisz."),null);
+                    "&#E8EEF6Skup serwera: &#BBC8D7od razu, ale tanio.","&#BBC8D7Dużo więcej dostaniesz sam w /sklep rotacja.","&#E8EEF6Inteligentna: &#BBC8D7najpierw gracze, a po 2 godzinach","&#BBC8D7skup, tylko jeśli na to pozwolisz."),null);
             view.back(49,"Wróć do przemysłu",p->centre(p,id));
         });
     }
     private static String serverPrice(String material){
         if(!AutoSellPrices.buys(material))return "nie kupuje";
-        return price(unit(material))+" za szt., "+price(unit(material)*stack(material))+" za stack";
+        return price(unit(material))+" za 1 szt., "+price(unit(material)*stack(material))+" za stack ("+stack(material)+")";
     }
     private static String when(long at){return java.time.format.DateTimeFormatter.ofPattern("dd.MM HH:mm").withZone(IncomeBudget.ZONE).format(java.time.Instant.ofEpochMilli(at));}
     private List<String> upgradeLines(Player player,Open now){
@@ -1048,7 +1059,7 @@ public final class IndustryService implements Listener,AutoCloseable {
             if(rule==null){view.put(22,Material.BARRIER,"&#FF727FTen materiał nie jest już sprzedawany",List.of(),null);view.back(40,"Wróć",p->seller(p,id));return;}
             boolean manager=now.manager();
             view.put(4,icon(material),"&#FFE47A"+name(material),List.of("&#E8EEF6W buforze: &#FFE47A"+industry.seller().buffer().getOrDefault(material,0),
-                    "&#E8EEF6W magazynie: &#FFE47A"+now.plot().warehouse().getOrDefault(material,0),"&#E8EEF6Skup serwera: &#FFE47A"+serverPrice(material)),null);
+                    "&#E8EEF6W magazynie: &#FFE47A"+now.plot().warehouse().getOrDefault(material,0),payouts(material).getFirst(),payouts(material).getLast()),null);
             int slot=11;
             for(Mode mode:Mode.values()){
                 boolean on=rule.mode()==mode,locked=mode==Mode.SMART&&industry.seller().level()<PlotIndustry.SMART_LEVEL,refused=mode==Mode.SKUP&&!AutoSellPrices.buys(material);

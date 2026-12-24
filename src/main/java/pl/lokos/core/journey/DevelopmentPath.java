@@ -14,7 +14,7 @@ public final class DevelopmentPath {
     public record State(PlotsState.Plot plot,int generators,boolean seller,Settlement settlement,int reactor,long workshop){}
     public enum Status { DONE,READY,LOCKED }
     public enum Step {
-        GENERATOR(Material.BARREL,"Generator RawStone","Sam wydobywa bruk, rudy i minerały do magazynu."),
+        GENERATOR(Material.BARREL,"Generator","Sam wydobywa bruk, rudy i minerały do magazynu."),
         FARMER(Material.GOLDEN_HOE,"Duszek Farmer","Sam zbiera dojrzałe plony i sadzi nowe."),
         SELLER(Material.BLAST_FURNACE,"AutoSprzedawca","Sam sprzedaje nadwyżki z magazynu i zarabia pieniądze."),
         SETTLEMENT(Material.BELL,"Osada","Wspólny rozwój ekipy ze stałym bonusem."),

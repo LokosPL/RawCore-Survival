@@ -24,7 +24,7 @@ class RawStoneModuleTest {
         for (var module : RawStoneModule.values()) assertTrue(module.hourly(5, "DIAMOND") <= plain * 1.5 + 1e-9, module.name());
         for (var module : RawStoneModule.values()) {
             int sum = RawStoneRules.minerals().stream().mapToInt(m -> module.weight(m, RawStoneRules.weight(5, m))).sum();
-            assertTrue(sum < 10_000, module.name());
+            assertTrue(sum < RawStoneRules.SCALE, module.name());
         }
     }
 
