@@ -45,16 +45,8 @@ class SettlementWorkTest {
         assertEquals(20, after.work());
         assertNull(repository.load(other).join());
 
-        // Level four: a key for the owner and the member, once.
-        UUID owner = UUID.randomUUID(), member = UUID.randomUUID();
-        var land = pl.lokos.core.plots.PlotsState.Plot.initial(owner, "Ala", UUID.randomUUID(), 1000, 70, 1000, 0);
-        var json = new com.google.gson.Gson().toJsonTree(new pl.lokos.core.plots.PlotsState(Map.of(plot, land))).getAsJsonObject();
-        json.getAsJsonObject("plots").getAsJsonObject(plot).add("members", com.google.gson.JsonParser.parseString("{\"" + member + "\":{\"name\":\"Ola\"}}"));
         database.query(sql -> {
             try (var statement = sql.createStatement()) {
-                statement.execute("CREATE TABLE core_state_documents(module TEXT,document_key TEXT,payload_json TEXT)");
-                statement.execute("INSERT INTO core_state_documents VALUES('PlotsState','root','" + json + "')");
-                statement.execute("CREATE TABLE core_key_inbox(player_uuid TEXT,crate_type TEXT,amount INT,PRIMARY KEY(player_uuid,crate_type))");
                 statement.execute("UPDATE core_journey_settlements SET level_number=3,work_units=4900,invested_cents=1200000");
             }
             return null;
@@ -62,11 +54,22 @@ class SettlementWorkTest {
         repository.work(Map.of(plot, Map.of("abyss", 5))).join();
         repository.work(Map.of(plot, Map.of("abyss", 5))).join();
         assertEquals(4, repository.load(plot).join().level());
-        assertEquals("2:2", database.query(sql -> {
-            try (var row = sql.createStatement().executeQuery("SELECT COUNT(*),SUM(amount) FROM core_key_inbox WHERE crate_type='premium'")) {
-                row.next(); return row.getInt(1) + ":" + row.getInt(2);
-            }
-        }).join());
+    }
+
+    /** The keys belong to the plot: they wait in its treasury, one for each person, and every level pays once. */
+    @Test void aNewLevelPutsKeysIntoTheTreasuryOfThePlot() {
+        UUID owner = UUID.randomUUID(); String plot = UUID.randomUUID().toString();
+        var land = pl.lokos.core.plots.PlotsState.Plot.initial(owner, "Ala", UUID.randomUUID(), 1000, 70, 1000, 0)
+                .withMember(UUID.randomUUID(), pl.lokos.core.plots.PlotsState.Member.defaults());
+        var state = new pl.lokos.core.plots.PlotsState(Map.of(plot, land)).settlement(plot, 3, 1);
+        assertEquals(0, state.meta(plot).treasury().keysTotal());
+        state = state.settlement(plot, 4, 2);
+        assertEquals(2, state.meta(plot).treasury().keys("premium"));
+        assertSame(state, state.settlement(plot, 4, 3));
+        state = state.settlement(plot, Settlement.MAX_LEVEL, 4);
+        assertEquals(12, state.meta(plot).treasury().keys("premium"));
+        assertEquals(2, state.meta(plot).treasury().keys("specjalna"));
+        assertEquals(0, new pl.lokos.core.plots.PlotsState(Map.of(plot, land)).settlement(plot, 9, 1).meta(plot).treasury().keysTotal(), "Old levels were already paid");
     }
 
     @Test void everyLevelCostsMoreAndNeverMakesThePlotWeaker() {

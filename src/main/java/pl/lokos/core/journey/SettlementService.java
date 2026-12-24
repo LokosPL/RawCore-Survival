@@ -42,10 +42,10 @@ public final class SettlementService implements Listener,AutoCloseable {
         var key=Settlement.key(now.level());
         for(Player p:Bukkit.getOnlinePlayers()){
             if(!at.memberOrOwner(p.getUniqueId()))continue;
-            pl.lokos.core.gui.Celebration.play(p,"OSADA: POZIOM "+now.level(),key==null?"Zapłata za dostawę: "+money(now.bounty()):key.keyName()+" czeka w /odbierz",true);
+            pl.lokos.core.gui.Celebration.play(p,"OSADA: POZIOM "+now.level(),key==null?"Zapłata za dostawę: "+money(now.bounty()):key.keyName()+" w skarbcu działki",true);
             var card=pl.lokos.core.helpers.ChatCard.titled("Osada").accent(pl.lokos.core.helpers.ChatCard.TIP).subject("poziom "+now.level()+" z "+Settlement.MAX_LEVEL)
                     .line("Zapłata za dostawę: "+pl.lokos.core.helpers.ChatCard.VALUE+money(now.bounty()));
-            if(key!=null)card.line("Każdy w ekipie dostaje: "+key.color()+key.keyName());
+            if(key!=null)card.line("Do skarbca działki, po jednym na osobę: "+key.color()+key.keyName());
             p.sendMessage(card.line(now.level()<Settlement.MAX_LEVEL?"Następny poziom: "+EconomyManager.format(now.goal()*100)+" punktów i "+money(now.cost()):"To najwyższy poziom. Gratulacje!").build());
         }
     }
@@ -178,7 +178,7 @@ public final class SettlementService implements Listener,AutoCloseable {
         put(inv,14,false,Material.ANVIL,"&#FFE47A3. Kuźnia",SettlementText.points("FORGE"));
         put(inv,16,false,Material.SHIELD,"&#B58AFF4. Strażnica",SettlementText.points("WATCH"));
         put(inv,20,false,Material.EXPERIENCE_BOTTLE,"&#FFE47A5. Rozbudowa a skarbiec",List.of("&#E8EEF6Rozbudowa: &#BBC8D7pieniądze na następny poziom.","&#E8EEF6Skarbiec: &#BBC8D7pieniądze na zapłatę dla kurierów.",
-                step(1),step(4),step(7),step(Settlement.MAX_LEVEL),"&#89E5B0Od poziomu 4 każdy w ekipie dostaje klucz.","&#BBC8D7Nadwyżka przechodzi na następny poziom."));
+                step(1),step(4),step(7),step(Settlement.MAX_LEVEL),"&#89E5B0Od poziomu 4 do skarbca działki wpada klucz na każdą osobę.","&#BBC8D7Nadwyżka przechodzi na następny poziom."));
         put(inv,22,false,Material.MINECART,"&#70D6E86. Jak zrobić dostawę?",List.of("&#E8EEF61. &#BBC8D7Stań na działce i rozpocznij dostawę.","&#E8EEF62. &#BBC8D7Idź lub jedź na spawn tego świata.","&#E8EEF63. &#BBC8D7Stój kilka sekund bez ruchu.",
                 "&#E8EEF64. &#BBC8D7Wróć na działkę i znów stój bez ruchu.","&#89E5B0Zapłata przychodzi sama ze skarbca.","&#BBC8D7Masz 20 minut. Działka musi leżeć 128 kratek od spawnu."));
         put(inv,24,false,Material.REDSTONE_TORCH,"&#FF727F7. Kiedy dostawa przepada?",List.of("&#BBC8D7Gdy zginiesz, użyjesz teleportu, zmienisz świat","&#BBC8D7albo minie 20 minut.","&#FF727FTracicie 50 zapasów i część zapłaty.",

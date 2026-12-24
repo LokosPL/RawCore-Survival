@@ -316,6 +316,7 @@ public final class IndustryService implements Listener,AutoCloseable {
                 explain(player,error,"Nie udało się zapisać urządzenia. Wróciło do Ciebie.");
                 return;
             }
+            looks();
             if(!player.isOnline())return;
             if(kind==Kind.SKARBIEC){
                 Messages.success(player,"Skarbiec stoi! Tu trafiają pieniądze z AutoSprzedawcy i klucze za rangi działki. Kliknij go prawym.");
@@ -337,7 +338,7 @@ public final class IndustryService implements Listener,AutoCloseable {
         Pos at=pos(block);
         if(plot==null||!plots.state().meta(plot.id()).industry().devices().containsKey(at.key())){
             // The plot is gone or the entry was already removed: only the block is left.
-            block.setType(Material.AIR,false);
+            block.setType(Material.AIR,false);if(rawStone.models()!=null)rawStone.models().hide(block);
             if(kind.retired())refund(player,block.getLocation(),kind.refund(),1);else give(player,block,items.create(kind.item()));
             return;
         }
@@ -359,6 +360,7 @@ public final class IndustryService implements Listener,AutoCloseable {
             changing.remove(id);
             if(error!=null){explain(player,error,"Nie udało się zdjąć urządzenia. Spróbuj ponownie.");return;}
             if(kind(block)==kind)block.setType(Material.AIR,false);
+            if(rawStone.models()!=null)rawStone.models().hide(block);
             give(player,block,items.create(kind.item()));
             if(player.isOnline())Messages.success(player,kind==Kind.SPRZEDAWCA?"Zdjęto AutoSprzedawcę. Towar wrócił do magazynu, a poziom i ustawienia zostają na działce."
                     :kind==Kind.SKARBIEC?"Zdjęto Skarbiec. Pieniądze i klucze są bezpieczne i czekają, aż postawisz go znowu. Do tego czasu działka nie zarabia.":"Zdjęto: "+kind.label()+".");

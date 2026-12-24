@@ -336,7 +336,7 @@ public final class PiggybankService implements Listener,AutoCloseable {
                     EconomyManager.format(value.availableCents())+" $.");
             Messages.info(player,"Z rynku: "+
                     EconomyManager.format(value.marketAvailableCents())+" $, "+
-                    "z dawnego Coinflipa: "+EconomyManager.format(
+                    "z nadwyżki banku: "+EconomyManager.format(
                             value.coinflipAvailableCents())+" $.");
             Messages.info(player,"Kwota od początku zawiera też już wypłacone wygrane.");
             Messages.info(player,"Codzienne losowanie: 20:00, 3 minuty.");

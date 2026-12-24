@@ -50,24 +50,28 @@ public final class DeviceModels implements AutoCloseable {
     /** Reports a standing device and its state; call it regularly. */
     void show(Block block,Look look,boolean works){
         var device=devices.get(block);
-        if(device==null||device.look!=look){device=new Shown(look);devices.put(block,device);}
-        device.works=works;device.until=System.currentTimeMillis()+LIFE;
+        boolean fresh=device==null||device.look!=look;
+        if(fresh){device=new Shown(look);devices.put(block,device);}
+        long now=System.currentTimeMillis();
+        device.works=works;device.until=now+LIFE;
+        if(fresh)draw(block,device,now); // a device that was just placed must not be a barrel for a moment
     }
     void hide(Block block){if(devices.remove(block)!=null)models.remove(key(block));}
     private static String key(Block block){return block.getWorld().getUID()+":"+block.getX()+":"+block.getY()+":"+block.getZ();}
 
     private void tick(){
         long now=System.currentTimeMillis();
-        for(var entry:new ArrayList<>(devices.entrySet())){
-            Block block=entry.getKey();var device=entry.getValue();String key=key(block);
-            if(device.until<now){hide(block);continue;}
-            if(!block.getWorld().isChunkLoaded(block.getX()>>4,block.getZ()>>4)||!near(block)){models.remove(key);continue;}
-            if(block.getType()!=device.look.block){hide(block);continue;}
-            if(now-device.turned>10_000L){device.turned=now;device.yaw=yaw(front(block,device.look));}
-            models.hull(key,block.getLocation(),device.works?device.look.works:device.look.stands);
-            move(key,device);
-            models.turn(key,device.yaw);
-        }
+        for(var entry:new ArrayList<>(devices.entrySet()))draw(entry.getKey(),entry.getValue(),now);
+    }
+    private void draw(Block block,Shown device,long now){
+        String key=key(block);
+        if(device.until<now){hide(block);return;}
+        if(!block.getWorld().isChunkLoaded(block.getX()>>4,block.getZ()>>4)||!near(block)){models.remove(key);return;}
+        if(block.getType()!=device.look.block){hide(block);return;}
+        if(now-device.turned>10_000L){device.turned=now;device.yaw=yaw(front(block,device.look));}
+        models.hull(key,block.getLocation(),device.works?device.look.works:device.look.stands);
+        move(key,device);
+        models.turn(key,device.yaw);
     }
     private static boolean near(Block block){
         var at=block.getLocation();
