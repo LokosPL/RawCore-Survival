@@ -118,6 +118,8 @@ public final class CorePlugin extends JavaPlugin {
     private pl.lokos.core.zone.ZoneService spawnZone;
     private pl.lokos.core.quests.QuestService quests;
     private pl.lokos.core.quests.QuestActivities questActivities;
+    private pl.lokos.core.items.ArmorSetService armorSets;
+    private pl.lokos.core.items.ToolAbilities toolAbilities;
     private pl.lokos.core.quests.QuestVisuals questVisuals;
     public pl.lokos.core.quests.QuestService quests(){return quests;}
     private pl.lokos.core.journey.WorkshopService workshop;
@@ -1682,6 +1684,8 @@ public final class CorePlugin extends JavaPlugin {
                     id->sessionGate!=null&&sessionGate.locked(id)||staffChecks!=null&&staffChecks.restricted(id),()->persistentModulesReady));
             if(rankManager!=null)quests.setRankTier(id->pl.lokos.core.premium.PremiumBenefits.tier(id,rankManager));
             questActivities=new pl.lokos.core.quests.QuestActivities(this,quests,regionManager,plots);
+            armorSets=new pl.lokos.core.items.ArmorSetService(this,specialItems,quests,regionManager,inbox);
+            toolAbilities=new pl.lokos.core.items.ToolAbilities(this,specialItems,quests,plots);
             var album=new pl.lokos.core.quests.AnglerAlbum(this);
             commandModules.register(this,"klaster",album);
             getServer().getPluginManager().registerEvents(album,this);
@@ -2472,6 +2476,7 @@ public final class CorePlugin extends JavaPlugin {
         exploration.onRemember((player,sector)->{
             worldAtlas.remembered(player,sector);
             milestones.discovered(player);
+            if(armorSets!=null)armorSets.explored(player);
         });
         getServer().getPluginManager().registerEvents(worldAtlas,this);
         if(rtpTransferService!=null)rtpTransferService.setExploration(exploration);
@@ -2712,6 +2717,10 @@ public final class CorePlugin extends JavaPlugin {
                 if(abyss!=null)itemCatalog.setAbyss(abyss);
                 if(sessionGate!=null)itemCatalog.setAuthBlocked(sessionGate::locked);
                 getServer().getPluginManager().registerEvents(itemCatalog,this);
+                if(armorSets!=null){
+                    var setMenu=new pl.lokos.core.items.ArmorSetMenu(this,armorSets,specialItems,itemCatalog);
+                    getServer().getPluginManager().registerEvents(setMenu,this);itemCatalog.setSets(setMenu::open);
+                }
                 commandModules.register(this,"przedmioty",new ItemCatalogCommand(itemCatalog));
                 npcShop.setCosmetics(cosmetics);
                 java.util.function.Predicate<Player> helpAllowed=p->persistentModulesReady
@@ -3095,6 +3104,10 @@ public final class CorePlugin extends JavaPlugin {
         expeditions.setConfirmations(journeyConfirmation);settlements.setConfirmations(journeyConfirmation);
         getServer().getPluginManager().registerEvents(quests,this);
         getServer().getPluginManager().registerEvents(questActivities,this);
+        getServer().getPluginManager().registerEvents(armorSets,this);
+        getServer().getPluginManager().registerEvents(toolAbilities,this);
+        getServer().getScheduler().runTaskTimer(this,monitoring.measured("items.sets",armorSets::tick),20L,20L);
+        getServer().getScheduler().runTaskTimer(this,monitoring.measured("items.magnet",toolAbilities::tick),20L,5L);
         getServer().getPluginManager().registerEvents(new pl.lokos.core.world.VillageZombieLimit(),this);
         getServer().getScheduler().runTaskTimer(this,monitoring.measured("quests.state",()->{quests.tick();questActivities.tick();}),20L,20L);
         getServer().getScheduler().runTaskTimer(this,monitoring.measured("quests.tags",questVisuals::tick),20L,5L);
@@ -3138,6 +3151,7 @@ public final class CorePlugin extends JavaPlugin {
         if(livingWorldGuide!=null)livingWorldGuide.close();
         if(settlementEvents!=null)settlementEvents.close();
         if(eventWorkshopItems!=null)eventWorkshopItems.close();
+        if(armorSets!=null)armorSets.close();
         if(settlements!=null)settlements.close();
         if(expeditions!=null)expeditions.close();
         if(worldCampaign!=null)worldCampaign.close();

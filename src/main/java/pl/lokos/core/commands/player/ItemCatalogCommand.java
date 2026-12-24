@@ -25,11 +25,15 @@ public final class ItemCatalogCommand implements BasicCommand {
             gui.openDetail(player,args[1].toLowerCase(Locale.ROOT));
             return;
         }
+        if(args.length==1&&args[0].equalsIgnoreCase("zestawy")){
+            if(!gui.openSets(player))Messages.info(player,"Zestawy zbroi zbierasz na Survivalu.");
+            return;
+        }
         SpecialItemCategory filter=args.length==0?SpecialItemCategory.WSZYSTKIE:
                 args.length==1?SpecialItemCategory.parse(args[0]):null;
         if(filter==null){
             Messages.usage(player,
-                    "/przedmioty [wszystkie|dzialki|eventy|wyprawy|rzadkie|otchlan|kosmetyki] lub /przedmioty pokaz <id>");
+                    "/przedmioty [zestawy|wszystkie|dzialki|eventy|wyprawy|rzadkie|otchlan|kosmetyki] lub /przedmioty pokaz <id>");
             return;
         }
         gui.open(player,filter,0);
@@ -42,7 +46,7 @@ public final class ItemCatalogCommand implements BasicCommand {
         if(args.length!=1)return List.of();
         return java.util.stream.Stream.concat(
                         Arrays.stream(SpecialItemCategory.values()).map(SpecialItemCategory::id),
-                        java.util.stream.Stream.of("pokaz"))
+                        java.util.stream.Stream.of("zestawy","pokaz"))
                 .filter(x->x.startsWith(args[0].toLowerCase(Locale.ROOT))).toList();
     }
 }
