@@ -27,25 +27,26 @@ public final class SettlementText {
             out.add(WHITE+"Zapłata za dostawę: "+GOLD+money(s.bounty()));
             out.add(WHITE+"Dostawy na dzień: "+GOLD+s.dailyRuns());
         }
-        if(s.focus().equals("FORGE"))out.add(WHITE+"Energia warsztatu: "+GREEN+(s.level()==0?"bez zniżki":"-"+5*s.level()+"%"));
+        if(s.focus().equals("FORGE"))out.add(WHITE+"Energia warsztatu: "+GREEN+(s.level()==0?"bez zniżki":"-"+s.energyDiscount()+"%"));
         if(s.focus().equals("WATCH"))out.add(WHITE+"Czas przekazania: "+GREEN+s.channel()+" s");
         return out;
     }
     /** What really changes on the next level, value by value. */
     static List<String> next(Settlement s){
-        if(s.level()>=3)return List.of(GREEN+"Osada ma najwyższy poziom.");
+        if(s.level()>=Settlement.MAX_LEVEL)return List.of(GREEN+"Osada ma najwyższy poziom.");
         var up=blank(s.focus(),s.level()+1);var out=new ArrayList<String>();
         out.add(GOLD+"Poziom "+up.level()+" da Wam:");
         if(s.level()==0){out.add(GREEN+"Odblokowane dostawy");out.add(WHITE+"Zapłata za dostawę: "+GOLD+money(up.bounty()));out.add(WHITE+"Dostawy na dzień: "+GOLD+up.dailyRuns());}
         else{out.add(WHITE+"Zapłata za dostawę: "+GOLD+money(s.bounty())+" → "+money(up.bounty()));out.add(WHITE+"Dostawy na dzień: "+GOLD+s.dailyRuns()+" → "+up.dailyRuns());}
-        if(s.focus().equals("FORGE"))out.add(WHITE+"Tańsza energia warsztatu: "+GOLD+5*s.level()+"% → "+5*up.level()+"%");
+        if(s.focus().equals("FORGE"))out.add(WHITE+"Tańsza energia warsztatu: "+GOLD+s.energyDiscount()+"% → "+up.energyDiscount()+"%");
         if(s.focus().equals("WATCH"))out.add(WHITE+"Czas przekazania dostawy: "+GOLD+s.channel()+" s → "+up.channel()+" s");
+        var key=Settlement.key(up.level());if(key!=null)out.add(WHITE+"Dla każdego w ekipie: "+GREEN+"klucz do skrzyni "+key.color()+key.title());
         return out;
     }
     static List<String> progress(Settlement s){
         var out=new ArrayList<String>();
-        out.add(WHITE+"Poziom: "+GOLD+s.level()+"/3");
-        if(s.level()>=3){out.add(GREEN+"To najwyższy poziom osady.");return out;}
+        out.add(WHITE+"Poziom: "+GOLD+s.level()+"/"+Settlement.MAX_LEVEL);
+        if(s.level()>=Settlement.MAX_LEVEL){out.add(GREEN+"To najwyższy poziom osady.");return out;}
         long work=Math.max(0,s.goal()-s.work()),cash=Math.max(0,s.cost()-s.invested());
         out.add(WHITE+"Punkty aktywności: "+(work==0?GREEN:GOLD)+Math.min(s.work(),s.goal())+"/"+s.goal());
         out.add(WHITE+"Wpłacone pieniądze: "+(cash==0?GREEN:GOLD)+money(Math.min(s.invested(),s.cost()))+" z "+money(s.cost()));
@@ -66,7 +67,7 @@ public final class SettlementText {
     static List<String> focusCard(String focus){
         var out=new ArrayList<String>();
         out.add(switch(focus){case "FARM"->GRAY+"Dla ekipy, która dużo uprawia i handluje.";case "FORGE"->GRAY+"Dla ekipy, która robi wyroby w warsztacie.";default->GRAY+"Dla ekipy, która walczy i chodzi do Otchłani.";});
-        out.add(switch(focus){case "FARM"->GREEN+"Korzyść: 2 dodatkowe dostawy dziennie";case "FORGE"->GREEN+"Korzyść: energia warsztatu tańsza o 5% za poziom";default->GREEN+"Korzyść: krótsza dostawa i mniejsza strata po porażce";});
+        out.add(switch(focus){case "FARM"->GREEN+"Korzyść: 2 dodatkowe dostawy dziennie";case "FORGE"->GREEN+"Korzyść: warsztat zużywa coraz mniej energii, do -"+blank("FORGE",Settlement.MAX_LEVEL).energyDiscount()+"%";default->GREEN+"Korzyść: krótsza dostawa i mniejsza strata po porażce";});
         out.add(" ");out.add(GOLD+"Punkty aktywności za:");out.addAll(points(focus));
         out.add(" ");out.add(WHITE+"Koszt: "+GOLD+money(Settlement.FOUND));
         out.add(RED+"Wyboru nie da się zmienić.");out.add(BLUE+"Właściciel lub zarządca: kliknij, aby założyć");

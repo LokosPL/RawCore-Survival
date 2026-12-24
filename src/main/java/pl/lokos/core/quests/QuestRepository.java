@@ -123,8 +123,9 @@ public final class QuestRepository {
         ids.sort(Comparator.comparing(UUID::toString));Map<UUID,Account> accounts=new HashMap<>();
         for(UUID id:ids)accounts.put(id,account(c,id,id.equals(offer.owner())?offer.name():offer.partnerName(),true));
         Account owner=accounts.get(offer.owner());
-        if(!owner.patron.equals(offer.patron().id()))throw new IllegalArgumentException("Dołącz do tego NPC");
-        int number=owner.stats(offer.patron()).completed+1;
+        boolean master=offer.bonus()&&offer.partner()==null&&owner.stats(offer.patron()).completed>=50;
+        if(!master&&!owner.patron.equals(offer.patron().id()))throw new IllegalArgumentException("Dołącz do tego NPC");
+        int number=master?QuestRules.masterNumber(offer.patron(),System.currentTimeMillis()):owner.stats(offer.patron()).completed+1;
         if(offer.partner()!=null){
             var plot=plot(c,offer.plot());if(!plot.owner(offer.owner())||!plot.memberOrOwner(offer.partner())||!"YES".equals(owner.teamDecision(offer.plot())))throw new IllegalArgumentException("Współpraca wymaga właściciela i członka tej samej działki");
             Account partner=accounts.get(offer.partner());
@@ -141,15 +142,16 @@ public final class QuestRepository {
         int multiplier=night!=null&&night.patron()==offer.patron()?night.multiplier():100;
         if(multiplier!=offer.expectedNight())
             throw new IllegalArgumentException("Zmienił się nocny bonus; przejrzyj warunki ponownie");
-        Job j=new Job();j.id=jobId.toString();j.patron=offer.patron().id();j.number=number;j.bonus=offer.bonus();j.rainy=offer.rainy()&&offer.patron()==QuestCatalog.Patron.KARTOGRAF;
+        Job j=new Job();j.id=jobId.toString();j.patron=offer.patron().id();j.number=number;j.bonus=offer.bonus();j.master=master;j.rainy=offer.rainy()&&offer.patron()==QuestCatalog.Patron.KARTOGRAF;
         j.expeditionSupport=pl.lokos.core.pass.PlotSupportSnapshot.level(c,offer.owner(),acceptedAt);
         j.plot=offer.partner()==null?"":offer.plot();j.acceptedAt=acceptedAt;
         j.deadline=acceptedAt+pl.lokos.core.plots.PlotExpeditionSupport.duration(QuestRules.duration(j.bonus,j.rainy),j.expeditionSupport);j.nightMultiplier=multiplier;
         var task=QuestCatalog.task(offer.patron(),number,offer.bonus());j.goals=task.goals();j.inventoryDelivery=QuestInventory.materialJob(j);j.naturalProgress=true;
         for(UUID id:ids){Account a=accounts.get(id);var stats=a.stats(offer.patron());
-            if(!a.active.isBlank()||!a.pending.isBlank()||stats.completed>=50)throw new IllegalArgumentException("Masz już zadanie albo ukończone 50/50");
-            if(j.bonus&&(!stats.bonus||bonusToday(c,id,acceptedAt)>=QuestRules.BONUS_DAILY))throw new IllegalArgumentException("Bonusowe zlecenie nie jest dostępne");
-            if(j.bonus){stats.bonus=false;stats.fastStreak=0;}
+            if(!a.active.isBlank()||!a.pending.isBlank()||stats.completed>=50&&!master)throw new IllegalArgumentException("Masz już zadanie albo ukończone 50/50");
+            if(master&&bonusToday(c,id,acceptedAt)>=QuestRules.MASTER_DAILY)throw new IllegalArgumentException("Dzisiaj zrobiłeś już "+QuestRules.MASTER_DAILY+" zlecenia mistrza. Nowe będą jutro.");
+            if(j.bonus&&!master&&(!stats.bonus||bonusToday(c,id,acceptedAt)>=QuestRules.BONUS_DAILY))throw new IllegalArgumentException("Bonusowe zlecenie nie jest dostępne");
+            if(j.bonus&&!master){stats.bonus=false;stats.fastStreak=0;}
             Member m=new Member();m.player=id.toString();m.name=a.name;m.fullQuote=QuestRules.reward(task,j.bonus,ids.size()==2,multiplier)*rankQuestPercent(c,id,acceptedAt)/100;m.recoveryPercent=QuestRules.recoveryPercent(stats.recoveryRemaining);m.quote=QuestRules.returningQuote(m.fullQuote,stats.recoveryRemaining);m.insuranceCents=QuestRules.insurance(m.quote);j.members.add(m);
             a.active=j.id;save(c,a);
             try(var p=c.prepareStatement("INSERT INTO core_quest_members(job_id,player_uuid,patron) VALUES(?,?,?)")){p.setString(1,j.id);p.setString(2,a.player);p.setString(3,j.patron);p.executeUpdate();}
@@ -283,6 +285,16 @@ public final class QuestRepository {
         }}}
         try(var p=c.prepareStatement("UPDATE core_quest_item_ops SET return_items_json='[]' WHERE job_id=? AND operation_kind='DELIVERY' AND operation_state='DONE'")){p.setString(1,job.id);p.executeUpdate();}
     }
+    /** A master may give an order up for free; nothing changes in his 50/50 and delivered goods come back. */
+    public CompletableFuture<Board> dropMaster(UUID player,String name,String jobId){return db.query(c->tx(c,sql->{
+        Job j=job(sql,jobId,true);Account a=account(sql,player,name,true);
+        if(!j.master||j.member(player)==null||!j.state.equals("ACTIVE")||!a.active.equals(jobId)||!a.pending.isBlank())throw new IllegalArgumentException("Tego zlecenia nie można teraz porzucić");
+        refundDeliveries(sql,j,System.currentTimeMillis());j.state="CANCELLED";
+        pl.lokos.core.economy.IncomeBudget.release(sql,"quest:"+j.id+":"+player);
+        a.active="";save(sql,a);save(sql,j);
+        try(var p=sql.prepareStatement("DELETE FROM core_quest_actions WHERE job_id=?")){p.setString(1,j.id);p.executeUpdate();}
+        return board(sql,player,name);
+    }));}
     public CompletableFuture<Job> handIn(UUID player,String jobId,long at){return handIn(player,jobId,at,false);}
     public CompletableFuture<Job> handIn(UUID player,String jobId,long at,boolean togetherAtClick){return db.query(c->tx(c,sql->{
         Job j=job(sql,jobId,true);Member m=j.member(player);
@@ -319,7 +331,7 @@ public final class QuestRepository {
             pl.lokos.core.economy.IncomeBudget.consume(c,"quest:"+j.id+":"+m.player,id,amount,at,!j.incomeReserved);
             try(var p=c.prepareStatement(insert()+" INTO core_quest_player_day(player_uuid,day_key) VALUES(?,?)")){p.setString(1,m.player);p.setString(2,day);p.executeUpdate();}
             try(var p=c.prepareStatement("UPDATE core_quest_player_day SET paid_cents=paid_cents+?,bonus_count=bonus_count+? WHERE player_uuid=? AND day_key=? AND bonus_count<=?")){
-                p.setLong(1,amount);p.setInt(2,j.bonus?1:0);p.setString(3,m.player);p.setString(4,day);p.setInt(5,j.bonus?QuestRules.BONUS_DAILY-1:QuestRules.BONUS_DAILY);if(p.executeUpdate()!=1)throw new IllegalArgumentException("Dzienny bonus jest już odebrany");}
+                p.setLong(1,amount);p.setInt(2,j.bonus?1:0);p.setString(3,m.player);p.setString(4,day);p.setInt(5,j.master?QuestRules.MASTER_DAILY-1:j.bonus?QuestRules.BONUS_DAILY-1:QuestRules.MASTER_DAILY);if(p.executeUpdate()!=1)throw new IllegalArgumentException("Dzienny bonus jest już odebrany");}
             Account a=account(c,id,m.name,true);if(!a.active.equals(j.id)||!a.pending.isBlank())throw new IllegalArgumentException("Stan konta zlecenia zmienił się");
             Stats s=a.stats(j.patron());s.earned+=amount;long completedAt=j.members.stream().mapToLong(part->part.finishedAt).max().orElseThrow();long duration=completedAt-j.acceptedAt;s.fastest=s.fastest==0?duration:Math.min(s.fastest,duration);
             boolean newRecord=!j.bonus&&s.completed+1>s.highestCompleted;
@@ -363,6 +375,7 @@ public final class QuestRepository {
     public CompletableFuture<Exit> prepareExit(UUID player,String name,QuestCatalog.Patron patron,UUID operation,Map<String,Integer> expectedCost,byte[] before,long at){return db.query(c->tx(c,sql->{
         Account preliminary=account(sql,player,name,false);Job j=preliminary.active.isBlank()?null:job(sql,preliminary.active,true);
         Account a=account(sql,player,name,true);if(!a.patron.equals(patron.id())||!a.pending.isBlank()||!a.active.equals(preliminary.active)||j!=null&&!j.state.equals("ACTIVE"))throw new IllegalArgumentException("Współpraca zmieniła się");
+        if(j!=null&&!j.patron.equals(patron.id()))throw new IllegalArgumentException("Najpierw dokończ albo porzuć zlecenie mistrza");
         if(j!=null)try(var p=sql.prepareStatement("SELECT 1 FROM core_quest_item_ops WHERE job_id=? AND operation_state='PREPARED'")){p.setString(1,j.id);try(var r=p.executeQuery()){if(r.next())throw new IllegalArgumentException("Najpierw zakończ przekazywanie materiałów zlecenia.");}}
         Map<String,Integer> cost=exitCost(new Board(a,j,Appearance.EMPTY));if(!cost.equals(expectedCost)||before.length<1||before.length>16*1024*1024)throw new IllegalArgumentException("Warunki rezygnacji uległy zmianie");
         try(var p=sql.prepareStatement(insert()+" INTO core_inventory_restore_locks(player_uuid,snapshot_id) VALUES(?,?)")){

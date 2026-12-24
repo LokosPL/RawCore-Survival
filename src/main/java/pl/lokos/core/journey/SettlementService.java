@@ -66,10 +66,10 @@ public final class SettlementService implements Listener,AutoCloseable {
         }
         if(seconds%600==0){cache.keySet().removeIf(k->!onlinePlots.contains(k));loadedPlots.removeIf(k->!onlinePlots.contains(k));halted.entrySet().removeIf(e->now-e.getValue()>3_600_000);hit.entrySet().removeIf(e->now-e.getValue()>60_000);interrupted.entrySet().removeIf(e->now-e.getValue()>3_600_000);}
     }
-    private void payment(Player p,String plot,String kind,String focus){
+    private void payment(Player p,String plot,String kind,String focus,long amount){
         UUID id=p.getUniqueId();var at=plots.state().plots().get(plot);
         if(!calm(p)||at==null||!at.memberOrOwner(id)||kind.equals("FOUND")&&!at.manager(id)||!busy.add(id))return;
-        UUID op=UUID.randomUUID();long amount=kind.equals("FOUND")?Settlement.FOUND:Settlement.DONATION;
+        UUID op=UUID.randomUUID();
         economy.journeyTransaction(id,p.getName(),-amount,"journey:settlement:"+op,repository.payment(op,id,plot,kind,focus,System.currentTimeMillis())).whenComplete((result,error)->main(()->{
             busy.remove(id);loadPlot(plot);if(allowed(p)){if(error==null)Messages.success(p,kind.equals("FOUND")?"Osada założona! Zbierajcie punkty aktywności i wpłacajcie na rozbudowę.":kind.equals("INVEST")?"Wpłacono "+money(amount)+" na rozbudowę osady.":"Wpłacono "+money(amount)+" do skarbca osady.");else Messages.error(p,"Wpłata się nie udała. Sprawdź, czy masz "+money(amount)+".");}
         }));
@@ -129,7 +129,7 @@ public final class SettlementService implements Listener,AutoCloseable {
             put(inv,24,true,Material.SHIELD,"&#B58AFFStrażnica",SettlementText.focusCard("WATCH"));
         }else{
             Caravan v=active.get(p.getUniqueId());
-            var head=new ArrayList<String>(List.of("&#E8EEF6Poziom: &#FFE47A"+s.level()+"/3"));head.addAll(SettlementText.benefits(s));
+            var head=new ArrayList<String>(List.of("&#E8EEF6Poziom: &#FFE47A"+s.level()+"/"+Settlement.MAX_LEVEL));head.addAll(SettlementText.benefits(s));
             put(inv,4,false,Material.BELL,"&#70D6E8"+s.title(),head);
             put(inv,19,false,Material.WRITABLE_BOOK,"&#FFE47ARozbudowa osady",SettlementText.progress(s));
             put(inv,21,false,Material.NETHER_STAR,"&#89E5B0Następny poziom",SettlementText.next(s));
@@ -138,8 +138,11 @@ public final class SettlementService implements Listener,AutoCloseable {
             put(inv,23,false,Material.IRON_PICKAXE,"&#9CF2FFJak zdobywać punkty?",work);
             put(inv,25,false,Material.CHEST,"&#FFE47ASkarbiec i zapasy",List.of("&#E8EEF6Skarbiec: &#FFE47A"+money(s.treasury()),"&#BBC8D7Z niego kurier dostaje zapłatę za dostawę.",
                     "&#E8EEF6Zapasy: &#FFE47A"+s.stock()+"/1000","&#BBC8D7Jedna dostawa zużywa 50 zapasów."));
-            put(inv,30,s.level()<3,s.level()<3?Material.EXPERIENCE_BOTTLE:Material.GRAY_DYE,"&#FFE47AWpłać 500 $ na rozbudowę",s.level()<3?List.of("&#89E5B0Przybliża osadę do następnego poziomu.","&#FF727FTych pieniędzy nie da się wypłacić.","&#70D6E8Kliknij, aby wpłacić"):List.of("&#89E5B0Osada ma już najwyższy poziom."));
+            boolean growing=s.level()<Settlement.MAX_LEVEL;
+            put(inv,30,growing,growing?Material.EXPERIENCE_BOTTLE:Material.GRAY_DYE,"&#FFE47AWpłać 500 $ na rozbudowę",growing?List.of("&#89E5B0Przybliża osadę do następnego poziomu.","&#FF727FTych pieniędzy nie da się wypłacić.","&#70D6E8Kliknij, aby wpłacić"):List.of("&#89E5B0Osada ma już najwyższy poziom."));
             put(inv,32,true,Material.EMERALD,"&#89E5B0Wpłać 500 $ do skarbca",List.of("&#89E5B0Płaci członkom ekipy za dostawy.","&#BBC8D7Nie zwiększa poziomu osady.","&#FF727FTych pieniędzy nie da się wypłacić.","&#70D6E8Kliknij, aby wpłacić"));
+            if(growing)put(inv,29,true,Material.EXPERIENCE_BOTTLE,"&#FFE47AWpłać 5 000 $ na rozbudowę",List.of("&#89E5B0Dziesięć zwykłych wpłat jednym kliknięciem.","&#FF727FTych pieniędzy nie da się wypłacić.","&#70D6E8Kliknij, aby wpłacić"));
+            put(inv,33,true,Material.EMERALD_BLOCK,"&#89E5B0Wpłać 5 000 $ do skarbca",List.of("&#89E5B0Zapas na wiele dostaw naraz.","&#FF727FTych pieniędzy nie da się wypłacić.","&#70D6E8Kliknij, aby wpłacić"));
             String blocker=SettlementText.blocker(s,v!=null);
             put(inv,40,blocker==null||v!=null,v!=null?Material.MAP:blocker==null?Material.MINECART:Material.GRAY_DYE,v!=null?"&#FFE47ATwoja dostawa":"&#70D6E8Rozpocznij dostawę",v!=null?List.of(
                     "&#E8EEF6Teraz: &#FFE47A"+(v.state().equals("OUTBOUND")?"dotrzyj na spawn tego świata":"wróć na swoją działkę"),
@@ -153,14 +156,16 @@ public final class SettlementService implements Listener,AutoCloseable {
         put(inv,47,true,Material.BOOK,"&#9CF2FFJak to działa?",List.of("&#BBC8D7Osada, punkty, wpłaty i dostawy krok po kroku.","&#70D6E8Kliknij, aby przeczytać"));
         inv.setItem(45,GuiTheme.action(Material.COMPASS,"&#70D6E8Wróć do rozwoju działki"));inv.setItem(49,GuiTheme.action(Material.BARRIER,"&#FF727FZamknij"));inv.setItem(53,GuiTheme.action(Material.CLOCK,"&#70D6E8Odśwież"));p.openInventory(inv);
     }
+    /** What it takes to reach one level, for the guide. */
+    private static String step(int level){var before=SettlementText.blank("FARM",level-1);return "&#E8EEF6Poziom "+level+": &#FFE47A"+EconomyManager.format(before.goal()*100)+" punktów i "+money(before.cost());}
     private void guide(Player p,String plot){
         Menu m=new Menu(p.getUniqueId(),plot);m.guide=true;Inventory inv=Bukkit.createInventory(m,54,Colors.guiTitle(GuiTheme.title("Jak działa osada?")));m.inventory=inv;ProfileGuiStyle.fill(inv);
-        put(inv,10,false,Material.BELL,"&#FFE47A1. Czym jest osada?",List.of("&#BBC8D7To wspólny rozwój działki, który ma 3 poziomy.","&#BBC8D7Zakłada ją właściciel lub zarządca za 1 000 $.","&#89E5B0Każdy poziom zwiększa zapłatę za dostawy.","&#BBC8D7Osada nie wpływa na ochronę działki."));
+        put(inv,10,false,Material.BELL,"&#FFE47A1. Czym jest osada?",List.of("&#BBC8D7To wspólny rozwój działki, który ma "+Settlement.MAX_LEVEL+" poziomów.","&#BBC8D7Zakłada ją właściciel lub zarządca za 1 000 $.","&#89E5B0Każdy poziom zwiększa zapłatę za dostawy.","&#BBC8D7Osada nie wpływa na ochronę działki."));
         put(inv,12,false,Material.WHEAT,"&#89E5B02. Spichlerz",SettlementText.points("FARM"));
         put(inv,14,false,Material.ANVIL,"&#FFE47A3. Kuźnia",SettlementText.points("FORGE"));
         put(inv,16,false,Material.SHIELD,"&#B58AFF4. Strażnica",SettlementText.points("WATCH"));
         put(inv,20,false,Material.EXPERIENCE_BOTTLE,"&#FFE47A5. Rozbudowa a skarbiec",List.of("&#E8EEF6Rozbudowa: &#BBC8D7pieniądze na następny poziom.","&#E8EEF6Skarbiec: &#BBC8D7pieniądze na zapłatę dla kurierów.",
-                "&#E8EEF6Poziom 1: &#FFE47A1 000 punktów i 3 000 $","&#E8EEF6Poziom 2: &#FFE47A2 000 punktów i 6 000 $","&#E8EEF6Poziom 3: &#FFE47A3 000 punktów i 9 000 $","&#BBC8D7Nadwyżka przechodzi na następny poziom."));
+                step(1),step(4),step(7),step(Settlement.MAX_LEVEL),"&#89E5B0Od poziomu 4 każdy w ekipie dostaje klucz.","&#BBC8D7Nadwyżka przechodzi na następny poziom."));
         put(inv,22,false,Material.MINECART,"&#70D6E86. Jak zrobić dostawę?",List.of("&#E8EEF61. &#BBC8D7Stań na działce i rozpocznij dostawę.","&#E8EEF62. &#BBC8D7Idź lub jedź na spawn tego świata.","&#E8EEF63. &#BBC8D7Stój kilka sekund bez ruchu.",
                 "&#E8EEF64. &#BBC8D7Wróć na działkę i znów stój bez ruchu.","&#89E5B0Zapłata przychodzi sama ze skarbca.","&#BBC8D7Masz 20 minut. Działka musi leżeć 128 kratek od spawnu."));
         put(inv,24,false,Material.REDSTONE_TORCH,"&#FF727F7. Kiedy dostawa przepada?",List.of("&#BBC8D7Gdy zginiesz, użyjesz teleportu, zmienisz świat","&#BBC8D7albo minie 20 minut.","&#FF727FTracicie 50 zapasów i część zapłaty.",
@@ -211,8 +216,9 @@ public final class SettlementService implements Listener,AutoCloseable {
         if(slot==49){p.closeInventory();return;}if(slot==45){journey.open(p);return;}if(slot==47){guide(p,m.plot);return;}
         if(slot==42&&cache.get(m.plot)!=null&&eventProjects!=null){eventProjects.accept(p);return;}
         if(slot==53){loadPlot(m.plot);main(()->{if(allowed(p))open(p);});return;}if(slot==40&&active.containsKey(p.getUniqueId())){confirm(p,"Przerwij dostawę","Stracicie 50 zapasów i część zapłaty odłożonej w skarbcu.","Dostawa skończy się bez wynagrodzenia.",()->fail(p,"Rezygnacja kuriera"),()->open(p));return;}
-        Settlement s=cache.get(m.plot);if(s==null&&(slot==20||slot==22||slot==24)){confirm(p,"Załóż osadę: "+(slot==20?"Spichlerz":slot==22?"Kuźnia":"Strażnica"),"1 000 $. Rodzaju osady nie da się później zmienić.","Osada całej ekipy na poziomie 0. Zbierajcie punkty, aby awansowała.",()->payment(p,m.plot,"FOUND",slot==20?"FARM":slot==22?"FORGE":"WATCH"),()->open(p));return;}
-        if(s!=null&&(slot==30&&s.level()<3||slot==32)){confirm(p,slot==30?"Wpłać na rozbudowę":"Wpłać do skarbca","500 $. Tych pieniędzy nie da się wypłacić.",slot==30?"Osada będzie bliżej następnego poziomu.":"Pieniądze na zapłatę dla kurierów.",()->payment(p,m.plot,slot==30?"INVEST":"TREASURY",""),()->open(p));return;}
+        Settlement s=cache.get(m.plot);if(s==null&&(slot==20||slot==22||slot==24)){confirm(p,"Załóż osadę: "+(slot==20?"Spichlerz":slot==22?"Kuźnia":"Strażnica"),"1 000 $. Rodzaju osady nie da się później zmienić.","Osada całej ekipy na poziomie 0. Zbierajcie punkty, aby awansowała.",()->payment(p,m.plot,"FOUND",slot==20?"FARM":slot==22?"FORGE":"WATCH",Settlement.FOUND),()->open(p));return;}
+        boolean build=slot==29||slot==30;long gift=slot==29||slot==33?Settlement.BIG_DONATION:Settlement.DONATION;
+        if(s!=null&&(build&&s.level()<Settlement.MAX_LEVEL||slot==32||slot==33)){confirm(p,build?"Wpłać na rozbudowę":"Wpłać do skarbca",money(gift)+". Tych pieniędzy nie da się wypłacić.",build?"Osada będzie bliżej następnego poziomu.":"Pieniądze na zapłatę dla kurierów.",()->payment(p,m.plot,build?"INVEST":"TREASURY","",gift),()->open(p));return;}
         if(s!=null&&slot==40&&SettlementText.blocker(s,false)==null)confirm(p,"Rozpocznij dostawę","50 zapasów osady. Śmierć, teleport lub 20 minut spóźnienia oznacza stratę.","Zapłata "+money(s.bounty())+" po dotarciu na spawn i powrocie na działkę.",()->start(p,m.plot),()->open(p));
     }
     @EventHandler(priority=EventPriority.HIGHEST,ignoreCancelled=false)public void drag(InventoryDragEvent e){if(e.getView().getTopInventory().getHolder() instanceof Menu)e.setCancelled(true);}

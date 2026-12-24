@@ -44,5 +44,42 @@ class SettlementWorkTest {
         assertEquals(1, after.level());
         assertEquals(20, after.work());
         assertNull(repository.load(other).join());
+
+        // Level four: a key for the owner and the member, once.
+        UUID owner = UUID.randomUUID(), member = UUID.randomUUID();
+        var land = pl.lokos.core.plots.PlotsState.Plot.initial(owner, "Ala", UUID.randomUUID(), 1000, 70, 1000, 0);
+        var json = new com.google.gson.Gson().toJsonTree(new pl.lokos.core.plots.PlotsState(Map.of(plot, land))).getAsJsonObject();
+        json.getAsJsonObject("plots").getAsJsonObject(plot).add("members", com.google.gson.JsonParser.parseString("{\"" + member + "\":{\"name\":\"Ola\"}}"));
+        database.query(sql -> {
+            try (var statement = sql.createStatement()) {
+                statement.execute("CREATE TABLE core_state_documents(module TEXT,document_key TEXT,payload_json TEXT)");
+                statement.execute("INSERT INTO core_state_documents VALUES('PlotsState','root','" + json + "')");
+                statement.execute("CREATE TABLE core_key_inbox(player_uuid TEXT,crate_type TEXT,amount INT,PRIMARY KEY(player_uuid,crate_type))");
+                statement.execute("UPDATE core_journey_settlements SET level_number=3,work_units=5900,invested_cents=1500000");
+            }
+            return null;
+        }).join();
+        repository.work(Map.of(plot, Map.of("abyss", 5))).join();
+        repository.work(Map.of(plot, Map.of("abyss", 5))).join();
+        assertEquals(4, repository.load(plot).join().level());
+        assertEquals("2:2", database.query(sql -> {
+            try (var row = sql.createStatement().executeQuery("SELECT COUNT(*),SUM(amount) FROM core_key_inbox WHERE crate_type='premium'")) {
+                row.next(); return row.getInt(1) + ":" + row.getInt(2);
+            }
+        }).join());
+    }
+
+    @Test void everyLevelCostsMoreAndNeverMakesThePlotWeaker() {
+        long money = 0, points = 0;
+        for (int level = 0; level < Settlement.MAX_LEVEL; level++) for (String focus : new String[]{"FARM", "FORGE", "WATCH"}) {
+            var now = SettlementText.blank(focus, level); var next = SettlementText.blank(focus, level + 1);
+            assertTrue(next.bounty() > now.bounty() && next.dailyRuns() >= now.dailyRuns());
+            assertTrue(next.channel() <= now.channel() && next.energy(100) <= now.energy(100));
+            if (level + 1 < Settlement.MAX_LEVEL) assertTrue(next.cost() > now.cost() && next.goal() > now.goal());
+            if (focus.equals("FARM")) { money += now.cost(); points += now.goal(); }
+        }
+        assertEquals(353_000_00L, money);
+        assertEquals(147_000, points);
+        assertEquals(36, SettlementText.blank("FORGE", Settlement.MAX_LEVEL).energyDiscount());
     }
 }

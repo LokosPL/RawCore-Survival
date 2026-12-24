@@ -38,7 +38,7 @@ class DevelopmentPathTest {
     @Test void settlementTextsUseTheRealRules() {
         var fresh = new Settlement("", "FARM", 0, 0, 50_000, 0, 0);
         String progress = String.join("\n", SettlementText.progress(fresh));
-        for (String part : List.of("0/3", "0/1000", "Brakuje: 1000 punktów i ")) assertTrue(progress.contains(part), progress);
+        for (String part : List.of("0/" + Settlement.MAX_LEVEL, "0/1000", "Brakuje: 1000 punktów i ")) assertTrue(progress.contains(part), progress);
         for (String focus : List.of("FARM", "FORGE", "WATCH")) for (String activity : List.of("harvest", "hunt", "workshop", "abyss", "contract", "explore")) {
             int weight = SettlementText.blank(focus, 0).weight(activity);
             long lines = SettlementText.points(focus).size();
@@ -50,7 +50,7 @@ class DevelopmentPathTest {
         assertNull(SettlementText.blocker(new Settlement("", "FARM", 1, 0, 0, 75_000, 50), false));
         // The guide quotes these three levels literally.
         for (int level = 0; level < 3; level++) {
-            assertEquals(1000L * (level + 1), SettlementText.blank("FARM", level).goal());
+            assertEquals(1000L * (level + 1), SettlementText.blank("FARM", level).goal(), "pierwsze trzy poziomy bez zmian");
             assertEquals(300_000L * (level + 1), SettlementText.blank("FARM", level).cost());
         }
     }
