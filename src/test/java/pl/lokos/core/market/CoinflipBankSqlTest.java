@@ -44,7 +44,7 @@ class CoinflipBankSqlTest {
         }
     }
     private CompletableFuture<Void> round(UUID id,long stake,boolean won){
-        return state.updateCommitted(old->old.change(player,"Player",false,won?stake:-stake,
+        return state.updateCommitted(old->old.change(player,"Player",false,won?CoinflipRules.profit(stake):-stake,
                         false,"coinflip:"+id,"COINFLIP",NOW),
                 CoinflipRepository.outcome(id,player,stake,"COAL",won?"COAL":"DIAMOND",NOW));
     }
@@ -55,12 +55,13 @@ class CoinflipBankSqlTest {
         assertEquals(CoinflipRepository.BOOTSTRAP_CENTS,db.query(CoinflipRepository::available).join());
         assertEquals(0,db.number("SELECT COUNT(*) FROM core_coinflip_bank"),"GUI quote must not mint or write");
         round(UUID.randomUUID(),10_000,true).join();
-        assertEquals(90_000,bank());assertEquals(INITIAL+10_000,money());
+        assertEquals(91_000,bank(),"The winner gets the stake without 5% of the pot");assertEquals(INITIAL+9_000,money());
         assertEquals(INITIAL+CoinflipRepository.BOOTSTRAP_CENTS,money()+bank());
         state.close();state=db.economy(directory,new EconomyState());state.ready().join();
-        assertEquals(90_000,db.query(CoinflipRepository::available).join());
+        assertEquals(91_000,db.query(CoinflipRepository::available).join());
+        db.execute("UPDATE core_coinflip_bank SET balance_cents=100000");
         round(UUID.randomUUID(),10_000,false).join();
-        assertEquals(100_000,bank());assertEquals(INITIAL,money());
+        assertEquals(110_000,bank());assertEquals(INITIAL-1_000,money());
         assertEquals(4321,state.get().account(player).walletCents());
         assertEquals(2,db.number("SELECT COUNT(*) FROM core_coinflip_rounds WHERE bank_funded=1 AND bank_edition=1"));
     }
@@ -79,25 +80,53 @@ class CoinflipBankSqlTest {
 
     @Test void competingWinsCannotSpendTheSameHouseFunds(){
         List<CompletableFuture<Void>> requests=new ArrayList<>();
-        for(int i=0;i<8;i++)requests.add(round(UUID.randomUUID(),50_000,true));
+        for(int i=0;i<8;i++)requests.add(round(UUID.randomUUID(),10_000,true));
         int accepted=0;
         for(var request:requests){try{request.join();accepted++;}catch(CompletionException expected){}}
-        assertEquals(2,accepted);assertEquals(0,bank());
-        assertEquals(INITIAL+100_000,money());
-        assertEquals(2,db.number("SELECT COUNT(*) FROM core_coinflip_rounds"));
+        assertEquals(1,accepted,"After one win the bank is below ten smallest stakes");assertEquals(91_000,bank());
+        assertEquals(INITIAL+9_000,money());
+        assertEquals(1,db.number("SELECT COUNT(*) FROM core_coinflip_rounds"));
         assertThrows(CompletionException.class,()->round(UUID.randomUUID(),10_000,false).join(),
                 "A depleted bank cannot accept just the losing half of random outcomes");
-        assertEquals(INITIAL+100_000,money());
+        assertEquals(INITIAL+9_000,money());
     }
 
     @Test void replayCannotChargeTheBankTwiceEvenAfterMemoryReceiptRotation(){
         UUID id=UUID.randomUUID();round(id,10_000,true).join();
         round(id,10_000,true).join();
-        assertEquals(90_000,bank());assertEquals(INITIAL+10_000,money());
+        assertEquals(91_000,bank());assertEquals(INITIAL+9_000,money());
         state.updateCommitted(old->new EconomyState(old.accounts(),List.of(),old.ledger())).join();
         assertThrows(CompletionException.class,()->round(id,10_000,true).join());
-        assertEquals(90_000,bank());assertEquals(INITIAL+10_000,money());
+        assertEquals(91_000,bank());assertEquals(INITIAL+9_000,money());
         assertEquals(1,db.number("SELECT COUNT(*) FROM core_coinflip_rounds"));
+    }
+
+    @Test void aGameOfTwoPlayersMovesTheStakeAndOnlyTheFeeReachesTheBank()throws Exception{
+        migration("V196__coinflip_duels.sql");
+        UUID rival=UUID.randomUUID(),game=UUID.randomUUID();long stake=1_000_00L;
+        state.updateCommitted(old->old.change(rival,"Rival",false,5_000_00L,false,"start","TEST",NOW)).join();
+        java.util.function.UnaryOperator<EconomyState> result=old->old.change(rival,"Rival",false,-stake,false,"coinflip:"+game+":przegrana","COINFLIP",NOW)
+                .change(player,"Player",false,CoinflipRules.profit(stake),false,"coinflip:"+game+":wygrana","COINFLIP",NOW);
+        state.updateCommitted(result,CoinflipRepository.duel(game,player,rival,"COAL",stake,NOW)).join();
+        assertEquals(INITIAL+900_00L,money());assertEquals(4_000_00L,state.get().account(rival).moneyCents());
+        assertEquals(CoinflipRepository.BOOTSTRAP_CENTS+100_00L,bank());
+        assertEquals(1,db.number("SELECT COUNT(*) FROM core_coinflip_duels WHERE stake_cents=100000 AND fee_cents=10000"));
+        // A result that does not match the balances is refused together with the money.
+        UUID wrong=UUID.randomUUID();
+        assertThrows(CompletionException.class,()->state.updateCommitted(old->old.change(rival,"Rival",false,-stake,false,"coinflip:"+wrong+":przegrana","COINFLIP",NOW),
+                CoinflipRepository.duel(wrong,player,rival,"COAL",stake,NOW)).join());
+        assertEquals(4_000_00L,state.get().account(rival).moneyCents());
+        assertThrows(IllegalArgumentException.class,()->CoinflipRepository.duel(wrong,player,player,"COAL",stake,NOW));
+    }
+
+    @Test void theSurplusOfTheBankIsWonInThePiggybankAndOnlyOnce(){
+        round(UUID.randomUUID(),10_000,false).join();
+        db.execute("UPDATE core_coinflip_bank SET balance_cents=3000000");
+        assertEquals(500_000L,db.query(c->CoinflipRepository.surplusToPiggybank(c,UUID.randomUUID(),CoinflipRules.SURPLUS,NOW)).join());
+        assertEquals(CoinflipRules.SURPLUS,bank());
+        assertEquals(500_000L,new PiggybankRepository(db).poolAt(NOW).join());
+        assertEquals(0L,db.query(c->CoinflipRepository.surplusToPiggybank(c,UUID.randomUUID(),CoinflipRules.SURPLUS,NOW)).join());
+        assertEquals(500_000L,new PiggybankRepository(db).poolAt(NOW).join());
     }
 
     @Test void failureToSaveRoundRollsBackPlayerAndBank(){
@@ -115,7 +144,7 @@ class CoinflipBankSqlTest {
         db.execute("UPDATE core_edition_control SET edition_number=2 WHERE state_id=1");
         assertEquals(100_000,db.query(CoinflipRepository::available).join());
         round(UUID.randomUUID(),10_000,false).join();
-        assertEquals(90_000,bank());
+        assertEquals(91_000,bank());
         assertEquals(110_000,db.number("SELECT balance_cents FROM core_coinflip_bank WHERE edition_number=2"));
         assertEquals(200_000,db.number("SELECT SUM(bootstrap_cents) FROM core_coinflip_bank"));
     }

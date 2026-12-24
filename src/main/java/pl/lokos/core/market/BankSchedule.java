@@ -8,36 +8,35 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Rules of the scheduled top-ups of the server bank: every 2–5 days, at 18:00 Warsaw time, the server adds between
- * 500 and 4 000 $ (whole dollars) to the Coinflip bank. Pure functions, so the rules can be tested without a server.
+ * The bank looks after itself: every day at 18:00 Warsaw time the server fills it up to the reserve when it is short of
+ * money, or hands the surplus over to the piggy bank, whose draw is at 20:00. On an ordinary day nothing is moved.
+ * Pure functions, so the rules can be tested without a server.
  */
 public final class BankSchedule {
     private BankSchedule(){}
     public static final ZoneId ZONE=ZoneId.of("Europe/Warsaw");
     public static final int HOUR=18;
-    public static final int MIN_DAYS=2,MAX_DAYS=5;
-    public static final long MIN_CENTS=500_00L,MAX_CENTS=10_000_00L;
-    /** Largest scheduled amount above the minimum, in dollars; {@link #MAX_CENTS} still accepts older entries of the history. */
-    public static final int MAX_ROLL=3_500;
     private static final DateTimeFormatter DATE_TIME=DateTimeFormatter.ofPattern("dd.MM 'o' HH:mm");
     private static final DateTimeFormatter TIME=DateTimeFormatter.ofPattern("HH:mm");
 
     /** One finished top-up. */
     public record Top(long at,long cents){}
 
-    /** 18:00 of the day {@code days} days after the day of {@code from}. */
-    public static long planNext(long from,int days){
-        int clamped=Math.max(MIN_DAYS,Math.min(MAX_DAYS,days));
-        LocalDate day=Instant.ofEpochMilli(from).atZone(ZONE).toLocalDate().plusDays(clamped);
-        return day.atTime(HOUR,0).atZone(ZONE).toInstant().toEpochMilli();
+    /** The first 18:00 after {@code from}. */
+    public static long next(long from){
+        LocalDate day=Instant.ofEpochMilli(from).atZone(ZONE).toLocalDate();
+        long today=day.atTime(HOUR,0).atZone(ZONE).toInstant().toEpochMilli();
+        return today>from?today:day.plusDays(1).atTime(HOUR,0).atZone(ZONE).toInstant().toEpochMilli();
     }
-    /** {@code roll} in 0..3500 gives 500..4000 whole dollars. */
-    public static long amountCents(int roll){
-        long dollars=500L+Math.max(0,Math.min(MAX_ROLL,roll));
-        return dollars*100L;
+    /** What the server adds: exactly the part that is missing to the reserve. */
+    public static long missing(long bank){return Math.max(0,CoinflipRules.RESERVE-Math.max(0,bank));}
+    /** What goes to the piggy bank. */
+    public static long surplus(long bank){return Math.max(0,bank-CoinflipRules.SURPLUS);}
+    /** What the players may expect at the next 18:00. */
+    public static String forecast(long bank){
+        String keep=pl.lokos.core.economy.EconomyManager.format(CoinflipRules.RESERVE)+" $",most=pl.lokos.core.economy.EconomyManager.format(CoinflipRules.SURPLUS)+" $";
+        return bank<0?"sprawdzam…":missing(bank)>0?"serwer dołoży do "+keep:surplus(bank)>0?"nadwyżka ponad "+most+" trafi do Skarbonki":"bez zmian";
     }
-    public static int daysFor(int roll){return MIN_DAYS+Math.floorMod(roll,MAX_DAYS-MIN_DAYS+1);}
-    public static boolean valid(long cents){return cents>=MIN_CENTS&&cents<=MAX_CENTS;}
 
     /** "za 2 dni 4 godz.", "za 3 godz. 5 min", "za 12 min", or "za chwilę" when it is due. */
     public static String left(long millis){
@@ -59,22 +58,15 @@ public final class BankSchedule {
     private static final String HEADING="&#FFB366&lBank serwera", TEXT="&#E8EEF6";
 
     /**
-     * Lines for the day card of /eventy: the planned top-up, and the finished ones of that day folded into one line
-     * (several top-ups on one day used to fill the card with "Zasilono o …" rows).
+     * Lines for the day card of /eventy: only what already happened. The settlement itself is every day at the same hour, so
+     * announcing it on each day of the calendar would say nothing.
      */
-    public static List<String> dayLines(long nextAt,List<Top> history,LocalDate day,long now){
+    public static List<String> dayLines(List<Top> history,LocalDate day){
         List<String> lines=new ArrayList<>();
-        if(nextAt>0&&Instant.ofEpochMilli(nextAt).atZone(ZONE).toLocalDate().equals(day)){
-            boolean past=nextAt<=now;
-            lines.add(HEADING);
-            lines.add(TEXT+(past?"Zasilenie dziś o ":"Zasilenie o ")+TIME.format(Instant.ofEpochMilli(nextAt).atZone(ZONE))
-                    +": losowo 500–4 000 $");
-            lines.add(TEXT+"Zagraj o pulę: /coinflip");
-        }
         List<Top> done=history.stream().filter(top->Instant.ofEpochMilli(top.at()).atZone(ZONE).toLocalDate().equals(day))
                 .sorted(java.util.Comparator.comparingLong(Top::at)).toList();
         if(!done.isEmpty()){
-            if(lines.isEmpty())lines.add(HEADING);
+            lines.add(HEADING);
             long total=done.stream().mapToLong(Top::cents).sum();
             String last=TIME.format(Instant.ofEpochMilli(done.getLast().at()).atZone(ZONE));
             lines.add(TEXT+(done.size()==1
@@ -89,8 +81,8 @@ public final class BankSchedule {
         lines.add(" ");
         lines.add(HEADING);
         lines.add(TEXT+"Stan banku: "+(bankCents<0?"…":pl.lokos.core.economy.EconomyManager.format(bankCents)+" $"));
-        lines.add(TEXT+"Następne zasilenie: "+(nextAt<=0?"wkrótce":left(nextAt-now)));
-        lines.add(TEXT+"Historia: sejf banku, /coinflip");
+        lines.add(TEXT+"Rozliczenie "+left(nextAt-now)+": "+forecast(bankCents));
+        lines.add(TEXT+"Historia: sejf banku, gra: /coinflip");
         return lines;
     }
 }

@@ -66,7 +66,6 @@ public final class BankSafeService implements Listener,AutoCloseable {
     private final EconomyManager economy;
     private final CoinflipService coinflip;
     private final Predicate<Player> admin;
-    private final SecureRandom random=new SecureRandom();
     private final Path padFile,scheduleFile;
     private final NamespacedKey placementKey;
     private volatile DiscordFeed discord=DiscordFeed.NONE;
@@ -158,10 +157,9 @@ public final class BankSafeService implements Listener,AutoCloseable {
             plugin.getLogger().log(Level.WARNING,"Bank serwera: nieprawidłowy harmonogram, planuję od nowa",damaged);
             nextAt=0L;
         }
-        if(nextAt<=0L){
-            nextAt=BankSchedule.planNext(System.currentTimeMillis(),BankSchedule.daysFor(random.nextInt(1000)));
-            saveSchedule();
-        }
+        // Older versions planned the next top-up up to five days ahead.
+        long next=BankSchedule.next(System.currentTimeMillis());
+        if(nextAt<=0L||nextAt>next){nextAt=next;saveSchedule();}
     }
     private void saveSchedule(){
         JsonObject json=new JsonObject();
@@ -189,7 +187,7 @@ public final class BankSafeService implements Listener,AutoCloseable {
 
     // ---- what the calendar shows ----
     public List<String> dayLines(LocalDate day){
-        return BankSchedule.dayLines(nextAt,List.copyOf(history),day,System.currentTimeMillis());
+        return BankSchedule.dayLines(List.copyOf(history),day);
     }
     public List<String> nowLines(){
         return BankSchedule.nowLines(nextAt,bank,System.currentTimeMillis());
@@ -209,26 +207,51 @@ public final class BankSafeService implements Listener,AutoCloseable {
                 if(error==null&&value!=null)bank=value;
             }));
         }
-        if(!topUpRunning&&now>=nextAt&&now>=retryAt)topUp(now,0L,false,"Zasilenie serwera");
+        if(!topUpRunning&&now>=nextAt&&now>=retryAt)settle();
         render();
     }
-    /** {@code fixedCents} 0 draws the amount; manual top-ups of an admin do not move the schedule. */
-    private void topUp(long now,long fixedCents,boolean manual,String label){
+    /** 18:00: fill the reserve up, or hand the surplus over to the piggy bank, or leave everything as it is. */
+    private void settle(){
         topUpRunning=true;
-        long cents=fixedCents>0?fixedCents:BankSchedule.amountCents(random.nextInt(BankSchedule.MAX_ROLL+1));
+        economy.coinflipBankBalance().whenComplete((balance,error)->main(()->{
+            topUpRunning=false;
+            if(error!=null||balance==null){later(error);return;}
+            bank=balance;bankReadAt=System.currentTimeMillis();
+            long missing=BankSchedule.missing(balance);
+            if(missing>0){topUp(missing,false,"Zasilenie serwera");return;}
+            if(BankSchedule.surplus(balance)<1){planned();return;}
+            topUpRunning=true;
+            economy.coinflipSurplus(java.util.UUID.randomUUID(),CoinflipRules.SURPLUS).whenComplete((moved,failure)->main(()->{
+                topUpRunning=false;
+                if(failure!=null||moved==null){later(failure);return;}
+                planned();bankReadAt=0L;
+                if(moved<1)return;
+                ledger.add(new BankLedger.Entry(System.currentTimeMillis(),"Nadwyżka dla Skarbonki",moved,false));
+                turnWheel();
+                card("BANK SERWERA • NADWYŻKA","Bank oddał "+EconomyManager.format(moved)+" $ do Skarbonki.","Losowanie dla graczy dziś o 20:00 • /skarbonka","/skarbonka");
+                discord.post("Nadwyżka banku w Skarbonce","Bank serwera oddał **"+EconomyManager.format(moved)+" $** do Skarbonki.\n\nLosowanie dziś o **20:00**. Szansę ma każdy, kto sprzedaje na rynku i jest wtedy online.",0x3FD6C6);
+            }));
+        }));
+    }
+    private void planned(){nextAt=BankSchedule.next(System.currentTimeMillis());saveSchedule();}
+    private void later(Throwable error){
+        plugin.getLogger().log(Level.WARNING,"Bank serwera: nie udało się rozliczyć banku, ponowię za 5 minut",error);
+        retryAt=System.currentTimeMillis()+5*60_000L;
+    }
+    /** Manual top-ups of an admin do not move the schedule. */
+    private void topUp(long cents,boolean manual,String label){
+        topUpRunning=true;
         economy.coinflipTopUp(cents).whenComplete((balance,error)->main(()->{
             topUpRunning=false;
             if(error!=null||balance==null){
-                plugin.getLogger().log(Level.WARNING,"Bank serwera: nie udało się zasilić banku, ponowię za 5 minut",error);
-                retryAt=System.currentTimeMillis()+5*60_000L;
-                return;
+                later(error);return;
             }
             bank=balance;bankReadAt=System.currentTimeMillis();
             long done=System.currentTimeMillis();
             history.add(new BankSchedule.Top(done,cents));
             ledger.add(new BankLedger.Entry(done,label,cents,true));
             while(history.size()>20)history.remove(0);
-            if(!manual)nextAt=BankSchedule.planNext(done,BankSchedule.daysFor(random.nextInt(1000)));
+            if(!manual)nextAt=BankSchedule.next(done);
             saveSchedule();
             turnWheel();
             announce(cents,balance);
@@ -237,11 +260,8 @@ public final class BankSafeService implements Listener,AutoCloseable {
     /** One notice card like the other server events, and a post on Discord. */
     private void announce(long cents,long balance){
         String amount=EconomyManager.format(cents),total=EconomyManager.format(balance);
-        var card=new pl.lokos.core.chat.AutoAnnouncementCatalog.Notice("BANK SERWERA • ZASILENIE",
-                List.of("Serwer dorzucił +"+amount+" $ do banku Coinflipa.","Saldo banku: "+total+" $ • zagraj: /coinflip"),
-                "/coinflip",false,"[moneta]");
+        card("BANK SERWERA • ZASILENIE","Serwer dorzucił +"+amount+" $ do banku Coinflipa.","Saldo banku: "+total+" $ • zagraj: /coinflip","/coinflip");
         for(Player online:Bukkit.getOnlinePlayers()){
-            online.sendMessage(pl.lokos.core.chat.AutoAnnouncementCatalog.render(card,online));
             // A short coin chime and a line above the hotbar, so the top-up is noticed without a bossbar.
             online.playSound(online,Sound.ENTITY_EXPERIENCE_ORB_PICKUP,.8f,1.3f);
             Bukkit.getScheduler().runTaskLater(plugin,()->{
@@ -254,7 +274,11 @@ public final class BankSafeService implements Listener,AutoCloseable {
         }
         discord.post("Bank serwera zasilony",
                 "Serwer dorzucił **"+amount+" $** do banku Coinflipa.\n\nSaldo banku: **"+total+" $**\n"
-                        +"Następne zasilenie: "+BankSchedule.at(nextAt)+" (co 2–5 dni, 500–4 000 $). Zagraj w `/coinflip`!",0x3FD6C6);
+                        +"Zagraj z innym graczem albo z bankiem: `/coinflip`!",0x3FD6C6);
+    }
+    private static void card(String title,String first,String second,String command){
+        var card=new pl.lokos.core.chat.AutoAnnouncementCatalog.Notice(title,List.of(first,second),command,false,"[moneta]");
+        for(Player online:Bukkit.getOnlinePlayers())online.sendMessage(pl.lokos.core.chat.AutoAnnouncementCatalog.render(card,online));
     }
     /** {@code /bank zasil <kwota>}: an administrator adds a fixed amount (the schedule stays as it was). */
     public void manualTopUp(Player who,long cents){
@@ -262,7 +286,7 @@ public final class BankSafeService implements Listener,AutoCloseable {
         if(cents<100L||cents>100_000_00L){Messages.error(who,"Kwota od 1 do 100 000 $.");return;}
         if(topUpRunning){Messages.info(who,"Trwa zasilanie banku. Spróbuj za chwilę.");return;}
         plugin.getLogger().info("Bank serwera: "+who.getName()+" zasila bank ręcznie kwotą "+EconomyManager.format(cents)+" $.");
-        topUp(System.currentTimeMillis(),cents,true,"Zasilenie ręczne • "+who.getName());
+        topUp(cents,true,"Zasilenie ręczne • "+who.getName());
         Messages.success(who,"Zasilono bank kwotą "+EconomyManager.format(cents)+" $.");
     }
 
@@ -410,11 +434,10 @@ public final class BankSafeService implements Listener,AutoCloseable {
         long now=System.currentTimeMillis();
         String balance=bank<0?"&#A8B7C9sprawdzam…":"&#FFE47A&l"+EconomyManager.format(bank)+" $";
         var status=coinflip.status();
-        String banker=status.seated()==null?"&#89E5B0wolny":"&#FF727Fgra "+status.seated();
-        String queue=status.queue()==0?"":" &#687A8C• &#BBC8D7czeka: &#FFE47A"+status.queue();
+        String tables=status.tables()==0?"&#BBC8D7brak":"&#89E5B0"+status.tables();
         String body="\n"+balance+
-                "\n&#BBC8D7Bankier: "+banker+queue+
-                "\n&#BBC8D7Zasilenie za &#FFE47A"+BankSchedule.left(nextAt-now).replaceFirst("^za ","")+
+                "\n&#BBC8D7Otwarte stoły Coinflip: "+tables+
+                "\n&#BBC8D7Rozliczenie "+BankSchedule.left(nextAt-now)+
                 "\n&#70D6E8Kliknij sejf, aby zobaczyć historię";
         if(!body.equals(hologramText)){
             var gap=Component.text(" ");
@@ -504,9 +527,6 @@ public final class BankSafeService implements Listener,AutoCloseable {
         return item;
     }
 
-    /** When the next scheduled top-up happens (0 when none is planned). */
-    public synchronized long nextTopUpAt(){return nextAt;}
-
     public void statement(Player viewer,int page,BankLedger.Filter filter){
         Screen screen=new Screen(viewer.getUniqueId(),true);
         var list=ledger.list(filter);
@@ -518,12 +538,12 @@ public final class BankSafeService implements Listener,AutoCloseable {
         long now=System.currentTimeMillis();
         String balance=bank<0?"&#A8B7C9sprawdzam…":"&#FFE47A"+EconomyManager.format(bank)+" $";
         filter(screen,inv,viewer,2,BankLedger.Filter.INCOME,filter,Material.EMERALD,"core:bank_in","&#89E5B0Przychody",
-                "&#E8EEF6Razem: &#89E5B0+"+EconomyManager.format(ledger.total(true))+" $","&#BBC8D7Przegrane stawki, kaucje i wpłaty serwera.");
+                "&#E8EEF6Razem: &#89E5B0+"+EconomyManager.format(ledger.total(true))+" $","&#BBC8D75% z gier, przegrane z bankiem, opłaty rynku i serwer.");
         filter(screen,inv,viewer,4,BankLedger.Filter.ALL,filter,Material.IRON_BLOCK,MODEL,"&#FFE47ASejf banku",
-                "&#E8EEF6W środku: "+balance,"&#E8EEF6Następne zasilenie: &#FFE47A"+BankSchedule.left(nextAt-now),
-                "&#BBC8D7Z tych pieniędzy wypłacamy wygrane w Coinflipie.");
+                "&#E8EEF6W środku: "+balance,"&#E8EEF6Rozliczenie: &#FFE47A"+BankSchedule.left(nextAt-now)+" &#BBC8D7("+BankSchedule.forecast(bank)+")",
+                "&#BBC8D7Z tych pieniędzy wypłacamy wygrane z bankiem.");
         filter(screen,inv,viewer,6,BankLedger.Filter.EXPENSE,filter,Material.REDSTONE,"core:bank_out","&#FF727FWydatki",
-                "&#E8EEF6Razem: &#FF727F-"+EconomyManager.format(ledger.total(false))+" $","&#BBC8D7Wygrane, które bank wypłacił graczom.");
+                "&#E8EEF6Razem: &#FF727F-"+EconomyManager.format(ledger.total(false))+" $","&#BBC8D7Wygrane graczy i nadwyżka dla Skarbonki.");
         if(list.isEmpty()){
             inv.setItem(31,GuiTheme.button(Material.PAPER,"&#BBC8D7Brak wpisów",
                     "&#BBC8D7Pierwszy pojawi się po grze lub wpłacie serwera."));
@@ -544,11 +564,13 @@ public final class BankSafeService implements Listener,AutoCloseable {
             screen.actions.put(45,()->statement(viewer,shown-1,filter));
         }
         inv.setItem(47,GuiTheme.button(Material.BOOK,"&#9CF2FFJak działa bank?",
-                "&#E8EEF6Rośnie, gdy gracz przegra w Coinflipa","&#E8EEF6albo gdy serwer dołoży pieniądze (co 2–5 dni).",
-                "&#E8EEF6Maleje, gdy gracz wygra.","&#BBC8D7Widać ostatnie "+BankLedger.MAX+" wpisów."));
+                "&#89E5B0Rośnie: &#BBC8D75% z każdej gry, przegrane z bankiem","&#BBC8D7i 1% ze sprzedaży na rynku.",
+                "&#FF727FMaleje: &#BBC8D7gdy gracz wygra z bankiem.",
+                "&#E8EEF6Codziennie o 18:00:","&#BBC8D7• poniżej "+EconomyManager.format(CoinflipRules.RESERVE)+" $ serwer dokłada brakującą część,",
+                "&#BBC8D7• powyżej "+EconomyManager.format(CoinflipRules.SURPLUS)+" $ nadwyżka idzie do Skarbonki","&#BBC8D7i ktoś z graczy ją wygrywa o 20:00.","&#BBC8D7Widać ostatnie "+BankLedger.MAX+" wpisów."));
         inv.setItem(49,GuiTheme.action(Material.BARRIER,"&#FF727FZamknij"));
         screen.actions.put(49,viewer::closeInventory);
-        inv.setItem(51,GuiTheme.action(Material.GOLD_NUGGET,"&#FFE47AZagraj w Coinflip","&#BBC8D7Jedna gra z Bankierem raz na godzinę.",
+        inv.setItem(51,GuiTheme.action(Material.GOLD_NUGGET,"&#FFE47AZagraj w Coinflip","&#BBC8D7Z innym graczem albo z bankiem.",
                 "&#70D6E8Kliknij, aby zagrać"));
         screen.actions.put(51,()->coinflip.open(viewer));
         if(shown+1<pages){
@@ -579,8 +601,8 @@ public final class BankSafeService implements Listener,AutoCloseable {
         String balance=bank<0?"&#A8B7C9sprawdzam…":"&#FFE47A"+EconomyManager.format(bank)+" $";
         inv.setItem(4,GuiTheme.button(Material.NETHER_STAR,"&#3FD6C6&lBANK SERWERA",
                 "&#E8EEF6Aktualny status banku: "+balance,
-                "&#E8EEF6Następne zasilenie: &#FFE47A"+BankSchedule.left(nextAt-now)+" &#A8B7C9("+BankSchedule.at(nextAt)+")",
-                "&#A8B7C9Kwota: losowo &#FFE47A500–4 000 $&#A8B7C9, co 2–5 dni.",
+                "&#E8EEF6Rozliczenie: &#FFE47A"+BankSchedule.left(nextAt-now)+" &#A8B7C9("+BankSchedule.at(nextAt)+")",
+                "&#A8B7C9Wtedy: &#FFE47A"+BankSchedule.forecast(bank)+"&#A8B7C9.",
                 "&#A8B7C9Z banku Coinflipa korzystają gracze (/coinflip)."));
         if(pad==null){
             inv.setItem(11,icon(viewer,Material.IRON_BLOCK,MODEL,"&#FFE47A&lODBIERZ SEJF",
@@ -602,7 +624,7 @@ public final class BankSafeService implements Listener,AutoCloseable {
             calendar.add("&#A8B7C9"+BankSchedule.at(top.at())+": &#89E5B0+"+EconomyManager.format(top.cents())+" $");
         }
         if(shown==0)calendar.add("&#A8B7C9Dotąd nie było zasileń.");
-        calendar.add("&#687A8CPełny plan: /eventy");
+        calendar.add("&#687A8CSerwer dokłada tylko, gdy bank ma mniej niż "+EconomyManager.format(CoinflipRules.RESERVE)+" $.");
         inv.setItem(15,GuiTheme.button(Material.CLOCK,"&#9CF2FF&lZASILENIA BANKU",calendar.toArray(String[]::new)));
         inv.setItem(8,GuiTheme.button(Material.KNOWLEDGE_BOOK,"&#FFE47A&lKOMENDY",
                 "&#E8EEF6/bank stworz &#A8B7C9• ten panel",

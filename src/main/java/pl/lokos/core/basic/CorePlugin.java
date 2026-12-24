@@ -232,15 +232,6 @@ public final class CorePlugin extends JavaPlugin {
                     type,beat.title,about,start,start+length,now>=start&&now<start+length));
         }
         long horizon=now+7L*86_400_000L;
-        // The server tops up the Coinflip bank at a random time every few days; the website lists it like any other event.
-        var safe=bankSafe;
-        if(safe!=null){
-            long topUp=safe.nextTopUpAt();
-            if(topUp>now&&topUp<horizon)
-                out.add(new pl.lokos.core.events.EventFeedSnapshot.Extra("bank:"+topUp,"bank","Zasilenie banku serwera",
-                        "Serwer dokłada od 500 do 4 000 $ do banku Coinflipa. Historię przychodów i wydatków zobaczysz przy sejfie.",
-                        topUp,topUp+3_600_000L,false));
-        }
         // Nights of contracts: one patron pays more for a few hours (the multiplier is fixed when a contract is taken).
         var questService=quests;
         if(questService!=null)for(var night:questService.nights()){
@@ -2540,12 +2531,20 @@ public final class CorePlugin extends JavaPlugin {
             commandModules.register(this,"wystaw",new SellCommand(marketService));
             coinflipService=services.register(pl.lokos.core.market.CoinflipService.class,
                     new pl.lokos.core.market.CoinflipService(this,economy,sessionGate));
-            coinflipService.setWinNotice((player,amount)->{
+            coinflipService.setShownName(player->cosmetics!=null&&cosmetics.incognito(player.getUniqueId())?cosmetics.look(player.getUniqueId()).alias():player.getName());
+            coinflipService.setTableNotice((player,stake)->{
                 if(notifications==null)return;
+                String owner=cosmetics!=null&&cosmetics.incognito(player.getUniqueId())?cosmetics.look(player.getUniqueId()).alias():player.getName();
+                notifications.broadcast(pl.lokos.core.notifications.NotificationPreferences.Category.COINFLIP,viewer->
+                        pl.lokos.core.helpers.ChatCard.titled("Coinflip").accent(pl.lokos.core.helpers.ChatCard.TIP).icon(viewer,"[moneta]").subject(owner)
+                                .line("Czeka na rywala: &#FFE47A"+EconomyManager.format(stake)+" $ &#BBC8D7• "+pl.lokos.core.helpers.ChatCard.LINK+"/coinflip").build());
+            });
+            coinflipService.setWinNotice((player,amount,rival)->{
+                if(notifications==null||amount<500_00L)return;
                 String winner=cosmetics!=null&&cosmetics.incognito(player.getUniqueId())?cosmetics.look(player.getUniqueId()).alias():player.getName();
                 notifications.broadcast(pl.lokos.core.notifications.NotificationPreferences.Category.COINFLIP,viewer->
                         pl.lokos.core.helpers.ChatCard.titled("Coinflip").accent(pl.lokos.core.helpers.ChatCard.TIP).icon(viewer,"[moneta]").subject(winner)
-                                .line("Wygrana: &#89E5B0+"+EconomyManager.format(amount)+" $").build());
+                                .line("Wygrana: &#89E5B0+"+EconomyManager.format(amount)+" $ &#BBC8D7• "+(rival.equals("bank")?"gra z bankiem":"rywal: "+rival)).build());
             });
             getServer().getPluginManager().registerEvents(coinflipService,this);
             if(rankVisuals!=null)
