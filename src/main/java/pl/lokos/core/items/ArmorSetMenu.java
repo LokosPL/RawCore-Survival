@@ -60,7 +60,7 @@ public final class ArmorSetMenu implements Listener {
                 WHITE+"Masz założone: "+GOLD+worn+" z 4",
                 (worn>=2?GREEN+"✔ ":DIM+"• ")+(worn>=2?GREEN:GRAY)+"2 części: "+set.two(),
                 (worn>=4?GREEN+"✔ ":DIM+"• ")+(worn>=4?GREEN:GRAY)+"4 części: "+set.four(),
-                DIM+"Premia nie działa na graczy i bossy."));
+                DIM+"Nie zwiększa obrażeń na graczach i bossach."));
     }
     private static void put(View view,int slot,ItemStack item,Runnable action){view.inventory.setItem(slot,item);view.actions.put(slot,action);}
     @EventHandler(priority=EventPriority.HIGHEST)public void click(InventoryClickEvent e){
