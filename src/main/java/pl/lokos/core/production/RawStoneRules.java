@@ -23,7 +23,7 @@ public final class RawStoneRules {
     static double missingHourly(int tier,RawStoneModule module){return Math.max(0,burnedHourly(tier,module)-module.hourly(tier,"COAL"));}
     static int points(int tier){return 250*tier;}
     static int weight(String material){for(Reward reward:DROPS)if(reward.material().equals(material))return reward.weight();return 0;}
-    static List<String> minerals(){return DROPS.stream().map(Reward::material).toList();}
+    public static List<String> minerals(){return DROPS.stream().map(Reward::material).toList();}
     public static String draw(RandomGenerator random){return draw(random,RawStoneModule.BRAK);}
     static String draw(RandomGenerator random,RawStoneModule module){
         int draw=random.nextInt(10_000);

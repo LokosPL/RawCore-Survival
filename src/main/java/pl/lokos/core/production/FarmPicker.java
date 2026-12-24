@@ -61,7 +61,7 @@ public final class FarmPicker {
             long chosen=look.farms().stream().filter(farm->!farm.skipped(skipped)).count();
             view.put(4,Material.ALLAY_SPAWN_EGG,"&#89E5B0Które farmy zbiera Duszek?",List.of(
                     "&#E8EEF6Znalezione farmy: &#FFE47A"+look.farms().size(),"&#E8EEF6Duszek zbiera z: &#89E5B0"+chosen,
-                    "&#BBC8D7Duszek sam znajduje pola. Pola rozdzielone","&#BBC8D7przerwą 2 bloków to osobne farmy."),null);
+                    "&#BBC8D7Duszek sam znajduje pola i poznaje, co na nich rośnie.","&#BBC8D7Pola rozdzielone przerwą 2 bloków to osobne farmy."),null);
             for(int i=0;i<look.views().size();i++){
                 var farm=look.farms().get(i);var seen=look.views().get(i);boolean on=!farm.skipped(skipped);
                 var lines=new ArrayList<String>();
@@ -69,16 +69,18 @@ public final class FarmPicker {
                 lines.add("&#E8EEF6Miejsce: &#FFE47A"+farm.x()+", "+farm.y()+", "+farm.z()+" &#BBC8D7("+where(player,plot,farm)+")");
                 lines.add("&#E8EEF6Pola: &#FFE47A"+farm.size());
                 lines.add(seen.loaded()?"&#E8EEF6Gotowe do zbioru: &#FFE47A"+seen.ripe():"&#BBC8D7Podejdź bliżej, aby zobaczyć plony.");
-                if(seen.crops().size()>1)lines.add("&#BBC8D7Rosną: "+String.join(", ",seen.crops().stream().map(PolishMaterials::name).toList()));
+                if(farm.mixed()){
+                    lines.add("&#E8EEF6Rosną: &#FFE47A"+String.join(", ",farm.crops().stream().map(PolishMaterials::name).toList()));
+                    lines.add("&#BBC8D7Uprawy stykają się, więc wybierasz całą farmę naraz.");
+                }else if(farm.crops().isEmpty())lines.add("&#BBC8D7Nic tu jeszcze nie rosło.");
                 lines.add(" ");
                 if(manager){
                     lines.add("&#70D6E8Lewy klik: "+(on?"omijaj tę farmę":"zbieraj z tej farmy"));
                     if(look.farms().size()>1)lines.add("&#70D6E8Prawy klik: zbieraj tylko stąd");
                 }else lines.add("&#FF727FWybiera właściciel albo zarządca.");
-                String crop=seen.crops().isEmpty()?null:seen.crops().getFirst();
-                Material icon=crop==null?Material.FARMLAND:Material.matchMaterial(crop);
+                Material icon=farm.crops().isEmpty()?Material.IRON_HOE:farm.mixed()?Material.COMPOSTER:Material.matchMaterial(farm.crops().getFirst());
                 if(icon==null||!icon.isItem())icon=Material.WHEAT;
-                var item=pl.lokos.core.helpers.GuiTheme.button(icon,(on?"&#89E5B0":"&#BBC8D7")+"Farma "+(i+1)+(crop==null?"":" • "+PolishMaterials.name(crop)),lines.toArray(String[]::new));
+                var item=pl.lokos.core.helpers.GuiTheme.button(icon,(on?"&#89E5B0":"&#BBC8D7")+kind(farm),lines.toArray(String[]::new));
                 if(on)item.editMeta(meta->meta.setEnchantmentGlintOverride(true));
                 view.put(GRID[i],item,manager?(p,click)->choose(p,id,farm,click.isRightClick()):null);
             }
@@ -96,6 +98,15 @@ public final class FarmPicker {
         Location at=player.getLocation();
         boolean here=at.getWorld().getUID().toString().equals(plot.world())&&Math.hypot(farm.x()-at.getX(),farm.z()-at.getZ())<200;
         return distance(farm.x()+.5-(here?at.getX():plot.x()+.5),farm.z()+.5-(here?at.getZ():plot.z()+.5))+(here?" od Ciebie":" od rdzenia");
+    }
+    /** "Farma marchewek", "Farma mieszana" or "Puste pole". */
+    static String kind(FarmSearch.Farm farm){
+        if(farm.crops().isEmpty())return "Puste pole";
+        if(farm.mixed())return "Farma mieszana";
+        return "Farma "+switch(farm.crops().getFirst()){
+            case "WHEAT"->"pszenicy";case "CARROT"->"marchewek";case "POTATO"->"ziemniaków";case "BEETROOT"->"buraków";case "NETHER_WART"->"brodawek";
+            case "COCOA_BEANS"->"kakao";case "SWEET_BERRIES"->"słodkich jagód";case "TORCHFLOWER"->"ogniokwiatów";default->PolishMaterials.name(farm.crops().getFirst());
+        };
     }
     static String distance(double x,double z){
         long far=Math.round(Math.hypot(x,z));

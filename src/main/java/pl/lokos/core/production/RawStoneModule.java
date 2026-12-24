@@ -46,7 +46,7 @@ public enum RawStoneModule {
         return output;
     }
     /** Expected items per hour, for the menu. */
-    double hourly(int tier,String material){
+    public double hourly(int tier,String material){
         int blocks=1200/RawStoneRules.tier(tier).ticks();
         if(material.equals("COBBLESTONE"))return 60d*Math.max(1,blocks*stone/100);
         return 60d*blocks*weight(material,RawStoneRules.weight(material))/10_000;

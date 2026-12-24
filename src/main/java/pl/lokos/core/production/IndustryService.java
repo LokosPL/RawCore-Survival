@@ -86,7 +86,6 @@ public final class IndustryService implements Listener,AutoCloseable {
     private final List<BukkitTask> tasks=new ArrayList<>();
     private final Set<String> selling=new HashSet<>();
     private final Set<String> changing=new HashSet<>();
-    private final Map<String,Long> nextServerSale=new HashMap<>();
     private static final long OFFER_EVERY_MS=60_000L;
     private final Map<String,Long> nextOffer=new HashMap<>(),listed=new HashMap<>();
     /** Why no new offer goes on the market. */
@@ -138,9 +137,17 @@ public final class IndustryService implements Listener,AutoCloseable {
             for(var entry:old.metadata().entrySet()){
                 var plot=old.plots().get(entry.getKey());
                 if(plot==null)continue;
-                var move=entry.getValue().industry().transport(plot.warehouse(),now);
-                if(move==null)continue;
-                next=next.update(plot.id(),p->p.withWarehouse(move.stock())).withMeta(plot.id(),m->m.withIndustry(move.industry()));
+                var industry=entry.getValue().industry();
+                var move=industry.transport(plot.warehouse(),now);
+                if(move!=null){industry=move.industry();next=next.update(plot.id(),p->p.withWarehouse(move.stock()));}
+                // What the owner sells to the server goes in the same write, without any limit.
+                var sale=industry.serverSale(now,IncomeBudget.day(now));
+                var treasury=entry.getValue().treasury();
+                if(sale!=null)try{treasury=treasury.earn(sale.cents(),IncomeBudget.day(now),now);industry=sale.industry();}
+                catch(IllegalArgumentException|ArithmeticException fullTreasury){sale=null;}
+                if(move==null&&sale==null)continue;
+                var done=industry;var paid=treasury;
+                next=next.withMeta(plot.id(),m->m.withIndustry(done).withTreasury(paid));
             }
             return next;
         }).whenComplete((ok,error)->main(()->{
@@ -160,7 +167,7 @@ public final class IndustryService implements Listener,AutoCloseable {
             if(started>=4)return;
             var industry=plots.state().meta(plot.id()).industry();
             if(!industry.seller().placed()||!industry.seller().enabled()||industry.seller().buffer().isEmpty()||selling.contains(plot.id()))continue;
-            if(sellToPlayers(market,plot,industry,now)||offerOnMarket(market,plot,industry,now)||sellToServer(market,plot,industry,now))started++;
+            if(sellToPlayers(market,plot,industry,now)||offerOnMarket(market,plot,industry,now))started++;
         }
     }
     private boolean sellToPlayers(MarketOrdersService market,PlotsState.Plot plot,PlotIndustry industry,long now){
@@ -184,29 +191,6 @@ public final class IndustryService implements Listener,AutoCloseable {
             return true;
         }
         return false;
-    }
-    private boolean sellToServer(MarketOrdersService market,PlotsState.Plot plot,PlotIndustry industry,long now){
-        String id=plot.id(),owner=plot.owner();
-        if(nextServerSale.getOrDefault(id,0L)>now)return false;
-        var ready=new TreeMap<String,Integer>();
-        industry.seller().buffer().forEach((material,amount)->{if(industry.serverAllowed(material,now))ready.put(material,amount);});
-        var batch=AutoSellPrices.batch(ready,PlotIndustry.serverSaleCents(industry.seller().level()));
-        if(batch.isEmpty())return false;
-        long total=0;for(var entry:batch.entrySet())total+=AutoSellPrices.cents(entry.getKey(),entry.getValue());
-        nextServerSale.put(id,now+PlotIndustry.SERVER_SALE_MS);
-        selling.add(id);
-        long payout=total;
-        market.autoSellToServer(plots.document(),old->{
-            owned(old,id,owner);
-            var fresh=old.meta(id).industry();long at=System.currentTimeMillis();String day=IncomeBudget.day(at);
-            for(var entry:batch.entrySet()){
-                if(!fresh.serverAllowed(entry.getKey(),at))throw new IllegalArgumentException("Ustawienia AutoSprzedawcy zmieniły się.");
-                fresh=fresh.sold(entry.getKey(),entry.getValue(),AutoSellPrices.cents(entry.getKey(),entry.getValue()),true,"",at,day);
-            }
-            var done=fresh;
-            return old.withMeta(id,m->m.withIndustry(done).withTreasury(m.treasury().earn(payout,day,at)));
-        }).whenComplete((ok,error)->finished(id,error));
-        return true;
     }
     /** In its last hour every market offer is 5% cheaper; the price is raised so that even then it is not below the owner's minimum. */
     static long offerPrice(long minCents,int amount){return Math.ceilDiv(Math.multiplyExact(minCents*100,(long)amount),95L);}
@@ -533,7 +517,7 @@ public final class IndustryService implements Listener,AutoCloseable {
             }
             view.put(39,Material.EMERALD,"&#FFE47AJak szybciej sprzedać?",List.of(
                     "&#E8EEF6Rynek graczy: &#BBC8D7czeka na zamówienie kupna innego gracza.","&#BBC8D7Niższa cena sprzeda się szybciej.",
-                    "&#E8EEF6Skup serwera: &#BBC8D7nie czeka na gracza, kupuje co 5 minut,","&#BBC8D7ale płaci 20% ceny bazowej, jednorazowo do "+money(PlotIndustry.serverSaleCents(1))+"–"+money(PlotIndustry.serverSaleCents(5))+",","&#BBC8D7zależnie od poziomu. &#89E5B0Bez dziennego limitu.",
+                    "&#E8EEF6Skup serwera: &#BBC8D7kupuje od razu wszystko, co dojedzie,","&#BBC8D7ale płaci 20% ceny bazowej. &#89E5B0Bez żadnego limitu.",
                     "&#BBC8D7Zmienisz to, klikając materiał w AutoSprzedawcy."),null);
             if(now.industry().seller().placed())view.put(41,Material.BLAST_FURNACE,"&#FFB366Panel AutoSprzedawcy",List.of("&#70D6E8Kliknij, aby otworzyć"),(p,c)->seller(p,id));
             view.back(40,"Wróć do przemysłu",p->centre(p,id));
@@ -634,7 +618,7 @@ public final class IndustryService implements Listener,AutoCloseable {
         var plot=now.plot();var industry=now.industry();var seller=industry.seller();var out=new ArrayList<Stage>();
         var jams=industry.jams(plot.warehouse());
         String trouble=seller.placed()?sellerProblem(id,industry):null;
-        out.add(new Stage(25,Material.BLAST_FURNACE,"AutoSprzedawca",!seller.placed()?3:trouble!=null?2:0,!seller.placed()?"Nie stoi jeszcze na działce.":trouble!=null?trouble:seller.buffer().isEmpty()?"Czeka na towar.":"Sprzedaje.",
+        out.add(new Stage(25,Material.BLAST_FURNACE,"AutoSprzedawca",!seller.placed()?3:trouble!=null?2:0,!seller.placed()?"Nie stoi jeszcze na działce.":trouble!=null?trouble:selling(seller)?"Sprzedaje.":"Czeka na towar.",
                 List.of("&#E8EEF6Bufor: &#FFE47A"+seller.buffered()+"/"+PlotIndustry.buffer(seller.level())+" szt."),(p,c)->{if(plots.state().meta(id).industry().seller().placed())seller(p,id);else guide(p,id);}));
         long devices=industry.devices().size()-industry.count(Kind.SPRZEDAWCA);
         var step=seller.placed()?setup(id).next():null;
@@ -724,13 +708,17 @@ public final class IndustryService implements Listener,AutoCloseable {
         }
         holograms.keep(shown);
     }
+    /** Goods wait for a buyer, or something was sold in the last minute. */
+    private static boolean selling(PlotIndustry.Seller seller){
+        return seller.buffered()>64||!seller.history().isEmpty()&&System.currentTimeMillis()-seller.history().getFirst().at()<60_000L;
+    }
     /** At most two short lines; hoppers speak only when something is wrong. */
     private String label(PlotsState.Plot plot,PlotIndustry industry,Map<Pos,PlotIndustry.Jam> jams,Pos at,Kind kind){
         var jam=jams.get(at);
         if(kind==Kind.SPRZEDAWCA){
             var seller=industry.seller();
             String state=!seller.enabled()?"&#FF727F● Wyłączony":seller.rules().isEmpty()?"&#FFB366● Wybierz materiały":jam!=null&&jam.full()?"&#FF727F● Korek: "+name(jam.material())
-                    :sellerProblem(plot.id(),industry)!=null?"&#FF727F● Niepołączony":seller.buffer().isEmpty()?"&#BBC8D7● Czeka na towar":"&#89E5B0● Sprzedaje &#BBC8D7• "+seller.buffered()+"/"+PlotIndustry.buffer(seller.level());
+                    :sellerProblem(plot.id(),industry)!=null?"&#FF727F● Niepołączony":selling(seller)?"&#89E5B0● Sprzedaje &#BBC8D7• "+seller.buffered()+"/"+PlotIndustry.buffer(seller.level()):"&#BBC8D7● Czeka na towar";
             return "&#FFB366AutoSprzedawca &#BBC8D7• poziom "+seller.level()+"\n"+state;
         }
         boolean wrong=industry.problem(at,g->generator(plot.id(),g))!=null;
@@ -943,15 +931,14 @@ public final class IndustryService implements Listener,AutoCloseable {
                     ?List.of("&#BBC8D7Masz wszystko, czego potrzebuje AutoSprzedawca.","&#70D6E8Kliknij, aby zobaczyć kroki")
                     :List.of("&#E8EEF6Krok "+step.number()+" z 7: &#FFE47A"+step.title(),"&#BBC8D7"+how(id,setup,step).getFirst(),"&#70D6E8Kliknij, aby zobaczyć wszystkie kroki"),(p,c)->guide(p,id));
             view.put(41,Material.WRITABLE_BOOK,"&#9CF2FFOstatnie sprzedaże",history,null);
-            var stats=new ArrayList<String>(List.of("&#E8EEF6Sprzedane sztuki: &#FFE47A"+seller.items(),"&#E8EEF6Od graczy: &#89E5B0"+money(seller.marketCents()),"&#E8EEF6Od serwera: &#89E5B0"+money(seller.serverCents()),
-                    "&#E8EEF6Skup dzisiaj: &#FFE47A"+money(seller.paidToday(IncomeBudget.day(time))),"&#E8EEF6Tempo skupu: &#FFE47A"+money(PlotIndustry.serverSaleCents(seller.level()))+" co 5 minut &#89E5B0(bez dziennego limitu)"));
+            var stats=new ArrayList<String>(List.of("&#E8EEF6Sprzedane sztuki: &#FFE47A"+seller.items(),"&#E8EEF6Od graczy: &#89E5B0"+money(seller.marketCents()),"&#E8EEF6Od serwera: &#89E5B0"+money(seller.serverCents()),"&#89E5B0Skup serwera nie ma limitu."));
             if(level>=5)for(boolean week:List.of(false,true))stats.add("&#E8EEF6"+(week?"7 dni":"24 godziny")+": &#89E5B0"+money(industry.total(Metric.MARKET_CENTS,week,time)+industry.total(Metric.SERVER_CENTS,week,time)));
             if(offerRefusal.containsKey(id))stats.add("&#FFB366"+offerRefusal.get(id));
             view.put(42,Material.GOLD_INGOT,"&#FFE47AZarobki",stats,null);
             view.put(43,Material.NETHER_STAR,"&#FFE47AUlepsz AutoSprzedawcę",upgradeLines(player,now),level<5&&now.manager()?(p,c)->upgrade(p,id,level):null);
             view.put(45,Material.BOOK,"&#9CF2FFJak to działa?",List.of("&#E8EEF61. &#BBC8D7Postaw port magazynu i wybierz materiały.","&#E8EEF62. &#BBC8D7Doprowadź lejami towar do AutoSprzedawcy.",
                     "&#E8EEF63. &#BBC8D7Dodaj tu te same materiały i ustaw ceny."," ","&#E8EEF6Rynek graczy: &#BBC8D7realizuje zamówienia kupna z /rynek,","&#BBC8D7a gdy pozwolisz, wystawia też własne oferty.",
-                    "&#E8EEF6Skup serwera: &#BBC8D7co 5 minut, za 20% ceny bazowej,","&#BBC8D7dzień i noc, bez dziennego limitu.","&#E8EEF6Inteligentna: &#BBC8D7najpierw gracze, a po 2 godzinach","&#BBC8D7skup, tylko jeśli na to pozwolisz."),null);
+                    "&#E8EEF6Skup serwera: &#BBC8D7od razu, za 20% ceny bazowej,","&#BBC8D7dzień i noc, bez żadnego limitu.","&#E8EEF6Inteligentna: &#BBC8D7najpierw gracze, a po 2 godzinach","&#BBC8D7skup, tylko jeśli na to pozwolisz."),null);
             view.back(49,"Wróć do przemysłu",p->centre(p,id));
         });
     }
@@ -971,7 +958,6 @@ public final class IndustryService implements Listener,AutoCloseable {
         out.add("&#E8EEF6Oferty na rynku: &#FFE47A"+PlotIndustry.offers(level)+" → "+PlotIndustry.offers(next));
         if(next==PlotIndustry.SMART_LEVEL)out.add("&#89E5B0Odblokuje inteligentną sprzedaż.");
         if(next==5)out.add("&#89E5B0Odblokuje dłuższą historię i statystyki.");
-        out.add("&#E8EEF6Skup serwera co 5 minut: &#FFE47A"+money(PlotIndustry.serverSaleCents(level))+" → "+money(PlotIndustry.serverSaleCents(next)));
         out.add(" ");
         long price=PlotIndustry.upgradeCents(next),have=economy.money(player.getUniqueId());
         out.add("&#E8EEF6Pieniądze: "+(have>=price?"&#89E5B0":"&#FF727F")+money(price)+(have>=price?"":" (brakuje "+money(price-have)+")"));

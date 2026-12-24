@@ -7,6 +7,7 @@ import pl.lokos.core.market.AutoSellPrices;
 import pl.lokos.core.market.WeeklyDemand;
 import pl.lokos.core.pass.BattlePassRules;
 import pl.lokos.core.plots.PlotIndustry;
+import pl.lokos.core.production.RawStoneModule;
 import pl.lokos.core.production.RawStoneRules;
 import pl.lokos.core.production.SpawnerCatalog;
 import pl.lokos.core.quests.QuestCatalog;
@@ -44,14 +45,12 @@ class EconomyPacingTest {
         assertTrue(SpawnerCatalog.CHICKEN.dollars * 100L <= 2 * DAY && RawStoneRules.tier(2).dollars() * 100L <= 2 * DAY);
     }
 
-    @Test void machinesPayLessThanPlayingAndEveryLevelIsWorthIt() {
-        for (int level = 2; level <= 5; level++) {
-            long more = (PlotIndustry.serverSaleCents(level) - PlotIndustry.serverSaleCents(level - 1)) * (86_400_000L / PlotIndustry.SERVER_SALE_MS);
-            assertTrue(more > 0 && PlotIndustry.upgradeCents(level) / more <= 45, "zwrot poziomu " + level);
-        }
-        // No daily limit: the pace of the best device is the only brake, a fraction of an hour of active play.
-        long hour = PlotIndustry.serverSaleCents(5) * (3_600_000L / PlotIndustry.SERVER_SALE_MS);
-        assertTrue(hour <= DAY / 10, "AutoSprzedawca na godzinę: " + hour);
+    @Test void machinesPayLessThanPlaying() {
+        // The server buys without a limit, so its price is the only brake: the best generator earns far less than an hour of play.
+        double hour = 0;
+        for (String material : RawStoneRules.minerals()) hour += RawStoneModule.BRAK.hourly(5, material) * AutoSellPrices.cents(material, 900) / 900d;
+        hour += RawStoneModule.BRAK.hourly(5, "COBBLESTONE") * AutoSellPrices.cents("COBBLESTONE", 900) / 900d;
+        assertTrue(hour < DAY / 25d, "generator na godzinę: " + hour);
         for (var resource : WeeklyDemand.ALL_RESOURCES)
             assertTrue(AutoSellPrices.cents(resource.material(), 100) < 100 * resource.baseCents(), resource.material());
     }
