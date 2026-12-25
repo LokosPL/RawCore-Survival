@@ -29,7 +29,7 @@ public final class IdleNotice implements Listener, AutoCloseable {
     private static final String SOURCE = "idle";
 
     private final JavaPlugin plugin;
-    private final Map<UUID, Long> lastActive = new ConcurrentHashMap<>();
+    private final IdleClock clock = new IdleClock();
     private final Map<UUID, Boolean> shown = new ConcurrentHashMap<>();
     private final Map<UUID, Long> zoneEntered = new ConcurrentHashMap<>();
     private final java.util.Set<UUID> actionbarShown = ConcurrentHashMap.newKeySet();
@@ -49,7 +49,7 @@ public final class IdleNotice implements Listener, AutoCloseable {
         catch(RuntimeException unavailable){allowed=false;inZone=false;}
         long entered=inZone?zoneEntered.computeIfAbsent(id,unused->now):now;
         if(!inZone)zoneEntered.remove(id);
-        return AfkSidebar.state(allowed,inZone,lastActive.getOrDefault(id,now),entered,now);
+        return AfkSidebar.state(allowed,inZone,clock.lastActive(id,now),entered,now);
     }
 
     /**
@@ -61,7 +61,7 @@ public final class IdleNotice implements Listener, AutoCloseable {
         this.eligible = Objects.requireNonNull(eligible);
         this.afkZone = Objects.requireNonNull(afkZone);
         long now = System.currentTimeMillis();
-        for (Player player : Bukkit.getOnlinePlayers()) lastActive.put(player.getUniqueId(), now);
+        for (Player player : Bukkit.getOnlinePlayers()) clock.start(player.getUniqueId(), now);
         this.task = Bukkit.getScheduler().runTaskTimer(plugin, this::tick, 20L, 20L);
     }
 
@@ -72,13 +72,13 @@ public final class IdleNotice implements Listener, AutoCloseable {
 
     /** True while the player has been inactive for 5 minutes (safe from any thread). */
     public boolean idle(UUID player) {
-        Long last = lastActive.get(player);
-        return last != null && idleAt(last, System.currentTimeMillis());
+        long now = System.currentTimeMillis();
+        return clock.known(player) && idleAt(clock.lastActive(player, now), now);
     }
 
+    /** After every change of the clock: greets the player who has just come back. */
     private void active(Player player) {
-        if(closed)return;
-        lastActive.put(player.getUniqueId(), System.currentTimeMillis());
+        if(closed||idle(player.getUniqueId()))return;
         if (shown.remove(player.getUniqueId()) != null) {
             Runnable back = () -> {
                 if (closed||!player.isOnline()) return;
@@ -99,7 +99,7 @@ public final class IdleNotice implements Listener, AutoCloseable {
         long now = System.currentTimeMillis();
         for (Player player : Bukkit.getOnlinePlayers()) {
             UUID id = player.getUniqueId();
-            lastActive.computeIfAbsent(id, unused -> now);
+            if (!clock.known(id)) clock.start(id, now);
             AfkSidebar.State state=snapshot(player);
             if(state.mode()!=AfkSidebar.Mode.IDLE){
                 shown.remove(id);
@@ -123,35 +123,59 @@ public final class IdleNotice implements Listener, AutoCloseable {
     public void moved(PlayerMoveEvent event) {
         Location from = event.getFrom(), to = event.getTo();
         boolean walked = from.getWorld() != to.getWorld() || from.distanceSquared(to) > 0.0004;
-        boolean looked = Math.abs(from.getYaw() - to.getYaw()) > 1.5f || Math.abs(from.getPitch() - to.getPitch()) > 1.5f;
-        // Riding a minecart or being pushed by water does not count: the player must walk or look around.
-        if ((walked && !event.getPlayer().isInsideVehicle()) || looked) active(event.getPlayer());
+        UUID id = event.getPlayer().getUniqueId();
+        long now = System.currentTimeMillis();
+        boolean looked = clock.camera(id, to.getYaw(), to.getPitch(), now);
+        // Riding a minecart does not count. Moving without a turn or a new key may be water: it counts only for a while.
+        if (walked && !event.getPlayer().isInsideVehicle()) clock.anything(id, now);
+        else if (!looked) return;
+        active(event.getPlayer());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void keys(org.bukkit.event.player.PlayerInputEvent event) {
+        person(event.getPlayer());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void window(org.bukkit.event.inventory.InventoryClickEvent event) {
+        if (!(event.getWhoClicked() instanceof Player player)) return;
+        clock.slot(player.getUniqueId(), event.getRawSlot(), System.currentTimeMillis());
+        active(player);
+    }
+
+    private void person(Player player) {
+        if(closed)return;
+        clock.person(player.getUniqueId(), System.currentTimeMillis());
+        active(player);
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
     public void interacted(PlayerInteractEvent event) {
+        // A weight on the mouse clicks too: enough only for a while after the last real sign of the player.
+        clock.anything(event.getPlayer().getUniqueId(), System.currentTimeMillis());
         active(event.getPlayer());
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
     public void chatted(io.papermc.paper.event.player.AsyncChatEvent event) {
-        active(event.getPlayer());
+        person(event.getPlayer());
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
     public void command(PlayerCommandPreprocessEvent event) {
-        active(event.getPlayer());
+        person(event.getPlayer());
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
     public void joined(PlayerJoinEvent event) {
-        lastActive.put(event.getPlayer().getUniqueId(), System.currentTimeMillis());
+        clock.start(event.getPlayer().getUniqueId(), System.currentTimeMillis());
         zoneEntered.remove(event.getPlayer().getUniqueId());shown.remove(event.getPlayer().getUniqueId());actionbarShown.remove(event.getPlayer().getUniqueId());
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
     public void quit(PlayerQuitEvent event) {
-        lastActive.remove(event.getPlayer().getUniqueId());
+        clock.forget(event.getPlayer().getUniqueId());
         shown.remove(event.getPlayer().getUniqueId());
         zoneEntered.remove(event.getPlayer().getUniqueId());actionbarShown.remove(event.getPlayer().getUniqueId());
     }

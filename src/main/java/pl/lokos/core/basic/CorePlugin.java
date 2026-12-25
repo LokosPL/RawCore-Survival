@@ -1490,8 +1490,8 @@ public final class CorePlugin extends JavaPlugin {
         getServer().getPluginManager().registerEvents(machineProtection,this);
 
         getServer().getScheduler().runTaskTimer(this,machineProtection::tick,1L,1L);
-        getServer().getPluginManager().registerEvents(
-                new pl.lokos.core.anticheat.InventoryIntegrityListener(this,specialItems,antiCheat),this);
+        var integrity=new pl.lokos.core.anticheat.InventoryIntegrityListener(this,specialItems,antiCheat);
+        getServer().getPluginManager().registerEvents(integrity,this);integrity.start();
         getServer().getPluginManager().registerEvents(new pl.lokos.core.items.SpecialItemGuard(),this);
         dupeGuard=new pl.lokos.core.anticheat.DupeGuard(this,specialItems,antiCheat);
         getServer().getPluginManager().registerEvents(dupeGuard,this);
@@ -3154,6 +3154,10 @@ public final class CorePlugin extends JavaPlugin {
         try{getLogger().info(pl.lokos.core.diagnostics.AntiXrayConfigurator.apply(java.nio.file.Path.of("").toAbsolutePath(),
                 getServer().getLevelDirectory(),getLogger()));}
         catch(RuntimeException failure){getLogger().warning("Anti-xray: nie ustawiono konfiguracji Paper: "+failure.getMessage());}
+        // Paper's switches that bring the known ways of copying items back: off, from the next start.
+        try{String copying=pl.lokos.core.diagnostics.DupeSettings.apply(java.nio.file.Path.of("").toAbsolutePath());
+            if(copying.startsWith("!"))getLogger().warning(copying.substring(1));else getLogger().info(copying);}
+        catch(java.io.IOException|RuntimeException failure){getLogger().warning("Kopiowanie przedmiotów: nie sprawdzono config/paper-global.yml: "+failure.getMessage());}
         try{pl.lokos.core.persistence.WorldEditionReset.apply(getDataFolder().toPath(),
                 getServer().getLevelDirectory(),!Bukkit.getWorlds().isEmpty());}
         catch(Exception failure){worldResetFailed=true;getLogger().log(java.util.logging.Level.SEVERE,
