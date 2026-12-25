@@ -1148,8 +1148,11 @@ public final class CorePlugin extends JavaPlugin {
                 }catch(IOException unavailable){
                     getLogger().log(java.util.logging.Level.SEVERE,"Nie uruchomiono lokalnego sprawdzania wejścia na Survival.",unavailable);
                 }
-                if(rankVisuals!=null)new pl.lokos.core.auth.PremiumBadge(sessionGate::premiumBadge,
-                        player->eventResourcePack!=null&&eventResourcePack.modelsReady(player)).bind(rankVisuals);
+                if(rankVisuals!=null){
+                    new pl.lokos.core.auth.PremiumBadge(sessionGate::premiumBadge,sessionGate::discordBadge,
+                            player->eventResourcePack!=null&&eventResourcePack.modelsReady(player)).bind(rankVisuals);
+                    if(networkModeSessions!=null)networkModeSessions.setAccountsChanged(rankVisuals::refresh);
+                }
                 editionService.setLinked(sessionGate::authenticated);
                 eventResourcePack.setAuthenticated(sessionGate::authenticated);
                 sessionGate.onAdmitted(player -> {
@@ -1369,7 +1372,10 @@ public final class CorePlugin extends JavaPlugin {
         var chatHosts=new java.util.HashSet<String>();chatHosts.add("rawcraft.pl");
         String ownAddress=getServer().getIp();if(ownAddress!=null&&!ownAddress.isBlank()&&!ownAddress.equals("0.0.0.0"))chatHosts.add(ownAddress);
         chatManager.setOwnHosts(chatHosts);
+        var contentWatch=new pl.lokos.core.chat.ContentWatch(this,chatManager,player->staffManager!=null&&staffManager.helpopStaff(player));
+        chatManager.setWatch(contentWatch);
         getServer().getPluginManager().registerEvents(new ChatListener(this,chatManager),this);
+        getServer().getPluginManager().registerEvents(new pl.lokos.core.chat.WrittenContentListener(chatManager,contentWatch),this);
         // Every player death in chat with the skull icon (pack glyph or ☠).
         getServer().getPluginManager().registerEvents(new pl.lokos.core.chat.DeathMessageIcons(),this);
         // Other plugins from Modrinth (plugins/update, swapped by Paper at restart) and the ViaVersion version block.
@@ -1600,6 +1606,7 @@ public final class CorePlugin extends JavaPlugin {
                     new PlotsManager(this,regionManager,border,specialItems,combat,getDataFolder().toPath(),database));
             plots.setCosmetics(cosmetics);
             plots.setEconomy(economy);
+            plots.setUnseen(player->staffManager!=null&&staffManager.vanished(player));
             if(events!=null)events.setPlotProtection(location->plots.at(location)!=null);
             seasonEvents.setPlotProtection(location->plots.at(location)!=null);
             abyss=services.register(AbyssManager.class,new AbyssManager(this,getDataFolder().toPath(),
@@ -2602,6 +2609,29 @@ public final class CorePlugin extends JavaPlugin {
                 weeklyCycle.setDiscordFeed(this::publishDiscordGameEvent);
                 weeklyCycle.setSources(()->economy,()->spawnZone,()->plots,()->raids,()->marketOrders);
                 var hub=new pl.lokos.core.events.EventsHubMenu(this,events,weeklyCycle);
+                java.util.function.Predicate<Player> eventStaff=player->pl.lokos.core.security.CoreAccess.allowed(player,rankManager,"core.event.admin",true);
+                hub.setStaff(eventStaff);
+                if(abyss!=null){
+                    var control=services.register(pl.lokos.core.events.AbyssControlMenu.class,
+                            new pl.lokos.core.events.AbyssControlMenu(this,abyss,eventStaff,hub::open));
+                    getServer().getPluginManager().registerEvents(control,this);
+                    events.setAbyssControl(new pl.lokos.core.events.EventManager.AbyssControl(){
+                        private pl.lokos.core.abyss.NetherAdmissionController gate(org.bukkit.command.CommandSender staff){
+                            var gate=abyss.netherAdmission();
+                            if(gate==null)pl.lokos.core.helpers.Messages.error(staff,"Otchłań nie jest jeszcze gotowa. Spróbuj za chwilę.");
+                            return gate;
+                        }
+                        @Override public void menu(Player staff){control.open(staff);}
+                        @Override public void open(org.bukkit.command.CommandSender staff,java.time.Duration time){
+                            var gate=gate(staff);
+                            if(gate!=null)gate.acknowledge(staff,time==null?gate.mode(pl.lokos.core.abyss.NetherScheduleService.Mode.OPEN):gate.openFor(time));
+                        }
+                        @Override public void close(org.bukkit.command.CommandSender staff){
+                            var gate=gate(staff);
+                            if(gate!=null)gate.acknowledge(staff,gate.closeNow());
+                        }
+                    });
+                }
                 eventHubMenu=hub;
                 if(bankSafe!=null)hub.setBank(bankSafe::nowLines,bankSafe::dayLines);
                 if(sharedMarketMenu!=null&&sharedMarketMenu.orders()!=null){

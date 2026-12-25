@@ -31,7 +31,7 @@ import java.util.function.Predicate;
 
 /** The single, read-only player handbook and first-login welcome. */
 public final class HelpMenu implements Listener, AutoCloseable {
-    private static final int[] TOPIC_SLOTS = {11, 12, 13, 14, 15, 29, 30, 31, 32, 33};
+    static final int[] TOPIC_SLOTS = {10, 12, 14, 16, 19, 21, 23, 25, 28, 30, 32, 34};
     private static final int[] ARTICLE_SLOTS = {10, 12, 14, 16, 28, 30, 32, 34};
     private static final long PACK_WAIT_MS = 15_000;
     private final JavaPlugin plugin;

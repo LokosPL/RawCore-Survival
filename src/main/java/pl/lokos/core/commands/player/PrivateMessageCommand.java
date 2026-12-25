@@ -208,13 +208,15 @@ public final class PrivateMessageCommand implements BasicCommand {
             }
             return;
         }
+        final String letter=chat.pass(sender,clean);
+        if(letter==null)return;
         final int limit=mailboxLimit(sender,ranks);
         String prefix="msg:"+sender.getUniqueId().toString().replace("-","")+":";
         var repository=mailbox.repository();
         repository.countUnreadWithPrefix(target,prefix).thenCompose(waiting->{
             if(waiting>=limit)return CompletableFuture.completedFuture(-1);
             var draft=new pl.lokos.core.mailbox.MailboxEntry.Draft(pl.lokos.core.mailbox.MailboxEntry.Kind.INFO,
-                    prefix+now,"Wiadomość od "+sender.getName(),clean,null,0,now+30L*24*3_600_000L);
+                    prefix+now,"Wiadomość od "+sender.getName(),letter,null,0,now+30L*24*3_600_000L);
             return mailbox.notify(target,draft).thenApply(added->added?waiting+1:-2);
         }).whenComplete((count,error)->{
             if(!plugin.isEnabled())return;
@@ -225,7 +227,7 @@ public final class PrivateMessageCommand implements BasicCommand {
                 if(count==-1){Messages.error(sender,text("msg","Ten gracz ma już od Ciebie {max} nieprzeczytanych wiadomości w skrzynce. Poczekaj, aż je przeczyta.","max",String.valueOf(limit)));return;}
                 if(count<0){Messages.error(sender,text("msg","Nie udało się zostawić wiadomości."));return;}
                 messages.delivered(sender.getUniqueId(),target,System.currentTimeMillis());
-                sender.sendMessage(PrivateMessageStyle.sent(CoreSounds.packLoaded(sender),targetName,clean));
+                sender.sendMessage(PrivateMessageStyle.sent(CoreSounds.packLoaded(sender),targetName,letter));
                 sender.sendMessage(PrivateMessageStyle.offlineNote(targetName,count,limit));
                 chime(sender,CoreSounds.MSG_SEND,0.6f);
             });
@@ -288,7 +290,8 @@ public final class PrivateMessageCommand implements BasicCommand {
             return;
         }
         // Nie interpretujemy kolorów, komend ani MiniMessage podanych przez gracza.
-        String clean=message.replace('\n',' ').replace('\r',' ');
+        String clean=chat.pass(sender,message.replace('\n',' ').replace('\r',' '));
+        if(clean==null)return;
         // Each private message stands apart from the chat (empty line above and below).
         sender.sendMessage(net.kyori.adventure.text.Component.empty());
         sender.sendMessage(PrivateMessageStyle.sent(CoreSounds.packLoaded(sender),target.getName(),clean));

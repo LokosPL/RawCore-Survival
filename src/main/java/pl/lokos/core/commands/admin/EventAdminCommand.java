@@ -55,6 +55,7 @@ public final class EventAdminCommand implements BasicCommand {
                 Messages.title(sender,"DOSTĘPNE EVENTY");
                 for(EventType type:EventType.values())
                     Messages.info(sender,"&#70D6E8"+type.id()+" &#A8B7C9» "+type.description());
+                if(canManage(sender))Messages.info(sender,"&#70D6E8otchlan &#A8B7C9» Nether, budowle i Smok. Otworzysz ją: /event otchlan");
                 return;
             }
             // Tryb publiczny nie daje prawa do uruchamiania lub wyłączania eventów.
@@ -77,6 +78,19 @@ public final class EventAdminCommand implements BasicCommand {
                 complete(sender,rotation.cancelSchedule(),"Anulowano zaplanowany event.");
                 return;
             }
+            // The Abyss is not one of the daily events, but it is opened in the same place.
+            boolean abyss=args.length>=2&&ABYSS.contains(args[1].toLowerCase(Locale.ROOT))||args.length==1&&ABYSS.contains(action);
+            if(abyss){
+                var control=service.abyssControl();
+                if(control==null)throw new IllegalArgumentException("Otchłań nie jest jeszcze gotowa.");
+                if(action.equals("wlacz")&&args.length==3){
+                    if(args[2].equalsIgnoreCase("bezkonca"))control.open(sender,null);
+                    else control.open(sender,java.time.Duration.ofSeconds(StaffParsers.duration(args[2],24*3600)));
+                }else if((action.equals("zakoncz")||action.equals("zakończ"))&&args.length==2)control.close(sender);
+                else if(sender instanceof Player player)control.menu(player);
+                else Messages.info(sender,"Użycie: /event wlacz otchlan <30m|1h|2h|4h|bezkonca> albo /event zakoncz otchlan");
+                return;
+            }
             if((args.length==3||args.length==4)&&action.equals("wlacz")){
                 EventType type=EventType.parse(args[1]);
                 if(type==null)throw new IllegalArgumentException("Nieznany event. Wpisz /event lista.");
@@ -96,6 +110,7 @@ public final class EventAdminCommand implements BasicCommand {
             help(sender);
         }catch(IllegalArgumentException error){Messages.error(sender,error.getMessage());}
     }
+    private static final Set<String> ABYSS=Set.of("otchlan","otchłań","nether");
     private void help(CommandSender sender){
         Messages.title(sender,"WYDARZENIA");
         Messages.info(sender,"&#70D6E8/event gui &#A8B7C9» Panel wydarzeń");
@@ -104,6 +119,9 @@ public final class EventAdminCommand implements BasicCommand {
         Messages.info(sender,"&#70D6E8/event wlacz <tryb> <30m|2h|1d> [x1|x1.5|x2|x3]");
         Messages.info(sender,"&#A8B7C9Mnożnik działa tylko podczas eventu na punkty za aktywność.");
         Messages.info(sender,"&#70D6E8/event zakoncz [sezon] &#A8B7C9» Zatrzymaj event lub sezon");
+        Messages.info(sender,"&#70D6E8/event otchlan &#A8B7C9» Otwórz lub zamknij Otchłań i wrota Endu");
+        Messages.info(sender,"&#70D6E8/event wlacz otchlan <30m|1h|2h|4h|bezkonca> &#A8B7C9» Potem wraca do planu");
+        Messages.info(sender,"&#70D6E8/event zakoncz otchlan &#A8B7C9» Zamknij ją teraz");
         Messages.info(sender,"&#70D6E8/event ekonomia &#A8B7C9» Audyt emisji nagród z 3 źródeł");
         Messages.info(sender,"&#70D6E8/event zaplanuj <event> <za_minuty> <30m|1h|2h>");
         Messages.info(sender,"&#70D6E8/event odwolaj &#A8B7C9» Anuluj przyszły event");
@@ -127,10 +145,13 @@ public final class EventAdminCommand implements BasicCommand {
         List<String> result=new ArrayList<>();
         if(args.length==1){
             result.addAll(List.of("gui","status","lista"));
-            if(canManage(source.getSender()))result.addAll(List.of("wlacz","zakoncz","zaplanuj","odwolaj","ekonomia"));
+            if(canManage(source.getSender()))result.addAll(List.of("wlacz","zakoncz","otchlan","zaplanuj","odwolaj","ekonomia"));
         }
         else if(!canManage(source.getSender()))return List.of();
-        else if(args.length==2&&args[0].equalsIgnoreCase("wlacz"))result.addAll(EventType.names());
+        else if(args.length==2&&args[0].equalsIgnoreCase("wlacz")){result.addAll(EventType.names());result.add("otchlan");}
+        else if(args.length==2&&args[0].equalsIgnoreCase("zakoncz"))result.addAll(List.of("sezon","otchlan"));
+        else if(args.length==3&&args[0].equalsIgnoreCase("wlacz")&&args[1].equalsIgnoreCase("otchlan"))
+            result.addAll(List.of("30m","1h","2h","4h","bezkonca"));
         else if(args.length==2&&args[0].equalsIgnoreCase("zaplanuj"))
             result.addAll(EventType.names());
         else if(args.length==3&&args[0].equalsIgnoreCase("wlacz"))

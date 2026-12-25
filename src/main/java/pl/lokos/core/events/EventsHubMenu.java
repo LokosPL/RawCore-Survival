@@ -35,7 +35,7 @@ import java.util.function.Consumer;
 /** Full committed month, paged by week; three short information cards for every day. */
 public final class EventsHubMenu implements Listener, AutoCloseable {
     private static final int CURRENT=4, NOW=40, CLOSE=53;
-    private static final int PREV_MONTH=45, PREV_WEEK=46, TODAY=49, NEXT_WEEK=50, NEXT_MONTH=51;
+    private static final int PREV_MONTH=45, PREV_WEEK=46, TODAY=49, NEXT_WEEK=50, NEXT_MONTH=51, ABYSS=52;
     private static final int[] DAYS={10,11,12,13,14,15,16};
     private static final int[] NIGHTS={19,20,21,22,23,24,25};
     private static final int[] WORLDS={28,29,30,31,32,33,34};
@@ -49,7 +49,7 @@ public final class EventsHubMenu implements Listener, AutoCloseable {
         Inventory inventory;
         YearMonth month;
         int page;
-        boolean followCurrentMonth=true;
+        boolean followCurrentMonth=true,staff;
         long renderedBucket=-1,revision;
         Holder(UUID viewer,LocalDate today){
             this.viewer=viewer;month=YearMonth.from(today);page=EventMonthWeeks.page(month,today);
@@ -74,6 +74,10 @@ public final class EventsHubMenu implements Listener, AutoCloseable {
         bankNow=now==null?List::of:now;bankDay=day==null?d->List.of():day;
     }
 
+    private java.util.function.Predicate<Player> staff=player->false;
+    /** Who may start events: they also get the button that opens the Abyss. */
+    public void setStaff(java.util.function.Predicate<Player> allowed){staff=java.util.Objects.requireNonNull(allowed);}
+
     /** Compatibility with startup wiring; the calendar never executes a market shortcut. */
     public void setDemand(Consumer<Player> opener){}
 
@@ -83,6 +87,7 @@ public final class EventsHubMenu implements Listener, AutoCloseable {
         holder.inventory=Bukkit.createInventory(holder,54,Colors.guiTitle(
                 pl.lokos.core.helpers.UiTextFormatter.inventoryTitle(HEAD+"&lWYDARZENIA")));
         ProfileGuiStyle.fill(holder.inventory);
+        holder.staff=staff.test(player);
         publish(holder.month);
         render(holder,System.currentTimeMillis());
         GuiSoundService.play(player,GuiSoundService.Cue.OPEN);
@@ -182,6 +187,11 @@ public final class EventsHubMenu implements Listener, AutoCloseable {
             LocalDate date=LocalDate.now(SeasonCalendar.ZONE);
             move(holder,YearMonth.from(date),EventMonthWeeks.page(YearMonth.from(date),date),true);
         });
+        if(holder.staff&&events.abyssControl()!=null){
+            inv.setItem(ABYSS,GuiTheme.action(Material.CRYING_OBSIDIAN,HEAD+"Otwórz Otchłań",
+                    TEXT+"Tylko dla administracji.",TEXT+"Otwórz lub zamknij Nether i wrota Endu ze Smokiem."));
+            holder.actions.put(ABYSS,p->{if(staff.test(p))events.abyssControl().menu(p);});
+        }
         inv.setItem(CLOSE,GuiTheme.action(Material.BARRIER,HEAD+"Zamknij"));
         holder.actions.put(CLOSE,Player::closeInventory);
     }

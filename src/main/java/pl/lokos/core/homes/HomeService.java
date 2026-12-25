@@ -26,7 +26,7 @@ public final class HomeService implements Listener,AutoCloseable {
     private pl.lokos.core.config.CoreConfig.Regions travelSettings=new pl.lokos.core.config.CoreConfig.Regions();
     public void configureTravel(pl.lokos.core.config.CoreConfig.Regions settings,java.util.function.Predicate<Location> locations){travelSettings=Objects.requireNonNull(settings);locationAllowed=Objects.requireNonNull(locations);}
     private final Set<UUID> saving=new HashSet<>();private final Map<UUID,Travel> pending=new HashMap<>();private boolean closed;
-    private static final class Travel{final Player player;final Location origin;final Home home;BukkitTask task;int remaining=5;boolean arriving;Travel(Player player,Home home){this.player=player;this.home=home;origin=player.getLocation().clone();}}
+    private static final class Travel{final Player player;final long started=System.currentTimeMillis();Location origin;final Home home;BukkitTask task;int remaining=5;boolean arriving;Travel(Player player,Home home){this.player=player;this.home=home;origin=player.getLocation().clone();}}
     private static final class Menu implements InventoryHolder{final UUID owner;final Map<Integer,Runnable> actions=new HashMap<>();Inventory inv;Menu(UUID id){owner=id;}public Inventory getInventory(){return inv;}}
     public HomeService(JavaPlugin plugin,DatabaseExecutor db,RankManager ranks,RegionManager regions,PlotsManager plots,CombatManager combat,Predicate<Player> allowed){this.plugin=plugin;repository=new HomeRepository(db);this.ranks=ranks;this.regions=regions;this.plots=plots;this.combat=combat;this.allowed=allowed;}
     private boolean access(Player p){return !closed&&p.isOnline()&&!p.isDead()&&pl.lokos.core.security.GameplayAccess.allModes(p)&&allowed.test(p)&&!combat.tagged(p.getUniqueId(),System.currentTimeMillis());}
@@ -35,11 +35,29 @@ public final class HomeService implements Listener,AutoCloseable {
     private boolean premium(Player p){return limit(p)>1;}
     private void main(Runnable r){if(!closed&&plugin.isEnabled())Bukkit.getScheduler().runTask(plugin,()->{if(!closed)r.run();});}
     private void error(Player p,Throwable error){if(error instanceof pl.lokos.core.premium.PremiumRequirement.Required required){required.requirement().tell(p);return;}if(p.isOnline())Messages.error(p,error instanceof IllegalArgumentException?error.getMessage():"Nie udało się odczytać lub zapisać domów. Spróbuj ponownie.");}
-    private boolean permitted(Player p,Location at){
-        if(at.getWorld()==null||at.getWorld().getEnvironment()!=World.Environment.NORMAL||!at.getWorld().getWorldBorder().isInside(at)||!locationAllowed.test(at))return false;
-        var region=regions.at(at);if(region!=null&&!regions.canEnter(p,region))return false;
+    /** Why a home may not be there, or null when it may. */
+    private String refusal(Player p,Location at){
+        if(at.getWorld()==null||at.getWorld().getEnvironment()!=World.Environment.NORMAL)return "Dom ustawisz tylko w zwykłym świecie, nie w Netherze ani w Endzie.";
+        if(!at.getWorld().getWorldBorder().isInside(at))return "To miejsce jest za granicą mapy.";
+        if(!locationAllowed.test(at))return "To miejsce jest na spawnie, tuż obok niego albo przy granicy mapy. Odejdź dalej.";
+        var region=regions.at(at);if(region!=null&&!regions.canEnter(p,region))return "Nie masz wstępu na ten teren.";
         // Personal homes cannot be used to bypass somebody else's plot boundary.
-        var plot=plots.at(at);return plot==null||plot.memberOrOwner(p.getUniqueId());
+        var plot=plots.at(at);return plot==null||plot.memberOrOwner(p.getUniqueId())?null:"To cudza działka. Dom ustawisz na swojej działce albo w dziczy.";
+    }
+    private boolean permitted(Player p,Location at){return refusal(p,at)==null;}
+    /** Steps, jumps and sitting down are not a journey; walking away is. */
+    static boolean movedAway(double dx,double dy,double dz){return dx*dx+dz*dz>.5||Math.abs(dy)>1.6;}
+    private static boolean movedAway(Location from,Location to){
+        return from.getWorld()!=to.getWorld()||movedAway(to.getX()-from.getX(),to.getY()-from.getY(),to.getZ()-from.getZ());
+    }
+    private static String place(Home h){return "X: "+(int)Math.floor(h.x())+", Y: "+(int)Math.floor(h.y())+", Z: "+(int)Math.floor(h.z());}
+    static String trouble(SafeLanding.Problem problem,String place,String name){
+        String next=" Miejsce: "+place+". Dojdź tam i popraw je albo ustaw dom na nowo: /ustawdom "+name+".";
+        return switch(problem){
+            case DANGER->"Przy domu jest lawa, ogień albo coś, co rani."+next;
+            case NO_FLOOR->"Pod domem nie ma podłogi."+next;
+            default->"Dom jest zabudowany, nie ma gdzie stanąć."+next;
+        };
     }
     private volatile java.util.function.Consumer<Player> homeSaved=player->{};
     /** Called on the main thread after a home is saved (first-hour path). */
@@ -60,10 +78,17 @@ public final class HomeService implements Listener,AutoCloseable {
     }
     public void set(Player p,String name){
         if(!access(p)){Messages.info(p,"Dom ustawisz po zalogowaniu i poza walką.");return;}HomeRepository.key(name);
-        Location at=p.getLocation().clone();if(!permitted(p,at)){Messages.error(p,"Nie możesz ustawić domu w tym miejscu.");return;}
-        if(!saving.add(p.getUniqueId()))return;boolean premium=premium(p);
+        Location here=p.getLocation().clone();String refused=refusal(p,here);if(refused!=null){Messages.error(p,refused);return;}
+        // Set in a jump or on the edge of a block: the saved point is the ground the player really comes back to.
+        Location at=SafeLanding.find(here,near->permitted(p,near));
+        if(at==null){Messages.error(p,switch(SafeLanding.check(here)){
+            case DANGER->"Tu nie ustawisz domu: obok jest lawa, ogień albo coś, co rani.";
+            case NO_FLOOR->"Tu nie ustawisz domu: pod Tobą nie ma podłogi. Stań na bloku.";
+            default->"Tu nie ustawisz domu: jest za ciasno. Stań tam, gdzie są 2 wolne bloki w górę.";});return;}
+        if(!saving.add(p.getUniqueId())){Messages.info(p,"Poprzedni zapis domu jeszcze trwa. Spróbuj za chwilę.");return;}boolean premium=premium(p);
+        boolean moved=names(p.getUniqueId()).stream().anyMatch(old->HomeRepository.key(old).equals(HomeRepository.key(name)));
         repository.save(p.getUniqueId(),name,at.getWorld().getUID(),at.getX(),at.getY(),at.getZ(),at.getYaw(),at.getPitch(),premium).whenComplete((homes,e)->main(()->{if(e==null)remember(p.getUniqueId(),homes);
-            saving.remove(p.getUniqueId());if(e!=null){error(p,e.getCause()==null?e:e.getCause());return;}if(!p.isOnline())return;Messages.success(p,"Zapisano dom „"+name+"”. /dom • teleportacja.");homeSaved.accept(p);
+            saving.remove(p.getUniqueId());if(e!=null){error(p,e.getCause()==null?e:e.getCause());return;}if(!p.isOnline())return;Messages.success(p,(moved?"Przestawiono dom „":"Zapisano dom „")+name+"”. Wrócisz tu komendą /dom"+(limit(p)>1?" "+name:"")+".");homeSaved.accept(p);
         }));
     }
     public void open(Player p,String name){
@@ -97,29 +122,49 @@ public final class HomeService implements Listener,AutoCloseable {
     private void start(Player p,Home h){
         if(!access(p)||!h.owner().equals(p.getUniqueId()))return;if(h.slot()>limit(p)){pl.lokos.core.premium.PremiumRequirement.HOMES.tell(p);return;}
         World world=Bukkit.getWorld(h.world());Location target=world==null?null:new Location(world,h.x(),h.y(),h.z(),h.yaw(),h.pitch());
-        if(target==null||!permitted(p,target)){Messages.error(p,"Ten dom jest teraz niedostępny.");return;}
+        if(target==null){Messages.error(p,"Świat, w którym był dom „"+h.name()+"”, już nie istnieje. Ustaw dom na nowo: /ustawdom "+h.name()+".");return;}
+        String refused=refusal(p,target);if(refused!=null){Messages.error(p,"Nie wrócisz do domu „"+h.name()+"”. "+refused);return;}
         cancel(p,false);p.closeInventory();Travel t=new Travel(p,h);t.remaining=travelSettings.teleportSeconds();pending.put(p.getUniqueId(),t);
         TeleportTitles.begin(p,"Dom • "+h.name(),t.remaining==0);
         t.task=Bukkit.getScheduler().runTaskTimer(plugin,()->{
             if(pending.get(p.getUniqueId())!=t)return;
-            if(!access(p)||p.getWorld()!=t.origin.getWorld()||p.getLocation().distanceSquared(t.origin)>.3||h.slot()>limit(p)){cancel(p,true);return;}
-            if(t.remaining--<=0){t.task.cancel();world.getChunkAtAsync(target.getBlockX()>>4,target.getBlockZ()>>4).whenComplete((chunk,e)->main(()->{
+            if(!access(p)||h.slot()>limit(p)){stop(p,"Teleport przerwany","Teleport do domu przerwany: trwa walka albo nie możesz się teraz teleportować.");return;}
+            if(movedAway(t.origin,p.getLocation())){stop(p,"Poruszyłeś się",MOVED);return;}
+            if(t.remaining--<=0){t.task.cancel();chunks(world,target).whenComplete((ignored,e)->main(()->{
                 if(pending.get(p.getUniqueId())!=t)return;
-                if(e!=null||!access(p)||p.getWorld()!=t.origin.getWorld()||p.getLocation().distanceSquared(t.origin)>.3||h.slot()>limit(p)||!permitted(p,target)||!safe(target)){cancel(p,false);TeleportTitles.cancelled(p,"Dom jest niedostępny lub zmieniono pozycję");Messages.error(p,"Nie można bezpiecznie teleportować do domu. Ustaw punkt ponownie.");return;}
-                t.arriving=true;pl.lokos.core.helpers.CrossWorldTeleport.prepare(p,target);p.teleportAsync(target).whenComplete((done,error)->main(()->{if(pending.remove(p.getUniqueId(),t)&&p.isOnline()){if(error==null&&Boolean.TRUE.equals(done)){TeleportTitles.success(p,"Dom",h.name());Messages.success(p,"Witaj w domu „"+h.name()+"”!");p.playSound(p.getLocation(),Sound.ENTITY_ENDERMAN_TELEPORT,SoundCategory.MASTER,.65f,1.2f);p.getWorld().spawnParticle(Particle.PORTAL,p.getLocation().add(0,1,0),28,.35,.6,.35,.08);}else {TeleportTitles.cancelled(p,"Teleportacja nie powiodła się");Messages.error(p,"Teleportacja do domu nie powiodła się.");}}}));
+                if(!access(p)||h.slot()>limit(p)){stop(p,"Teleport przerwany","Teleport do domu przerwany: trwa walka albo nie możesz się teraz teleportować.");return;}
+                if(movedAway(t.origin,p.getLocation())){stop(p,"Poruszyłeś się",MOVED);return;}
+                if(e!=null){stop(p,"Teleport przerwany","Nie udało się wczytać okolicy domu. Spróbuj jeszcze raz.");return;}
+                String changed=refusal(p,target);if(changed!=null){stop(p,"Dom niedostępny","Nie wrócisz do domu „"+h.name()+"”. "+changed);return;}
+                Location landing=SafeLanding.find(target,near->permitted(p,near));
+                if(landing==null){stop(p,"Dom niedostępny",trouble(SafeLanding.check(target),place(h),h.name()));return;}
+                boolean aside=landing.distanceSquared(target)>.8;
+                t.arriving=true;pl.lokos.core.helpers.CrossWorldTeleport.prepare(p,landing);p.teleportAsync(landing).whenComplete((done,error)->main(()->{if(pending.remove(p.getUniqueId(),t)&&p.isOnline()){if(error==null&&Boolean.TRUE.equals(done)){TeleportTitles.success(p,"Dom",h.name());Messages.success(p,"Witaj w domu „"+h.name()+"”!");if(aside)Messages.info(p,"Punkt domu jest zasłonięty, więc stoisz tuż obok. Poprawisz go komendą /ustawdom "+h.name()+".");p.playSound(p.getLocation(),Sound.ENTITY_ENDERMAN_TELEPORT,SoundCategory.MASTER,.65f,1.2f);p.getWorld().spawnParticle(Particle.PORTAL,p.getLocation().add(0,1,0),28,.35,.6,.35,.08);}else {TeleportTitles.cancelled(p,"Teleportacja nie powiodła się");Messages.error(p,"Teleportacja do domu nie powiodła się.");}}}));
             }));return;}
             TeleportTitles.countdown(p,"Dom • "+h.name(),t.remaining+1);
             p.playSound(p.getLocation(),Sound.BLOCK_NOTE_BLOCK_HAT,SoundCategory.MASTER,.4f,1.2f);
         },0,20);
     }
-    private boolean safe(Location at){
-        Set<Material> danger=Set.of(Material.LAVA,Material.FIRE,Material.SOUL_FIRE,Material.CACTUS,Material.MAGMA_BLOCK,Material.CAMPFIRE,Material.SOUL_CAMPFIRE,Material.SWEET_BERRY_BUSH,Material.POWDER_SNOW);
-        if(at.getY()<=at.getWorld().getMinHeight()||at.getY()>=at.getWorld().getMaxHeight()-1)return false;
-        var feet=at.getBlock();var head=at.clone().add(0,1,0).getBlock();var floor=at.clone().add(0,-1,0).getBlock();
-        return feet.isPassable()&&head.isPassable()&&!feet.isLiquid()&&!head.isLiquid()&&floor.getType().isSolid()&&!danger.contains(feet.getType())&&!danger.contains(head.getType())&&!danger.contains(floor.getType());
+    private static final String MOVED="Poruszyłeś się, więc teleport został przerwany. Wpisz /dom i stój w miejscu do końca odliczania.";
+    private void stop(Player p,String title,String why){
+        cancel(p,false);
+        if(!p.isOnline())return;
+        TeleportTitles.cancelled(p,title);Messages.error(p,why);
     }
-    private void cancel(Player p,boolean notify){Travel t=pending.remove(p.getUniqueId());if(t!=null){if(t.task!=null)t.task.cancel();if(notify&&p.isOnline())TeleportTitles.cancelled(p,"Poruszyłeś się lub podróż przerwana");}}
-    @EventHandler public void move(PlayerMoveEvent e){Travel t=pending.get(e.getPlayer().getUniqueId());if(t!=null&&!t.arriving&&e.getTo()!=null&&(e.getTo().getWorld()!=t.origin.getWorld()||e.getTo().distanceSquared(t.origin)>.3))cancel(e.getPlayer(),true);}
+    /** The chunks a player may land in: the home itself and the two blocks around it. */
+    private static java.util.concurrent.CompletableFuture<Void> chunks(World world,Location target){
+        var loads=new LinkedHashMap<Long,java.util.concurrent.CompletableFuture<?>>();
+        for(int dx=-3;dx<=3;dx+=3)for(int dz=-3;dz<=3;dz+=3){
+            int x=target.getBlockX()+dx>>4,z=target.getBlockZ()+dz>>4;
+            loads.computeIfAbsent(((long)x<<32)^(z&0xffffffffL),key->world.getChunkAtAsync(x,z));
+        }
+        return java.util.concurrent.CompletableFuture.allOf(loads.values().toArray(java.util.concurrent.CompletableFuture[]::new));
+    }
+    private void cancel(Player p,boolean notify){Travel t=pending.remove(p.getUniqueId());if(t!=null){if(t.task!=null)t.task.cancel();if(notify&&p.isOnline()){TeleportTitles.cancelled(p,"Poruszyłeś się");Messages.error(p,MOVED);}}}
+    @EventHandler public void move(PlayerMoveEvent e){Travel t=pending.get(e.getPlayer().getUniqueId());if(t==null||t.arriving||e.getTo()==null)return;
+        // The last steps before the player stopped to type the command do not count.
+        if(System.currentTimeMillis()-t.started<700&&e.getTo().getWorld()==t.origin.getWorld()){t.origin=e.getTo().clone();return;}
+        if(movedAway(t.origin,e.getTo()))cancel(e.getPlayer(),true);}
     @EventHandler public void teleport(PlayerTeleportEvent e){Travel t=pending.get(e.getPlayer().getUniqueId());if(t!=null&&!t.arriving)cancel(e.getPlayer(),false);}
     @EventHandler public void quit(PlayerQuitEvent e){cancel(e.getPlayer(),false);saving.remove(e.getPlayer().getUniqueId());names.remove(e.getPlayer().getUniqueId());}
     @EventHandler(priority=EventPriority.HIGHEST) public void click(InventoryClickEvent e){if(!(e.getView().getTopInventory().getHolder() instanceof Menu m))return;e.setCancelled(true);if(!(e.getWhoClicked() instanceof Player p)||!m.owner.equals(p.getUniqueId())||e.getClickedInventory()!=m.inv||!access(p)||!GuiInteractionPolicy.actionWithShift(e.getRawSlot(),m.inv.getSize(),e.getClick(),e.getCursor()==null||e.getCursor().getType().isAir()))return;Runnable action=m.actions.get(e.isShiftClick()?-e.getRawSlot():e.getRawSlot());if(action!=null)main(()->{if(access(p)&&p.getOpenInventory().getTopInventory()==m.inv)action.run();});}
