@@ -265,8 +265,8 @@ public final class RaidService implements Listener {
         if (thiefBlock != null) return thiefBlock;
         if (byPlot.containsKey(plot.id())) return "Ktoś już włamuje się do tej działki.";
         if (byThief.containsKey(id) || starting.contains(id)) return "Już otwierasz jeden zamek.";
-        if (RaidRules.loot(plot.warehouse(), raid.guard()).isEmpty())
-            return "Magazyn tej działki jest prawie pusty (ma mniej niż " + RaidRules.MIN_STOCK + " szt. jednego surowca). Wytrych by się zmarnował.";
+        if (RaidRules.loot(plot.warehouse(), raid.guard(), RaidRules.raidsToday(raid, now)).isEmpty())
+            return "W magazynie tej działki jest teraz za mało surowców, aby coś zabrać. Wytrych by się zmarnował.";
         if (economy.money(id) < RaidRules.BAIL_CENTS)
             return "Potrzebujesz " + EconomyManager.format(RaidRules.BAIL_CENTS) + " kaucji. Wróci do Ciebie, jeśli się uda.";
         return null;
@@ -578,8 +578,9 @@ public final class RaidService implements Listener {
 
     private void win(Session s, Player player) {
         long now = System.currentTimeMillis();
+        int already = RaidRules.raidsToday(state().plot(s.plotId), now);
         plots.plunder(s.plotId, warehouse -> {
-            Map<String, Integer> loot = new LinkedHashMap<>(RaidRules.loot(warehouse, s.guard));
+            Map<String, Integer> loot = new LinkedHashMap<>(RaidRules.loot(warehouse, s.guard, already));
             loot.keySet().removeIf(key -> {
                 Material material = Material.matchMaterial(key);
                 return material == null || !material.isItem() || material.isAir();
@@ -607,9 +608,12 @@ public final class RaidService implements Listener {
             if (player != null && player.isOnline()) deliver(player, loot);
             else plugin.getLogger().severe("Napad: gracz " + s.thief + " wyszedł przed odbiorem łupu " + loot + " z działki " + s.plotId);
             broadcast(pl.lokos.core.helpers.ChatCard.ALERT, "Udany napad", s.thiefName, "Okradziony magazyn gracza &#FFE47A" + s.ownerName,
-                    "Ta działka ma teraz spokój przez &#FFE47A" + (RaidRules.PLOT_COOLDOWN / RaidRules.HOUR) + " h");
+                    "Ta działka ma teraz spokój przez &#FFE47A" + RaidRules.restText());
             tellMembers(s, "&#FF727F⚠ " + s.thiefName + " okradł magazyn Twojej działki! Zabrał: " + describe(loot)
-                    + ". Przez " + (RaidRules.PLOT_COOLDOWN / RaidRules.HOUR) + " h nikt nie może jej znów okraść. Wzmocnij zamek Pieczęciami Strażnika: /napad.");
+                    + ". Przez " + RaidRules.restText() + " nikt nie może jej znów okraść. "
+                    + (already + 1 >= RaidRules.MAX_PER_PLOT_DAY ? "To był ostatni możliwy napad dzisiaj. "
+                    : "Następny napad dziś zabierze już tylko " + RaidRules.repeatPercent(already + 1) + "% tego co pierwszy. ")
+                    + "Wzmocnij zamek Pieczęciami Strażnika: /napad.");
         }));
     }
 
@@ -723,7 +727,7 @@ public final class RaidService implements Listener {
     static String describe(Map<String, Integer> loot) {
         List<String> parts = new ArrayList<>();
         for (var entry : loot.entrySet())
-            parts.add(entry.getValue() + "× " + entry.getKey().toLowerCase(java.util.Locale.ROOT).replace('_', ' '));
+            parts.add(entry.getValue() + "× " + pl.lokos.core.market.MarketMaterialNames.name(entry.getKey()));
         return String.join(", ", parts);
     }
 

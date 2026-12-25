@@ -97,7 +97,7 @@ public final class RaidUpgradesPanel implements PlotsManager.RaidUpgrades {
         long left = raid.lastRaid() == 0 ? 0 : RaidRules.PLOT_COOLDOWN - (now - raid.lastRaid());
         return left > 0 && now >= raid.lastRaid()
                 ? "&#FF727FPo napadzie odpoczywasz jeszcze &f" + RaidRules.hours(left) + "&#FF727F - nikt Cię nie okradnie."
-                : "&7Po udanym napadzie działka odpoczywa &f" + (RaidRules.PLOT_COOLDOWN / RaidRules.HOUR) + " h&7.";
+                : "&7Po napadzie odpoczywa &f" + RaidRules.restText() + "&7. Najwyżej &f" + RaidRules.MAX_PER_PLOT_DAY + " &7napady dziennie, każdy zabiera mniej.";
     }
 
     static String percent(int guard) {

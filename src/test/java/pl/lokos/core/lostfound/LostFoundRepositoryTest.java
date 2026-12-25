@@ -304,6 +304,36 @@ class LostFoundRepositoryTest {
         assertEquals(Set.of(entity,deposit),repository.captured(List.of(entity,deposit)).join());
     }
 
+    private long finds(UUID who){return db.query(c->{try(var p=c.prepareStatement("SELECT trash_items FROM core_player_career_stats WHERE player_uuid=?")){
+        p.setString(1,who.toString());try(var r=p.executeQuery()){return r.next()?r.getLong(1):0L;}}}).join();}
+    private UUID find(UUID id,String name,long now,int count,int take){return repository.take(id,player,name,now,count,take,new byte[]{9}).join();}
+    @Test void onlyThingsFromTheGroundCountInTheRankingOfFinds(){
+        String key="d".repeat(64);
+        repository.captureBatch(List.of(new LostFoundRepository.Candidate(entity,new byte[]{1},"Iron",20,1,key,64)),100).join();
+        UUID gift=UUID.randomUUID();
+        repository.reserveDeposit(player,gift,new byte[]{1},"Iron",30,2,key,64,100).join();
+        assertTrue(repository.publishDeposit(player,gift).join());
+        assertEquals(50,repository.page(0).join().getFirst().amount(),"jeden wspólny stos");
+        assertNotNull(find(entity,"Kasia",3,50,25));
+        assertEquals(0,finds(player),"najpierw wychodzi to, co ktoś sam włożył");
+        assertNotNull(find(entity,"Kasia",4,25,25));
+        assertEquals(20,finds(player));
+        UUID alone=UUID.randomUUID();
+        repository.reserveDeposit(player,alone,new byte[]{1},"Sword",1,5,"",1,100).join();
+        repository.publishDeposit(player,alone).join();
+        assertNotNull(find(alone,"Kasia",6,1,1));
+        assertEquals(20,finds(player));
+    }
+    @Test void aDayHasALimitAndTheNextOneStartsFresh(){
+        long day=1_800_000_000_000L;int stacks=pl.lokos.core.rankings.TrashFinds.DAILY/50+3;
+        for(int i=0;i<stacks;i++){UUID id=UUID.randomUUID();repository.capture(id,new byte[]{1},"Iron",50,day,100).join();assertNotNull(find(id,"Kasia",day,50,50));}
+        assertEquals(pl.lokos.core.rankings.TrashFinds.DAILY,finds(player));
+        UUID next=UUID.randomUUID();repository.capture(next,new byte[]{1},"Iron",7,day,100).join();
+        assertNotNull(find(next,"Kasia",day+86_400_000L,7,7));
+        assertEquals(pl.lokos.core.rankings.TrashFinds.DAILY+7,finds(player));
+        var top=db.query(c->pl.lokos.core.rankings.TopRankingsQuery.fetchSnapshot(c,"smieci")).join();
+        assertTrue(top.size()<=1,"ranking czyta się bez błędu");
+    }
     @Test void sitesPersistAndDuplicateCoordinatesAreRejectedWithoutDeletingLoot(){
         var site=new LostFoundRepository.Site(UUID.randomUUID(),UUID.randomUUID(),10,64,20);
         repository.place(site).join();assertEquals(List.of(site),new LostFoundRepository(db).sites().join());

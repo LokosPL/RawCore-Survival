@@ -57,7 +57,7 @@ public final class RaidMenu implements Listener {
     private void render(Player player, Inventory inventory) {
         ProfileGuiStyle.fill(inventory);
         long now = System.currentTimeMillis();
-        PlotsState.Plot plot = raids.plots().owned(player);
+        PlotsState.Plot plot = raids.plots().memberPlot(player);
         if (plot != null) {
             RaidState.Plot raid = raids.state().plot(plot.id()).settled(now);
             int guard = raid.guard();
@@ -66,6 +66,7 @@ public final class RaidMenu implements Listener {
                     "&7Łup z udanego napadu: &f" + RaidUpgradesPanel.percent(guard) + " &7surowców z magazynu",
                     "&7Zamek złodzieja: &f" + RaidRules.pins(guard) + " zapadek&7, strefa &f" + RaidRules.zoneWidth(guard) + "&7, &f" + RaidRules.timeLimitSeconds(guard) + " s",
                     RaidUpgradesPanel.rest(raid, now),
+                    "&7Dziś okradziono ją: &f" + RaidRules.raidsToday(raid, now) + "/" + RaidRules.MAX_PER_PLOT_DAY,
                     "&8Wyższy poziom utrudnia włamanie.",
                     "&#70D6E8» Kliknij, aby otworzyć Ulepszenia działki."));
             inventory.setItem(WINDOW, GuiTheme.action(Material.CLOCK, "&#FFE47AOkno napadów: " + RaidRules.windowText(start),
@@ -78,14 +79,17 @@ public final class RaidMenu implements Listener {
                     "&7Po założeniu działki wzmocnisz tu w panelu",
                     "&7działki zamek swojego rdzenia Pieczęciami Strażnika."));
             inventory.setItem(WINDOW, GuiTheme.button(Material.CLOCK, "&#FFE47AOkno napadów",
-                    "&7Domyślnie: &f" + RaidRules.windowText(RaidRules.DEFAULT_START) + "&7. Właściciel działki może je zmienić w panelu działki."));
+                    "&7Domyślnie: &f" + RaidRules.windowText(RaidRules.DEFAULT_START) + "&7. Właściciel albo zarządca może je zmienić w panelu działki."));
         }
         inventory.setItem(RULES, GuiTheme.button(Material.WRITABLE_BOOK, "&#70D6E8Jak działa napad?",
                 "&7Stań na terenie &fcudzej&7 działki i kliknij prawym, trzymając wytrych.",
                 "&7Zatrzaskuj zapadki, gdy wskaźnik jest w zielonej strefie.",
                 "&7Sukces: zabierasz część &fmagazynu&7 (nie bloki!).",
                 "&7Porażka: tracisz kaucję " + EconomyManager.format(RaidRules.BAIL_CENTS) + ".",
-                "&7Okradziona działka odpoczywa " + (RaidRules.PLOT_COOLDOWN / RaidRules.HOUR) + " h.",
+                "&7Okradziona działka odpoczywa &f" + RaidRules.restText() + "&7, najwyżej &f" + RaidRules.MAX_PER_PLOT_DAY + " &7napady dziennie.",
+                "&7Drugi napad tego dnia zabiera &f" + RaidRules.repeatPercent(1) + "%&7, trzeci &f" + RaidRules.repeatPercent(2) + "%&7, czwarty &f" + RaidRules.repeatPercent(3) + "% &7łupu.",
+                "&7Tę samą działkę spróbujesz okraść znowu po &f" + RaidRules.hours(RaidRules.SAME_TARGET_COOLDOWN) + "&7.",
+                "&7Zostało Ci dziś włamań: &f" + RaidRules.attemptsLeft(raids.state().thief(player.getUniqueId().toString()), now) + "/" + RaidRules.MAX_ATTEMPTS_PER_THIEF_DAY + "&7. Nowe o północy.",
                 "&7Po " + RaidRules.ALARM_AFTER_SECONDS + " s włącza się alarm u właścicieli.",
                 "&7Nieudany wytrych się psuje."));
         inventory.setItem(LOCKPICK, GuiTheme.button(Material.CRAFTING_TABLE, "&#FF727FWytrych i Pieczęć",
@@ -150,7 +154,7 @@ public final class RaidMenu implements Listener {
         switch (event.getRawSlot()) {
             case GUARD, WINDOW -> {
                 // the upgrades themselves live on the plot's upgrades screen
-                PlotsState.Plot own = raids.plots().owned(player);
+                PlotsState.Plot own = raids.plots().memberPlot(player);
                 if (own != null) Bukkit.getScheduler().runTask(plugin, () -> raids.plots().show(player, own.id(), "upgrades"));
                 return;
             }

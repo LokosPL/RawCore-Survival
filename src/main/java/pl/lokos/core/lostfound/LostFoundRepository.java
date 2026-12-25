@@ -319,6 +319,11 @@ public final class LostFoundRepository {
      */
     public CompletableFuture<UUID> take(UUID entity,UUID player,long now,
                                          int expectedCount,int countToTake,byte[] issuedPayload){
+        return take(entity,player,null,now,expectedCount,countToTake,issuedPayload);
+    }
+    /** @param name whose ranking of finds grows with it; null when nobody's does */
+    public CompletableFuture<UUID> take(UUID entity,UUID player,String name,long now,
+                                         int expectedCount,int countToTake,byte[] issuedPayload){
         Objects.requireNonNull(entity);Objects.requireNonNull(player);
         if(expectedCount==0||expectedCount>99||countToTake>99
                 ||countToTake>0&&issuedPayload==null)
@@ -330,15 +335,15 @@ public final class LostFoundRepository {
             // Acquire SQLite's write reservation before reading. MySQL row
             // locks protect each pooled stack from concurrent clicks/merges.
             if(db.dialect().sqlite())lockCapacity(sql);
-            int stored;String label;byte[] payload;String claimed;int state;
+            int stored,donated;String label;byte[] payload;String claimed;int state;
             try(var p=sql.prepareStatement(
-                    "SELECT item_state,claimed_by,item_payload,item_label,item_amount FROM core_lost_found_items "+
+                    "SELECT item_state,claimed_by,item_payload,item_label,item_amount,donated_amount FROM core_lost_found_items "+
                     "WHERE entity_uuid=?"+lock())){
                 p.setString(1,entity.toString());
                 try(var r=p.executeQuery()){
                     if(!r.next())return null;
                     state=r.getInt(1);claimed=r.getString(2);payload=r.getBytes(3);
-                    label=r.getString(4);stored=r.getInt(5);
+                    label=r.getString(4);stored=r.getInt(5);donated=r.getInt(6);
                 }
             }
             UUID oldDelivery=UUID.nameUUIDFromBytes(
@@ -359,9 +364,9 @@ public final class LostFoundRepository {
                     affected=p.executeUpdate();
                 }
             }else{
-                try(var p=sql.prepareStatement("UPDATE core_lost_found_items SET item_amount=item_amount-? "+
+                try(var p=sql.prepareStatement("UPDATE core_lost_found_items SET item_amount=item_amount-?,donated_amount=? "+
                         "WHERE entity_uuid=? AND item_state=0 AND item_amount=?")){
-                    p.setInt(1,amount);p.setString(2,entity.toString());p.setInt(3,stored);
+                    p.setInt(1,amount);p.setInt(2,Math.max(0,donated-amount));p.setString(3,entity.toString());p.setInt(4,stored);
                     affected=p.executeUpdate();
                 }
             }
@@ -373,6 +378,7 @@ public final class LostFoundRepository {
                 p.setBytes(3,snapshot==null?payload:snapshot);
                 p.setString(4,label);p.setLong(5,now);p.executeUpdate();
             }
+            if(name!=null)pl.lokos.core.rankings.TrashFinds.add(sql,db.dialect().sqlite(),player,name,pl.lokos.core.rankings.TrashFinds.found(amount,donated),now);
             return delivery;
         }));
     }
@@ -445,9 +451,9 @@ public final class LostFoundRepository {
                             int old=r.getInt(2),add=Math.min(remaining,Math.max(0,stackLimit-old));
                             if(add==0)continue;
                             try(var u=sql.prepareStatement(
-                                    "UPDATE core_lost_found_items SET item_amount=? "+
+                                    "UPDATE core_lost_found_items SET item_amount=?,donated_amount=donated_amount+? "+
                                     "WHERE entity_uuid=? AND item_state=0 AND item_amount=?")){
-                                u.setInt(1,old+add);u.setString(2,r.getString(1));u.setInt(3,old);
+                                u.setInt(1,old+add);u.setInt(2,add);u.setString(3,r.getString(1));u.setInt(4,old);
                                 if(u.executeUpdate()!=1)throw new SQLException("Nie scalono stosu.");
                             }
                             remaining-=add;
@@ -457,12 +463,12 @@ public final class LostFoundRepository {
             }
             int state=remaining==0?2:0;
             try(var p=sql.prepareStatement(
-                    "UPDATE core_lost_found_items SET item_state=?,item_amount=?, "+
+                    "UPDATE core_lost_found_items SET item_state=?,item_amount=?,donated_amount=?, "+
                     "item_payload=CASE WHEN ?=2 THEN NULL ELSE item_payload END, "+
                     "claimed_by=NULL,claimed_at=? WHERE entity_uuid=? AND claimed_by=? AND item_state=3")){
-                p.setInt(1,state);p.setInt(2,remaining==0?amount:remaining);
-                p.setInt(3,state);p.setLong(4,System.currentTimeMillis());
-                p.setString(5,depositId.toString());p.setString(6,owner.toString());
+                p.setInt(1,state);p.setInt(2,remaining==0?amount:remaining);p.setInt(3,remaining);
+                p.setInt(4,state);p.setLong(5,System.currentTimeMillis());
+                p.setString(6,depositId.toString());p.setString(7,owner.toString());
                 if(p.executeUpdate()!=1)throw new SQLException("Nie zatwierdzono depozytu.");
             }
             return true;

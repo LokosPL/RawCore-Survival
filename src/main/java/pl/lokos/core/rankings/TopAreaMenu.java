@@ -16,7 +16,7 @@ import java.util.function.Predicate;
 
 /** Administrative item issuance and ordinary, protection-aware block placement. */
 public final class TopAreaMenu implements Listener {
-    private static final int[] SLOTS={10,11,12,13,14,15,16,19,20,21,22,23,24,25,28};
+    private static final int[] SLOTS={10,11,12,13,14,15,16,19,20,21,22,23,24,25,30,32};
     private static final class Screen implements InventoryHolder {
         final UUID owner;String category;Inventory inventory;
         Screen(UUID owner){this.owner=owner;}
