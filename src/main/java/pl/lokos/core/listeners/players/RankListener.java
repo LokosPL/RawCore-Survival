@@ -120,13 +120,17 @@ public final class RankListener implements Listener {
     private volatile java.util.function.Function<UUID,String> voice=id->"";
     /** One line about the voice mod of a player, "" for nothing. */
     public void setVoice(java.util.function.Function<UUID,String> line){voice=java.util.Objects.requireNonNull(line);}
+    private volatile java.util.function.Function<UUID,String> account=id->"";
+    /** One line about the Minecraft account of a player (premium or not), "" for nothing. */
+    public void setAccount(java.util.function.Function<UUID,String> line){account=java.util.Objects.requireNonNull(line);}
     public Component hover(UUID player){
         if(cosmetics!=null&&cosmetics.incognito(player))return Component.empty();
         var rank=ranks.snapshot().forPlayer(player);
         boolean staff=rank!=null&&java.util.Set.of("wlasciciel","właściciel","owner","admin").contains(rank.name().toLowerCase(java.util.Locale.ROOT));
-        String line=voice.apply(player);
+        String line=java.util.stream.Stream.of(account.apply(player),voice.apply(player)).filter(text->text!=null&&!text.isEmpty())
+                .collect(java.util.stream.Collectors.joining("\n"));
         return pl.lokos.core.quests.QuestChat.combine(pl.lokos.core.quests.QuestChat.combine(staff?Component.empty():passHover.apply(player),questHover.apply(player)),
-                line==null||line.isEmpty()?Component.empty():Colors.color(line));
+                line.isEmpty()?Component.empty():Colors.color(line));
     }
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void chat(AsyncChatEvent event) {

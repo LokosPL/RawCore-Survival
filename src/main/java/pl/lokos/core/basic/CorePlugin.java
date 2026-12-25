@@ -1154,7 +1154,7 @@ public final class CorePlugin extends JavaPlugin {
                     getLogger().log(java.util.logging.Level.SEVERE,"Nie uruchomiono lokalnego sprawdzania wejścia na Survival.",unavailable);
                 }
                 if(rankVisuals!=null){
-                    new pl.lokos.core.auth.DiscordBadge(sessionGate::discordBadge,
+                    new pl.lokos.core.auth.AccountBadge(sessionGate::premiumBadge,sessionGate::discordBadge,
                             player->eventResourcePack!=null&&eventResourcePack.modelsReady(player)).bind(rankVisuals);
                     if(networkModeSessions!=null)networkModeSessions.setAccountsChanged(rankVisuals::refresh);
                 }
@@ -2088,6 +2088,7 @@ public final class CorePlugin extends JavaPlugin {
                 });
         if(rankVisuals!=null)pl.lokos.core.voice.VoiceBadge.bind(rankVisuals,voice);
         if(rankListener!=null)rankListener.setVoice(id->pl.lokos.core.voice.VoiceBadge.line(voice,id));
+        if(rankListener!=null&&sessionGate!=null)rankListener.setAccount(id->pl.lokos.core.auth.AccountBadge.line(sessionGate.premiumBadge(id)));
         voice.start();
         java.util.function.Predicate<Player> known=player->sessionGate==null||sessionGate.authenticated(player.getUniqueId());
         commandModules.register(this,"glosowy",pl.lokos.core.voice.VoiceCommand.settings(()->voice,known));
