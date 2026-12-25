@@ -98,8 +98,8 @@ public final class CosmeticService implements Listener {
     /** What the owner sees in own empty armour slots: the hat, then Disco armour. */
     private Map<EquipmentSlot,ItemStack> ownParts(Player p){
         Map<EquipmentSlot,ItemStack> look=new EnumMap<>(EquipmentSlot.class);
-        // A creative client writes its inventory to the server, so a drawn item would become a real one.
-        if(!selfView(p)||p.getGameMode()==org.bukkit.GameMode.CREATIVE||hiddenByVanish.contains(p.getUniqueId())
+        if(!selfView(p)||p.getGameMode()==org.bukkit.GameMode.SPECTATOR||hiddenByVanish.contains(p.getUniqueId())
+                ||tick<creativePause.getOrDefault(p.getUniqueId(),0L)
                 ||!pl.lokos.core.gui.CoreSounds.packLoaded(p))return look;
         Map<Slot,String> state=equipped.getOrDefault(p.getUniqueId(),Map.of());
         if(state.containsKey(Slot.DISCO_ARMOR))look.putAll(discoLook());
@@ -113,8 +113,46 @@ public final class CosmeticService implements Listener {
             look.put(EquipmentSlot.HEAD,drawn);
         }
         var inv=p.getInventory();
-        look.keySet().removeIf(slot->{ItemStack real=inv.getItem(slot);return real!=null&&!real.getType().isAir();});
+        ItemStack helmet=inv.getHelmet();
+        // A creative client could move the drawn helmet and lose the real one, so there only empty slots are drawn.
+        if(hat!=null&&helmet!=null&&!helmet.getType().isAir()&&p.getGameMode()!=org.bukkit.GameMode.CREATIVE){
+            ItemStack worn=hatOver(helmet,look.get(EquipmentSlot.HEAD));
+            look.keySet().removeIf(slot->{ItemStack real=inv.getItem(slot);return real!=null&&!real.getType().isAir();});
+            look.put(EquipmentSlot.HEAD,worn);
+        }else look.keySet().removeIf(slot->{ItemStack real=inv.getItem(slot);return real!=null&&!real.getType().isAir();});
+        for(ItemStack drawn:look.values())drawn.editPersistentDataContainer(data->data.set(drawnKey,PersistentDataType.BYTE,(byte)1));
         return look;
+    }
+    /** The real helmet with everything it does, drawn as the hat: others see the hat on the helmet too. */
+    private ItemStack hatOver(ItemStack helmet,ItemStack hat){
+        ItemStack worn=helmet.clone();
+        ItemMeta meta=worn.getItemMeta(),look=hat.getItemMeta();
+        if(look.hasItemModel())meta.setItemModel(look.getItemModel());
+        else return helmet.clone();
+        var equippable=meta.getEquippable();
+        equippable.setSlot(EquipmentSlot.HEAD);equippable.setModel(null);
+        meta.setEquippable(equippable);
+        List<Component> lore=meta.lore()==null?new ArrayList<>():new ArrayList<>(meta.lore());
+        lore.add(text("&#BBC8D7Twój hełm działa normalnie."));
+        lore.add(text("&#BBC8D7Czapka z garderoby zasłania tylko jego wygląd."));
+        meta.lore(lore);
+        worn.setItemMeta(meta);
+        return worn;
+    }
+    /** Marks everything that exists only on the owner's screen. */
+    private final NamespacedKey drawnKey;
+    /** The creative window is open somewhere: the drawn hat waits, so that it does not blink in the armour slot. */
+    private final Map<UUID,Long> creativePause=new HashMap<>();
+    private boolean drawn(ItemStack item){return item!=null&&!item.isEmpty()&&item.getPersistentDataContainer().has(drawnKey,PersistentDataType.BYTE);}
+    /** A creative client writes its whole inventory to the server when the window opens. The drawn hat must never become a real item. */
+    @EventHandler(priority=org.bukkit.event.EventPriority.LOWEST) public void creative(org.bukkit.event.inventory.InventoryCreativeEvent e){
+        if(!drawn(e.getCursor()))return;
+        e.setCancelled(true);
+        creativePause.put(e.getWhoClicked().getUniqueId(),tick+100);
+    }
+    private void dropDrawn(Player p){
+        var inv=p.getInventory();
+        for(int i=0;i<inv.getSize();i++)if(drawn(inv.getItem(i)))inv.setItem(i,null);
     }
     private void showOwnLook(Player p){
         Map<EquipmentSlot,ItemStack> look=ownParts(p);
@@ -175,6 +213,7 @@ public final class CosmeticService implements Listener {
         this.plugin=plugin;this.repo=repo;
         displayKey=new NamespacedKey(plugin,"cosmetic_display");
         f5OffKey=new NamespacedKey(plugin,"cosmetic_f5_off");
+        drawnKey=new NamespacedKey(plugin,"cosmetic_drawn");
         fx=new CosmeticEffects(plugin);
     }
     /** Czy paczka z modelami kosmetyków (assets/core/items/cosmetic_*.json) jest już wgrana. Config: cosmetics.models-ready (domyślnie tak). */
@@ -286,7 +325,7 @@ public final class CosmeticService implements Listener {
     @EventHandler public void onQuit(PlayerQuitEvent e){
         hiddenByVanish.remove(e.getPlayer().getUniqueId());
         UUID id=e.getPlayer().getUniqueId();
-        removeDisplays(id);equipped.remove(id);ownLook.remove(id);turningUntil.remove(id);bodyYaw.remove(id);lastPos.remove(id);expiries.remove(id);wingMotion.remove(id);healedAt.remove(id);
+        removeDisplays(id);equipped.remove(id);ownLook.remove(id);creativePause.remove(id);turningUntil.remove(id);bodyYaw.remove(id);lastPos.remove(id);expiries.remove(id);wingMotion.remove(id);healedAt.remove(id);
     }
     @EventHandler public void onDeath(PlayerDeathEvent e){removeDisplays(e.getPlayer().getUniqueId());}
     @EventHandler public void onRespawn(PlayerRespawnEvent e){
@@ -452,7 +491,7 @@ public final class CosmeticService implements Listener {
         // The server resends the real inventory now and then; the drawn hat comes back within a second.
         if(tick%20==0)for(Player p:Bukkit.getOnlinePlayers())
             if(ownLook.containsKey(p.getUniqueId())||equipped.containsKey(p.getUniqueId())&&(has(p.getUniqueId(),Slot.HAT)||has(p.getUniqueId(),Slot.DISCO_ARMOR)))showOwnLook(p);
-        if(tick%1200==0)for(Player p:Bukkit.getOnlinePlayers())if(equipped.containsKey(p.getUniqueId()))sweep(p);
+        if(tick%1200==0)for(Player p:Bukkit.getOnlinePlayers())if(equipped.containsKey(p.getUniqueId())){sweep(p);dropDrawn(p);}
     }
     private static boolean own(byte tag){return tag==OWN_RIGHT_TAG||tag==OWN_LEFT_TAG;}
     private static final float OWN_TURN=30f,FAST_TURN=18f;
@@ -795,7 +834,7 @@ public final class CosmeticService implements Listener {
         inv.setItem(SELF_SLOT,GuiTheme.button(own?Material.ENDER_EYE:Material.ENDER_PEARL,"&#58B8FFWidok na F5: "+(own?"&#89E5B0włączony":"&#FF727Fwyłączony"),
                 "&#BBC8D7Na F5 widzisz swoją czapkę, skrzydła i Disco.",
                 "&#BBC8D7W zwykłym widoku niczego nie zasłaniają.",
-                "&#BBC8D7Masz hełm? Na F5 zobaczysz hełm, a inni czapkę.",
+                "&#BBC8D7Masz hełm? Czapka zasłania jego wygląd, a hełm dalej chroni.",
                 "&#89E5B0Kliknij, aby "+(own?"wyłączyć.":"włączyć.")));
         if(backOpener!=null&&!wardrobe)inv.setItem(BACK_SLOT,GuiTheme.back("Wróć do profilu"));
         if(pages>1){

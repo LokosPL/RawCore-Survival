@@ -28,6 +28,8 @@ public final class BlockModelDisplay implements AutoCloseable {
     private static final class Entry {
         final Location block;final ItemDisplay display;final Set<UUID> shown=new HashSet<>();String model;
         final Map<String,ItemDisplay> extras=new HashMap<>();final Set<String> bright=new HashSet<>();Display.Brightness light;
+        /** Viewers close by who did not get the model at the last check; {@code heals}: how often it was made anew for them. */
+        final Set<UUID> missing=new HashSet<>();long checked=System.currentTimeMillis();int heals;
         Entry(Location block,ItemDisplay display){this.block=block;this.display=display;}
     }
     private final JavaPlugin plugin;private final Map<String,Entry> entries=new HashMap<>();
@@ -85,11 +87,13 @@ public final class BlockModelDisplay implements AutoCloseable {
             ItemDisplay display=world.spawn(block.clone().add(.5,.5,.5),ItemDisplay.class,d->{
                 d.setPersistent(false);d.setVisibleByDefault(false);d.setInvulnerable(true);d.setGravity(false);
                 d.setItemDisplayTransform(ItemDisplay.ItemDisplayTransform.FIXED);d.setViewRange(2f);
-                d.setDisplayWidth(1.6f*scale);d.setDisplayHeight(1.6f*scale);
+                // No size: the game (and mods that skip hidden entities) may then never leave the model out because of the block inside it.
+                d.setDisplayWidth(0f);d.setDisplayHeight(0f);
                 if(scale!=1f||lift!=0f)d.setTransformation(new Transformation(new Vector3f(0f,lift,0f),new Quaternionf(),
                         new Vector3f(scale,scale,scale),new Quaternionf()));
             });
             entry=new Entry(block.clone(),display);entries.put(key,entry);
+            Integer heals=lost.remove(key);if(heals!=null)entry.heals=heals;
         }
         if(!model.equals(entry.model)){entry.display.setItemStack(item(model));entry.model=model;}
         Set<UUID> visible=new HashSet<>();
@@ -102,7 +106,42 @@ public final class BlockModelDisplay implements AutoCloseable {
             }
         }
         for(UUID id:new HashSet<>(entry.shown))if(!visible.contains(id)){conceal(entry,Bukkit.getPlayer(id));entry.shown.remove(id);}
+        check(key,entry);
     }
+    /** Every few seconds: does everybody nearby really have the model? The first miss sends it again, the second one makes it anew. */
+    private void check(String key,Entry entry){
+        long now=System.currentTimeMillis();
+        if(now-entry.checked<CHECK_MS)return;
+        entry.checked=now;
+        Set<Player> tracked=entry.display.getTrackedBy();Set<UUID> missing=new HashSet<>();
+        for(UUID id:entry.shown){
+            Player viewer=Bukkit.getPlayer(id);
+            if(viewer==null||viewer.isDead()||tracked.contains(viewer)||viewer.getLocation().distanceSquared(entry.block)>CHECK_RANGE*CHECK_RANGE)continue;
+            missing.add(id);
+        }
+        boolean again=!Collections.disjoint(missing,entry.missing);
+        entry.missing.clear();
+        if(missing.isEmpty()){entry.heals=0;return;}
+        if(!again){
+            entry.missing.addAll(missing);
+            for(UUID id:missing){conceal(entry,Bukkit.getPlayer(id));entry.shown.remove(id);} // the next call shows it again
+            return;
+        }
+        if(entry.heals>=MAX_HEALS)return;
+        int heals=entry.heals+1;
+        if(now-warned>60_000L){
+            warned=now;
+            plugin.getLogger().warning("Model "+entry.model+" przy "+entry.block.getBlockX()+" "+entry.block.getBlockY()+" "+entry.block.getBlockZ()
+                    +" nie dotarł do gracza stojącego obok. Stawiam go od nowa."+(heals==MAX_HEALS?" Sprawdź entity-tracking-range → display w spigot.yml.":""));
+        }
+        remove(key);
+        lost.put(key,heals);
+    }
+    private static final long CHECK_MS=5_000L;
+    private static final double CHECK_RANGE=16;
+    private static final int MAX_HEALS=3;
+    private long warned;
+    private final Map<String,Integer> lost=new HashMap<>();
     /** A model that is closed on all six sides and hides the real block inside; it is as bright as the air around the block. */
     public void hull(String key,Location block,String model){
         show(key,block,model,HULL,0f);

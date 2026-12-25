@@ -165,6 +165,7 @@ public final class RawStoneService implements Listener,AutoCloseable,PlotsManage
         if(plot==null||!busy.add(pos))return;
         String token=item.getItemMeta().getPersistentDataContainer().get(HANDOFF,PersistentDataType.STRING);
         UUID id=token==null?UUID.randomUUID():UUID.fromString(token);
+        DeviceModels.placed(block,event.getPlayer());
         mark(block,ID,id.toString());
         UUID holder=event.getPlayer().getUniqueId();
         Device pending=new Device(id,holder,plot.id(),plot.owner(),pos,1,RawStoneModule.BRAK);
@@ -203,7 +204,7 @@ public final class RawStoneService implements Listener,AutoCloseable,PlotsManage
             Player owner=event.getPlayer();
             var home=plots.state().plots().get(plot.id());
             if(owner.isOnline()&&home!=null){
-                Messages.success(owner,"Generator stoi. Kliknij go prawym, aby otworzyć panel.");
+                Messages.success(owner,"Generator stoi. Kliknij go prawym, aby otworzyć panel. Kucnij i kliknij pustą ręką, aby go obrócić.");
                 String shortage=power.get(pos).fuel()>0?null:coalShortage(devices.get(pos),home);
                 Messages.hint(owner,shortage==null?"Sam weźmie węgiel z magazynu działki. Urobek też trafi do magazynu."
                         :shortage+" Włóż węgiel przez /dzialka → Magazyn, a generator ruszy sam.");
@@ -700,9 +701,19 @@ public final class RawStoneService implements Listener,AutoCloseable,PlotsManage
         if(device==null||!active.test(player)||!samePlot(device,block))return;
         var plot=plots.at(block.getLocation());
         if(plot==null||!plot.permitted(player.getUniqueId(),"magazyn"))return;
-        if(player.isSneaking())refuel(player,device);else open(player,device);
+        if(!player.isSneaking())open(player,device);
+        else if(event.getItem()!=null)refuel(player,device);
+        else turn(player,plot,block);
     }
 
+    /** Sneaking with an empty hand turns a machine to its next side. */
+    void turn(Player player,pl.lokos.core.plots.PlotsState.Plot plot,Block block){
+        if(models==null)return;
+        if(!plots.mayUse(player,plot,"buduj")){Messages.error(player,pl.lokos.core.plots.PlotRight.BUDUJ.missing());return;}
+        if(!models.turn(block))return;
+        player.playSound(player.getLocation(),org.bukkit.Sound.UI_BUTTON_CLICK,.5f,1.3f);
+        pl.lokos.core.manager.ActionBarBridge.send(player,"&#89E5B0Obrócono. &#BBC8D7Kliknij jeszcze raz, aby obrócić dalej.","device-turn");
+    }
     @Override public List<PlotsManager.RawStoneUpgrade> generators(String plotId){
         return plotDevices(plotId).stream()
                 .sorted(java.util.Comparator.comparingInt((Device device)->device.pos().x())

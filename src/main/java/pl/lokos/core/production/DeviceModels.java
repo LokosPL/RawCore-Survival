@@ -34,12 +34,12 @@ public final class DeviceModels implements AutoCloseable {
         Look(Material block,String works,String stands){this.block=block;this.works=works;this.stands=stands;}
     }
     private static final class Shown {
-        final Look look;boolean works;long until;float yaw,angle;long turned;
+        final Look look;boolean works;long until;float angle;
         Shown(Look look){this.look=look;}
     }
-    private static final int RANGE=40;
-    /** A device that nobody reported for so long is gone. */
-    private static final long LIFE=20_000L;
+    private static final int RANGE=56;
+    /** A device that nobody reported for so long is gone. One that is taken down is hidden at once. */
+    private static final long LIFE=300_000L;
     private static final BlockFace[] SIDES={BlockFace.SOUTH,BlockFace.EAST,BlockFace.NORTH,BlockFace.WEST};
     private final JavaPlugin plugin;private final BlockModelDisplay models;private final Map<Block,Shown> devices=new HashMap<>();private final BukkitTask ticker;
 
@@ -63,15 +63,25 @@ public final class DeviceModels implements AutoCloseable {
         long now=System.currentTimeMillis();
         for(var entry:new ArrayList<>(devices.entrySet()))draw(entry.getKey(),entry.getValue(),now);
     }
+    /** One machine that cannot be drawn must never stop the others. */
     private void draw(Block block,Shown device,long now){
+        try{render(block,device,now);}
+        catch(RuntimeException error){
+            models.remove(key(block));
+            if(now-warned<60_000L)return;
+            warned=now;
+            plugin.getLogger().log(java.util.logging.Level.WARNING,"Model "+device.look+" przy "+block.getX()+" "+block.getY()+" "+block.getZ()+" nie wczytał się, ponowię.",error);
+        }
+    }
+    private long warned;
+    private void render(Block block,Shown device,long now){
         String key=key(block);
         if(device.until<now){hide(block);return;}
         if(!block.getWorld().isChunkLoaded(block.getX()>>4,block.getZ()>>4)||!near(block)){models.remove(key);return;}
         if(block.getType()!=device.look.block){hide(block);return;}
-        if(now-device.turned>10_000L){device.turned=now;device.yaw=yaw(front(block,device.look));}
         models.hull(key,block.getLocation(),device.works?device.look.works:device.look.stands);
         move(key,device);
-        models.turn(key,device.yaw);
+        models.turn(key,yaw(front(block,device.look)));
     }
     private static boolean near(Block block){
         var at=block.getLocation();
@@ -100,43 +110,41 @@ public final class DeviceModels implements AutoCloseable {
     }
 
     // ---- which side is the front ------------------------------------------------------------------------------------------
+    /** The front is the side of the real block. It is written down there, so nothing that is built around a machine ever turns it. */
     private BlockFace front(Block block,Look look){
-        if(look==Look.CORE)return BlockFace.SOUTH;
-        var row=row(block,look);var votes=new EnumMap<BlockFace,Integer>(BlockFace.class);
-        if(row.size()>1)for(Block at:row)for(BlockFace side:SIDES)if(room(at,side)>0)votes.merge(side,1,Integer::sum);
-        return front(block.getBlockData() instanceof Directional directional?directional.getFacing():BlockFace.UP,side->room(block,side),votes);
+        if(look==Look.CORE||!(block.getBlockData() instanceof Directional data))return BlockFace.SOUTH;
+        BlockFace face=front(data.getFacing(),side->room(block,side));
+        if(face!=data.getFacing())save(block,data,face);
+        return face;
     }
+    private static void save(Block block,Directional data,BlockFace face){data.setFacing(face);block.setBlockData(data,false);}
     private static int room(Block block,BlockFace side){
         int room=0;
         while(room<2&&block.getRelative(side,room+1).isPassable())room++;
         return room;
     }
-    /** Machines of one kind that touch each other on the same floor. */
-    private Set<Block> row(Block start,Look look){
-        var row=new LinkedHashSet<Block>(List.of(start));var open=new ArrayDeque<Block>(row);
-        while(!open.isEmpty()&&row.size()<32){
-            Block now=open.poll();
-            for(BlockFace side:SIDES){
-                Block next=now.getRelative(side);var device=devices.get(next);
-                if(device!=null&&device.look==look&&row.add(next))open.add(next);
-            }
-        }
-        return row;
-    }
-    /**
-     * A single machine looks where it was placed, or into the freest side when it is walled in or was placed from above. Machines
-     * that touch vote: each one looks to its free side that most of them have, so a row never has a machine turned sideways at its end.
-     */
-    static BlockFace front(BlockFace own,ToIntFunction<BlockFace> room,Map<BlockFace,Integer> votes){
-        boolean side=own.getModY()==0;
-        if(votes.isEmpty()&&side&&room.applyAsInt(own)>0)return own;
-        BlockFace best=side?own:BlockFace.SOUTH;int most=0;
-        for(BlockFace face:SIDES){
-            int free=room.applyAsInt(face);if(free==0)continue;
-            int score=votes.getOrDefault(face,0)*3+free;
-            if(score>most){most=score;best=face;}
-        }
+    /** A machine placed from above or below has no front yet and takes its freest side, once. Any other keeps the side it has. */
+    static BlockFace front(BlockFace own,ToIntFunction<BlockFace> room){
+        if(own.getModY()==0)return own;
+        BlockFace best=BlockFace.SOUTH;int most=0;
+        for(BlockFace face:SIDES){int free=room.applyAsInt(face);if(free>most){most=free;best=face;}}
         return best;
+    }
+    /** A machine that was just placed looks at the player, also when he looked at the floor. */
+    static void placed(Block block,Player player){
+        if(block.getBlockData() instanceof Directional data&&data.getFacing().getModY()!=0)save(block,data,player.getFacing().getOppositeFace());
+    }
+    /** Turns a machine to its next side; false for blocks without a front. */
+    boolean turn(Block block){
+        var device=devices.get(block);
+        if(device==null||!(block.getBlockData() instanceof Directional data))return false;
+        save(block,data,next(data.getFacing()));
+        draw(block,device,System.currentTimeMillis());
+        return true;
+    }
+    static BlockFace next(BlockFace face){
+        for(int i=0;i<SIDES.length;i++)if(SIDES[i]==face)return SIDES[(i+3)%SIDES.length];
+        return BlockFace.SOUTH;
     }
     static float yaw(BlockFace face){return switch(face){case WEST->90f;case NORTH->180f;case EAST->-90f;default->0f;};}
 

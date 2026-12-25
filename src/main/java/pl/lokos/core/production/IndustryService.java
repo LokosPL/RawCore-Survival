@@ -302,6 +302,7 @@ public final class IndustryService implements Listener,AutoCloseable {
         if(kind==null)return;
         Block block=event.getBlockPlaced();Player player=event.getPlayer();
         var plot=plots.at(block.getLocation());
+        DeviceModels.placed(block,player);
         if(plot==null||!(block.getState() instanceof TileState tile))return;
         tile.getPersistentDataContainer().set(DEVICE,PersistentDataType.STRING,kind.name());
         tile.update(false,false);
@@ -324,7 +325,7 @@ public final class IndustryService implements Listener,AutoCloseable {
                 if(plots.state().meta(id).industry().seller().placed())tellNext(player,id);
                 return;
             }
-            Messages.success(player,"Postawiono: "+kind.label()+". Kliknij prawym, aby otworzyć ustawienia.");
+            Messages.success(player,"Postawiono: "+kind.label()+". Kliknij prawym, aby otworzyć ustawienia. Kucnij i kliknij pustą ręką, aby obrócić.");
             tellNext(player,id);
         }));
     }
@@ -504,6 +505,7 @@ public final class IndustryService implements Listener,AutoCloseable {
         if(plot==null||(kind==Kind.SKARBIEC?!plot.memberOrOwner(player.getUniqueId()):!plots.mayUse(player,plot,"magazyn"))){Messages.error(player,"To urządzenie obsługuje ekipa działki.");return;}
         if(kind.retired()){if(!retire(plot))Messages.info(player,"Ten blok nie jest już potrzebny. Zdejmij go, a odzyskasz materiały.");return;}
         if(!plots.state().meta(plot.id()).industry().devices().containsKey(pos(block).key())){Messages.info(player,"To urządzenie nie jest podłączone. Zdejmij je i postaw ponownie.");return;}
+        if(player.isSneaking()&&event.getItem()==null){rawStone.turn(player,plot,block);return;}
         if(kind==Kind.SPRZEDAWCA)seller(player,plot.id());else if(kind==Kind.SKARBIEC)treasury.open(player,plot.id());else device(player,plot.id(),pos(block));
     }
     private static boolean industry(org.bukkit.inventory.Inventory inventory){

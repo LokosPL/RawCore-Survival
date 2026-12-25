@@ -2607,12 +2607,16 @@ public final class CorePlugin extends JavaPlugin {
             coinflipService=services.register(pl.lokos.core.market.CoinflipService.class,
                     new pl.lokos.core.market.CoinflipService(this,economy,sessionGate));
             coinflipService.setShownName(player->cosmetics!=null&&cosmetics.incognito(player.getUniqueId())?cosmetics.look(player.getUniqueId()).alias():player.getName());
+            coinflipService.setPlace(player->{
+                var spawn=regionManager==null?null:regionManager.mainSpawn();var at=player.getLocation();
+                return spawn==null||spawn.contains(at.getWorld().getUID(),at.getBlockX(),at.getBlockZ());
+            });
             coinflipService.setTableNotice((player,stake)->{
                 if(notifications==null)return;
                 String owner=cosmetics!=null&&cosmetics.incognito(player.getUniqueId())?cosmetics.look(player.getUniqueId()).alias():player.getName();
                 notifications.broadcast(pl.lokos.core.notifications.NotificationPreferences.Category.COINFLIP,viewer->
                         pl.lokos.core.helpers.ChatCard.titled("Coinflip").accent(pl.lokos.core.helpers.ChatCard.TIP).icon(viewer,"[moneta]").subject(owner)
-                                .line("Czeka na rywala: &#FFE47A"+EconomyManager.format(stake)+" $ &#BBC8D7• "+pl.lokos.core.helpers.ChatCard.LINK+"/coinflip").build());
+                                .line("Czeka na spawnie na rywala: &#FFE47A"+EconomyManager.format(stake)+" $ &#BBC8D7• "+pl.lokos.core.helpers.ChatCard.LINK+"/coinflip").build());
             });
             coinflipService.setWinNotice((player,amount,rival)->{
                 if(notifications==null||amount<500_00L)return;

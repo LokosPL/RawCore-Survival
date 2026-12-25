@@ -8,21 +8,22 @@ import java.util.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class DeviceLooksTest {
-    private static BlockFace front(BlockFace own,Map<BlockFace,Integer> room,Map<BlockFace,Integer> votes){
-        return DeviceModels.front(own,face->room.getOrDefault(face,0),votes);
+    private static BlockFace front(BlockFace own,Map<BlockFace,Integer> room){return DeviceModels.front(own,face->room.getOrDefault(face,0));}
+    @Test void aMachineNeverTurnsByItself(){
+        for(BlockFace own:List.of(BlockFace.NORTH,BlockFace.EAST,BlockFace.SOUTH,BlockFace.WEST)){
+            assertEquals(own,front(own,Map.of()),"Walled in");
+            assertEquals(own,front(own,Map.of(own.getOppositeFace(),2)),"Something was built in front of it");
+        }
     }
-    @Test void aSingleMachineLooksWhereItWasTurnedOrIntoTheRoom(){
-        assertEquals(BlockFace.WEST,front(BlockFace.WEST,Map.of(BlockFace.WEST,1,BlockFace.SOUTH,2),Map.of()));
-        assertEquals(BlockFace.NORTH,front(BlockFace.WEST,Map.of(BlockFace.NORTH,2),Map.of()),"The chosen side is walled in");
-        assertEquals(BlockFace.EAST,front(BlockFace.UP,Map.of(BlockFace.EAST,2,BlockFace.SOUTH,1),Map.of()));
-        assertEquals(BlockFace.SOUTH,front(BlockFace.UP,Map.of(),Map.of()),"Nothing is free, so nobody sees it anyway");
+    @Test void aMachinePlacedFromAboveGetsOneSideForGood(){
+        assertEquals(BlockFace.EAST,front(BlockFace.UP,Map.of(BlockFace.EAST,2,BlockFace.SOUTH,1)));
+        assertEquals(BlockFace.SOUTH,front(BlockFace.DOWN,Map.of()),"Nothing is free, so nobody sees it anyway");
     }
-    @Test void machinesInTwoRowsLookOutwardsAlsoAtTheEnds(){
-        // Two rows of five, back to back, all placed facing west: five are free on the south, five on the north, two at each end.
-        var votes=Map.of(BlockFace.SOUTH,5,BlockFace.NORTH,5,BlockFace.WEST,2,BlockFace.EAST,2);
-        assertEquals(BlockFace.SOUTH,front(BlockFace.WEST,Map.of(BlockFace.SOUTH,2),votes),"The middle of the front row");
-        assertEquals(BlockFace.SOUTH,front(BlockFace.WEST,Map.of(BlockFace.SOUTH,1,BlockFace.WEST,2),votes),"Its end");
-        assertEquals(BlockFace.NORTH,front(BlockFace.WEST,Map.of(BlockFace.NORTH,2,BlockFace.EAST,2),votes),"The end of the back row");
+    @Test void aPlayerTurnsItThroughAllFourSides(){
+        var seen=new LinkedHashSet<BlockFace>();BlockFace face=BlockFace.SOUTH;
+        for(int i=0;i<4;i++){seen.add(face);face=DeviceModels.next(face);}
+        assertEquals(4,seen.size());assertEquals(BlockFace.SOUTH,face);
+        assertEquals(BlockFace.SOUTH,DeviceModels.next(BlockFace.UP));
     }
     @Test void aLabelStaysWhileItIsBeingRead(){
         var eye=new org.bukkit.util.Vector(0,1.62,0);var text=new org.bukkit.util.Vector(0,1.28,3);
