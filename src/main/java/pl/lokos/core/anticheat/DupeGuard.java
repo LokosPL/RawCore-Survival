@@ -28,6 +28,9 @@ import java.util.UUID;
 import java.util.logging.Level;
 
 /**
+ * Things of the staff have no number at all: an administrator takes, copies and hands out items on purpose, so nothing is ever
+ * taken from him. The number is given once the item is with a player, and from then on it is guarded like any other.
+ *
  * Ochrona przed kopiowaniem przedmiotów specjalnych Core.
  * Każdy poprawnie podpisany przedmiot specjalny dostaje unikalny numer (core:item_uid). Co kilka sekund sprawdzamy
  * ekwipunki, kursor, skrzynie Endu, otwarte pojemniki oraz wnętrza shulkerów i sakiew. Ten sam numer w dwóch miejscach
@@ -45,6 +48,9 @@ public final class DupeGuard implements Listener {
     private final NamespacedKey special,uidKey,voucherKey;
     private final DupeRegistry registry=new DupeRegistry();
     private final Map<String,Location> chests=new HashMap<>();
+    private java.util.function.Predicate<Player> staff=player->player.isOp()||player.getGameMode()==org.bukkit.GameMode.CREATIVE;
+    /** Who may copy items on purpose. Creative mode always counts. */
+    public DupeGuard staff(java.util.function.Predicate<Player> who){staff=player->player.isOp()||player.getGameMode()==org.bukkit.GameMode.CREATIVE||who.test(player);return this;}
     private int task=-1,round;
     public DupeGuard(JavaPlugin plugin,SpecialItemService items,AntiCheatManager ac){
         this.plugin=plugin;this.items=items;this.ac=ac;
@@ -57,6 +63,43 @@ public final class DupeGuard implements Listener {
         task=Bukkit.getScheduler().runTaskTimer(plugin,this::scanAll,200L,100L).getTaskId();
     }
     public void stop(){if(task!=-1){Bukkit.getScheduler().cancelTask(task);task=-1;}registry.clear();chests.clear();}
+    /** What a member of the staff throws on the ground is a new item for whoever picks it up. */
+    @EventHandler(priority=org.bukkit.event.EventPriority.HIGH,ignoreCancelled=true) public void drop(org.bukkit.event.player.PlayerDropItemEvent e){
+        if(!staff.test(e.getPlayer()))return;
+        ItemStack item=e.getItemDrop().getItemStack(),clean=unnumbered(item);
+        if(clean!=null)e.getItemDrop().setItemStack(clean);
+    }
+    /** The creative window sends whole items, also many copies of one. */
+    @EventHandler(priority=org.bukkit.event.EventPriority.HIGH,ignoreCancelled=true) public void creative(org.bukkit.event.inventory.InventoryCreativeEvent e){
+        ItemStack clean=unnumbered(e.getCursor());
+        if(clean!=null)e.setCursor(clean);
+    }
+    /** The same item without its number, also inside of a shulker or a bundle; null when there is nothing to remove. */
+    private ItemStack unnumbered(ItemStack item){
+        if(item==null||item.isEmpty())return null;
+        var held=new ItemStack[]{item.clone()};
+        return clear(new Spot(){
+            @Override public ItemStack get(){return held[0];}
+            @Override public void set(ItemStack changed){held[0]=changed;}
+        },true)?held[0]:null;
+    }
+    private boolean clear(Spot spot,boolean inside){
+        ItemStack item=spot.get();
+        if(item==null||item.isEmpty())return false;
+        boolean changed=false;
+        if(item.getPersistentDataContainer().has(uidKey)){
+            ItemStack clean=item.clone();
+            clean.editPersistentDataContainer(data->data.remove(uidKey));
+            spot.set(clean);changed=true;
+        }
+        if(!inside)return changed;
+        boolean bundle=item.hasData(DataComponentTypes.BUNDLE_CONTENTS);
+        if(!bundle&&!item.hasData(DataComponentTypes.CONTAINER))return changed;
+        for(int i=0,size=Inside.contents(item,bundle).size();i<size;i++)changed|=clear(new Inside(spot,i,bundle),!bundle);
+        return changed;
+    }
+    private void clear(Inventory inventory){for(int i=0,size=inventory.getSize();i<size;i++)clear(new Slot(inventory,i),true);}
+
     @EventHandler public void quit(PlayerQuitEvent e){registry.forget(e.getPlayer().getUniqueId());}
 
     /** One place an item can lie in: a slot, the cursor, or a slot inside a shulker or a bundle. */
@@ -128,6 +171,11 @@ public final class DupeGuard implements Listener {
             Set<String> opened=new HashSet<>();
             for(Player p:Bukkit.getOnlinePlayers()){
                 if(!p.isOnline()||p.isDead())continue;
+                if(staff.test(p)){
+                    clear(p.getInventory());clear(new Cursor(p),true);
+                    if(round%ENDER_INSIDE_EVERY==0)clear(p.getEnderChest());
+                    continue;
+                }
                 collect(p,p.getInventory(),"INV","ekwipunek",null,true,all,where);
                 look(p,new Cursor(p),"CURSOR","kursor",null,true,all,where);
                 collect(p,p.getEnderChest(),"ENDER","skrzynia Endu",null,round%ENDER_INSIDE_EVERY==0,all,where);

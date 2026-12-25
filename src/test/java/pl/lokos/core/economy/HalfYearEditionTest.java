@@ -4,7 +4,6 @@ import org.junit.jupiter.api.Test;
 import pl.lokos.core.journey.Expedition;
 import pl.lokos.core.journey.Settlement;
 import pl.lokos.core.market.AutoSellPrices;
-import pl.lokos.core.market.BuildingShopCatalog;
 import pl.lokos.core.pass.BattlePassRules;
 import pl.lokos.core.plots.PlotIndustry;
 import pl.lokos.core.plots.PlotPoints;
@@ -76,16 +75,14 @@ class HalfYearEditionTest {
             var s = new Settlement("", "FARM", level, 0, 0, 0, 0);
             goals += s.cost() / 3; work += s.goal();
         }
-        long elytra = BuildingShopCatalog.product("ELYTRA").baseCents();
         long expedition = Expedition.REWARD - Expedition.FEE, order = masterOrder();
         long regular = 2 * order + expedition + 15_000 + plot(4, 3) / 2, active = 3 * order + 2 * expedition + 50_000 + plot(8, 4) / 2;
         long top = IncomeBudget.PLAYER_DAILY_CENTS + plot(16, 5);
         System.out.println("Pół roku: zwykły " + EDITION * regular / 100 + " $, aktywny " + EDITION * active / 100 + " $, najlepszy " + EDITION * top / 100 + " $; cele " + goals / 100
-                + " $, elytra " + elytra / 100 + " $, zlecenie mistrza " + order / 100 + " $, dzień: " + regular / 100 + " / " + active / 100 + " / " + top / 100);
-        assertTrue(EDITION * regular < goals + elytra, "zwykły gracz ma na co odkładać do końca");
+                + " $, zlecenie mistrza " + order / 100 + " $, dzień: " + regular / 100 + " / " + active / 100 + " / " + top / 100);
+        assertTrue(EDITION * regular < goals, "zwykły gracz ma na co odkładać do końca");
         assertTrue(EDITION * regular > goals * 6 / 10, "i większość celów jest dla niego osiągalna");
-        assertTrue(EDITION * active < 2 * (goals + elytra));
-        assertTrue(elytra > 45 * regular && elytra < 120 * regular, "elytra to cel na miesiące");
+        assertTrue(EDITION * active < 2 * goals);
         assertTrue(work / 800 > 90 && work / 800 < EDITION, "osada: " + work / 800 + " dni");
         assertTrue(BattlePassRules.threshold(50) / BattlePassRules.DAILY_POINTS >= 34);
         assertTrue(BattlePassRules.threshold(50) / 15_000 < EDITION / 2, "karnet w pierwszej połowie, potem poziomy mistrzowskie");

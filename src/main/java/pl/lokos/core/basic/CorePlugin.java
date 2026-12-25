@@ -1493,7 +1493,8 @@ public final class CorePlugin extends JavaPlugin {
         var integrity=new pl.lokos.core.anticheat.InventoryIntegrityListener(this,specialItems,antiCheat);
         getServer().getPluginManager().registerEvents(integrity,this);integrity.start();
         getServer().getPluginManager().registerEvents(new pl.lokos.core.items.SpecialItemGuard(),this);
-        dupeGuard=new pl.lokos.core.anticheat.DupeGuard(this,specialItems,antiCheat);
+        dupeGuard=new pl.lokos.core.anticheat.DupeGuard(this,specialItems,antiCheat)
+                .staff(player->pl.lokos.core.security.CoreAccess.allowed(player,rankManager,"core.admin",true));
         getServer().getPluginManager().registerEvents(dupeGuard,this);
         dupeGuard.start();
         getServer().getPluginManager().registerEvents(combat,this);

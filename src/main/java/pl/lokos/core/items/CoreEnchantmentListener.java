@@ -54,6 +54,15 @@ public final class CoreEnchantmentListener implements Listener {
         if(type==InventoryType.ANVIL||type==InventoryType.ENCHANTING
                 ||type==InventoryType.SMITHING) schedule(player);
     }
+    /** Things taken out of a real chest or picked up get the same description as everything else. */
+    @EventHandler(priority=EventPriority.MONITOR)
+    public void onClose(org.bukkit.event.inventory.InventoryCloseEvent event){
+        if(event.getPlayer() instanceof Player player&&(event.getInventory().getType()==InventoryType.ENDER_CHEST||event.getInventory().getLocation()!=null))schedule(player);
+    }
+    @EventHandler(priority=EventPriority.MONITOR,ignoreCancelled=true)
+    public void onPickup(org.bukkit.event.entity.EntityPickupItemEvent event){
+        if(event.getEntity() instanceof Player player&&!event.getItem().getItemStack().getEnchantments().isEmpty())schedule(player);
+    }
     @EventHandler
     public void onJoin(PlayerJoinEvent event){
         schedule(event.getPlayer());

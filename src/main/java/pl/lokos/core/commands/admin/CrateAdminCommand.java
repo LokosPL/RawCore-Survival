@@ -106,8 +106,11 @@ public final class CrateAdminCommand implements BasicCommand {
                         }else{
                             Messages.success(sender,"Zapisano "+amount+" kluczy "+kind.title()+
                                     " dla "+target.getName()+" w /odbierz.");
-                            if(target.isOnline())Messages.success(target,
+                            if(target.isOnline()){
+                                Messages.success(target,
                                     "Otrzymałeś "+amount+" kluczy "+kind.title()+". Otwórz /odbierz.");
+                                pl.lokos.core.gui.CoreSounds.play(target,pl.lokos.core.gui.CoreSounds.KEYS_GIVEN,1f,1f);
+                            }
                         }
                     });
                 });

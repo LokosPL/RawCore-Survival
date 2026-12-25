@@ -115,9 +115,7 @@ public final class KeyRain implements Listener,AutoCloseable {
                     .line("W ostatniej minucie spada ich znacznie więcej!")
                     .command("/spawn").build());
         }
-        // Three rising bells, then a short fanfare.
-        for(int note=0;note<3;note++)everyone(Sound.BLOCK_BELL_USE,.7f,.9f+note*.25f,note*6L);
-        everyone(Sound.UI_TOAST_CHALLENGE_COMPLETE,.6f,1.2f,20L);
+        for(Player player:audience())pl.lokos.core.gui.CoreSounds.play(player,pl.lokos.core.gui.CoreSounds.KEYS_START,1f,1f);
         Messages.success(sender,"Rozdanie rozpoczęte. Potrwa 10 minut.");
     }
     public void stop(CommandSender sender){
@@ -148,6 +146,7 @@ public final class KeyRain implements Listener,AutoCloseable {
             int mine=collected.getOrDefault(player.getUniqueId(),0);
             card.line(mine==0?"Tym razem bez klucza. Powodzenia następnym razem!":"Twój wynik: &#89E5B0"+keys(mine));
             player.sendMessage(card.build());
+            if(mine>0)pl.lokos.core.gui.CoreSounds.play(player,pl.lokos.core.gui.CoreSounds.KEYS_GIVEN,1f,1f);
         }
         everyone(Sound.ENTITY_FIREWORK_ROCKET_LARGE_BLAST,.6f,1f,0L);
         everyone(Sound.ENTITY_FIREWORK_ROCKET_TWINKLE,.6f,1.1f,8L);
@@ -168,7 +167,7 @@ public final class KeyRain implements Listener,AutoCloseable {
             title("ULEWA KLUCZY","&#FFFFFFOstatnia minuta! Klucze spadają co &#89E5B0"+STORM_EVERY_SECONDS+" sekundy",2500);
             everyone(Sound.ITEM_GOAT_HORN_SOUND_0,.5f,1.1f,0L);
         }
-        if(left<=5&&left!=lastSecond)everyone(Sound.BLOCK_NOTE_BLOCK_HAT,.8f,1.6f,0L);
+        if(left<=5&&left!=lastSecond)for(Player player:audience())pl.lokos.core.gui.CoreSounds.play(player,pl.lokos.core.gui.CoreSounds.KEYS_TICK,1f,1f+(5-left)*.09f);
         lastSecond=(int)left;
         if(step++%5==0){
             bar.name(Colors.color(heading(storm)+" &r&#8FA0B5• &#FFFFFFna ziemi: &#89E5B0&l"+drops.size()+" &r&#8FA0B5• &#FFFFFFkoniec za &#FFE47A&l"+clock(left)+" &r&#8FA0B5| &#9CF2FF/spawn"));

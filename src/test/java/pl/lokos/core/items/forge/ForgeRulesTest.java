@@ -48,7 +48,7 @@ class ForgeRulesTest {
             int[] slots = ForgeRules.slots(count);
             assertEquals(count, Arrays.stream(slots).distinct().count());
             for (int slot : slots) assertTrue(slot >= 28 && slot <= 34, count + ": " + slot);
-            assertTrue(Math.abs(62 - slots[0] - slots[count - 1]) <= 1, "środek dla " + count);
+            for (int i = 0; i < count; i++) assertEquals(62, slots[i] + slots[count - 1 - i], "obie strony takie same: " + count);
         }
     }
     @Test void theElixirIsAStackableItemOfTheServer() {

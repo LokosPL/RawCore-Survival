@@ -55,7 +55,9 @@ import pl.lokos.core.onboarding.GuideScene;
  * in a crash or copied. All of one action (elixirs, levels, the item) happens in one tick.
  */
 public final class ForgeService implements Listener {
-    private static final int INPUT = 13, ELIXIR = 11, EXPERIENCE = 15, SMITH = 4, REPAIR = 39, NETHERITE = 41, TALK = 45, CLOSE = 49, HELP = 53;
+    // The window is the same on both sides of its middle: the smith, under him the elixir, the item and the levels, five embers for
+    // the improvements already made, the improvements, repair and netherite, and the usual buttons at the bottom.
+    private static final int SMITH = 4, ELIXIR = 10, INPUT = 13, EXPERIENCE = 16, EMBER = 20, HINT = 31, REPAIR = 39, NETHERITE = 41, TALK = 45, CLOSE = 49, HELP = 53;
     private static final long CONFIRM_MILLIS = 6000;
     private static final int STRIKES = 3, STRIKE_TICKS = 11;
     private static final double AMBIENT_RANGE = 14;
@@ -202,7 +204,6 @@ public final class ForgeService implements Listener {
         Inventory inv = screen.inventory;
         ProfileGuiStyle.fill(inv);
         screen.upgrades.clear();
-        for (int slot : new int[]{3, 5, 12, 14, 21, 23}) inv.setItem(slot, GuiTheme.border(Material.ORANGE_STAINED_GLASS_PANE));
         int elixirs = elixirs(player), level = player.getLevel();
         inv.setItem(SMITH, GuiTheme.button(Material.MACE, "&#FF9D63&l" + SmithTalk.NAME, "&#E8EEF6„" + screen.speech + "”"));
         inv.setItem(ELIXIR, brewButton(player, screen, elixirs, level));
@@ -211,7 +212,7 @@ public final class ForgeService implements Listener {
         if (screen.item == null) {
             inv.setItem(INPUT, GuiTheme.button(Material.ANVIL, "&#FFE47A&lPołóż przedmiot",
                     "&#E8EEF6Kliknij go w swoim ekwipunku na dole.", "&#BBC8D7Pasują bronie, narzędzia i zbroje specjalne.", "&#70D6E8Skąd je wziąć: /przedmioty"));
-            inv.setItem(31, GuiTheme.button(Material.LIGHT_GRAY_STAINED_GLASS_PANE, "&#BBC8D7Tu pojawią się ulepszenia", "&#687A8CNajpierw połóż przedmiot na kowadle."));
+            inv.setItem(HINT, GuiTheme.button(Material.PAPER, "&#BBC8D7Tu pojawią się ulepszenia", "&#8D99A8Najpierw połóż przedmiot na kowadle."));
         } else {
             inv.setItem(INPUT, picture(screen.item));
             int done = done(screen.item);
@@ -221,10 +222,9 @@ public final class ForgeService implements Listener {
                 screen.upgrades.put(slots[i], fitting.get(i));
                 inv.setItem(slots[i], upgradeButton(screen, fitting.get(i), done, elixirs, level));
             }
-            inv.setItem(22, GuiTheme.button(Material.BLAZE_POWDER, "&#FFB366&lUlepszenia: " + done + " z " + ForgeRules.MAX_UPGRADES,
-                    "&#E8EEF6Tyle zniesie jeden przedmiot. Wybieraj z głową.", "&#BBC8D7Im dalej, tym więcej poziomów i eliksirów."));
+            for (int i = 0; i < ForgeRules.MAX_UPGRADES; i++) inv.setItem(EMBER + i, ember(i < done, done));
             inv.setItem(REPAIR, repairButton(screen, level));
-            if (toNetherite(screen.item) != null) inv.setItem(NETHERITE, netheriteButton(player, screen, level));
+            inv.setItem(NETHERITE, netheriteButton(player, screen, level));
         }
         inv.setItem(TALK, GuiTheme.action(Material.WRITABLE_BOOK, "&#70D6E8Pogadaj z mistrzem", "&#BBC8D7Opowie o pracy, eliksirze i swoim młocie."));
         inv.setItem(CLOSE, GuiTheme.action(Material.BARRIER, "&#FF727FZamknij"));
@@ -232,6 +232,12 @@ public final class ForgeService implements Listener {
                 "&#E8EEF6Przedmiot cały czas leży u Ciebie. Nie zginie.", "&#E8EEF6Ulepszenia nie da się cofnąć ani przenieść.",
                 "&#E8EEF6Nazwy nie zmienimy. Taki jest ten przedmiot.", "&#BBC8D7Zwykłe kowadło, stół do zaklinania i kamień", "&#BBC8D7szlifierski nie działają na te przedmioty."));
     }
+    /** One of five places for an improvement: a glowing one is used, a cold one is still free. */
+    private static ItemStack ember(boolean used, int done) {
+        return GuiTheme.button(used ? Material.FIRE_CHARGE : Material.FIREWORK_STAR, "&#FFB366&lUlepszenia: " + done + " z " + ForgeRules.MAX_UPGRADES,
+                "&#E8EEF6Tyle zniesie jeden przedmiot. Wybieraj z głową.", "&#BBC8D7Im dalej, tym więcej poziomów i eliksirów.");
+    }
+    private static ItemStack glowing(ItemStack icon) { icon.editMeta(meta -> meta.setEnchantmentGlintOverride(true)); return icon; }
     /** A copy without any mark, so the client never holds something that looks like a real item of ours. */
     private static ItemStack picture(ItemStack item) {
         ItemStack copy = item.clone();
@@ -251,11 +257,11 @@ public final class ForgeService implements Listener {
         Enchantment enchant = enchantment(upgrade);
         int now = screen.item.getEnchantmentLevel(enchant), cap = cap(upgrade, enchant);
         String name = EnchantmentNames.polish(upgrade.enchant());
-        if (now >= cap) return GuiTheme.button(Material.LIME_DYE, "&#89E5B0" + name + " " + EnchantmentDisplay.level(now), "&#E8EEF6" + upgrade.gives(), "&#89E5B0To już najwyższy poziom.");
+        if (now >= cap) return glowing(GuiTheme.button(upgrade.icon(), "&#89E5B0&l" + name + " " + EnchantmentDisplay.level(now), "&#E8EEF6" + upgrade.gives(), "&#89E5B0✔ To już najwyższy poziom."));
         String title = "&#9CF2FF&l" + name + " " + (now == 0 ? "" : EnchantmentDisplay.level(now) + " &#687A8C→ ") + "&#FFE47A" + EnchantmentDisplay.level(now + 1);
         Enchantment other = conflict(screen.item, enchant);
-        if (other != null) return GuiTheme.button(Material.GRAY_DYE, title, "&#E8EEF6" + upgrade.gives(), "&#FF727FNie łączy się z: " + EnchantmentNames.polish(other.getKey().getKey()) + ".");
-        if (done >= ForgeRules.MAX_UPGRADES) return GuiTheme.button(Material.GRAY_DYE, title, "&#E8EEF6" + upgrade.gives(), "&#FF727FTen przedmiot ma już " + ForgeRules.MAX_UPGRADES + " ulepszeń.");
+        if (other != null) return GuiTheme.button(upgrade.icon(), title, "&#E8EEF6" + upgrade.gives(), "&#FF727FNie łączy się z: " + EnchantmentNames.polish(other.getKey().getKey()) + ".");
+        if (done >= ForgeRules.MAX_UPGRADES) return GuiTheme.button(upgrade.icon(), title, "&#E8EEF6" + upgrade.gives(), "&#FF727FTen przedmiot ma już " + ForgeRules.MAX_UPGRADES + " ulepszeń.");
         int price = ForgeRules.elixirs(done, upgrade), levels = ForgeRules.levels(done);
         return GuiTheme.button(upgrade.icon(), title, "&#E8EEF6" + upgrade.gives(), " ", need("Eliksir Kuźni", elixirs, price), need("Poziomy", level, levels), " ",
                 click(screen, upgrade.enchant(), elixirs >= price && level >= levels, "ulepszyć"));
@@ -277,12 +283,14 @@ public final class ForgeService implements Listener {
     private static int damage(ItemStack item) { return item.getItemMeta() instanceof Damageable meta && meta.hasDamage() ? meta.getDamage() : 0; }
     private ItemStack repairButton(Screen screen, int level) {
         int damage = damage(screen.item), max = screen.item.getType().getMaxDurability();
-        if (damage == 0) return GuiTheme.button(Material.LIME_DYE, "&#89E5B0Naprawa", "&#E8EEF6Przedmiot jest cały.");
+        if (damage == 0) return GuiTheme.button(Material.IRON_INGOT, "&#89E5B0&lNaprawa", "&#89E5B0✔ Przedmiot jest cały.");
         int price = ForgeRules.repairLevels(damage, max);
         return GuiTheme.button(Material.IRON_INGOT, "&#9CF2FF&lNapraw do końca", "&#BBC8D7Zostało: &#FFE47A" + Math.max(1, Math.round(100f * (max - damage) / max)) + "%",
                 "&#BBC8D7Nie zużywa ulepszeń ani eliksiru.", " ", need("Poziomy", level, price), " ", click(screen, "repair", level >= price, "naprawić"));
     }
     private ItemStack netheriteButton(Player player, Screen screen, int level) {
+        if (screen.item.getType().name().startsWith("NETHERITE_")) return GuiTheme.button(Material.NETHERITE_INGOT, "&#89E5B0&lNetheryt", "&#89E5B0✔ Ten przedmiot jest już z netherytu.");
+        if (toNetherite(screen.item) == null) return GuiTheme.button(Material.NETHERITE_INGOT, "&#8D99A8&lNetheryt", "&#BBC8D7Przekuję tylko przedmioty z diamentu.");
         int ingots = plain(player, Material.NETHERITE_INGOT), templates = plain(player, Material.NETHERITE_UPGRADE_SMITHING_TEMPLATE);
         return GuiTheme.button(Material.NETHERITE_INGOT, "&#B58AFF&lPrzekuj w netheryt", "&#E8EEF6Mocniejszy, trwalszy i nie spłonie w lawie.", "&#BBC8D7Zaklęcia, moc i wygląd zostają.", " ",
                 need("Sztabka netherytu", ingots, 1), need("Szablon netherytowego ulepszenia", templates, 1), need("Poziomy", level, ForgeRules.NETHERITE_LEVELS), " ",
@@ -403,16 +411,20 @@ public final class ForgeService implements Listener {
         screen.item = forged.clone();
         screen.busy = true;
         Inventory inv = screen.inventory;
-        inv.setItem(22, GuiTheme.button(Material.FIRE_CHARGE, "&#FFB366&lKuję…", "&#BBC8D7Jeszcze chwila."));
-        for (int slot = 28; slot <= 34; slot++) inv.setItem(slot, GuiTheme.border(Material.ORANGE_STAINED_GLASS_PANE));
+        // While he works only the anvil and the embers stay: every blow lights more of them.
+        ItemStack cold = GuiTheme.button(Material.FIREWORK_STAR, "&#FFB366&lKuję…", "&#BBC8D7Jeszcze chwila.");
+        ItemStack hot = GuiTheme.button(Material.FIRE_CHARGE, "&#FFB366&lKuję…", "&#BBC8D7Jeszcze chwila.");
+        inv.setItem(INPUT, glowing(picture(forged)));
+        for (int k = 0; k < ForgeRules.MAX_UPGRADES; k++) inv.setItem(EMBER + k, cold);
+        for (int slot = 28; slot <= 34; slot++) inv.setItem(slot, ProfileGuiStyle.pane());
         for (int slot : new int[]{REPAIR, NETHERITE}) inv.setItem(slot, ProfileGuiStyle.pane());
         for (int i = 0; i < STRIKES; i++) {
             float pitch = .9f + i * .12f;
-            Material glow = i % 2 == 0 ? Material.YELLOW_STAINED_GLASS_PANE : Material.ORANGE_STAINED_GLASS_PANE;
+            int lit = 1 + i * 2;
             Bukkit.getScheduler().runTaskLater(plugin, () -> {
                 if (!player.isOnline()) return;
                 CoreSounds.play(player, CoreSounds.FORGE_HIT, .8f, pitch);
-                for (int slot : new int[]{3, 5, 12, 14, 21, 23}) inv.setItem(slot, GuiTheme.border(glow));
+                for (int k = 0; k < Math.min(lit, ForgeRules.MAX_UPGRADES); k++) inv.setItem(EMBER + (ForgeRules.MAX_UPGRADES - lit) / 2 + k, hot);
                 sparks(player, 14);
             }, (long) i * STRIKE_TICKS);
         }

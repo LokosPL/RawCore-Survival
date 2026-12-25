@@ -67,7 +67,8 @@ public final class CosmeticService implements Listener {
     /** Ostatnia wysłana poza wyświetlacza {yaw, pitch}: nie wysyłamy pakietów, gdy nic się nie zmieniło. */
     private final Map<UUID,float[]> poses=new HashMap<>();
     /** WINGS_TAG: jeden wyświetlacz z całą parą (zapasowy, gdy paczki nie ma); RIGHT/LEFT: połówki machające wokół barku. */
-    private static final byte HAT_TAG=1,WINGS_TAG=2,RIGHT_TAG=3,LEFT_TAG=4,OWN_RIGHT_TAG=5,OWN_LEFT_TAG=6;
+    private static final byte HAT_TAG=1,WINGS_TAG=2,RIGHT_TAG=3,LEFT_TAG=4,OWN_RIGHT_TAG=5,OWN_LEFT_TAG=6,CAPE_TAG=7;
+    private final ArmorCapes capes;
     private final Map<UUID,Location> lastPos=new HashMap<>();
     /** Players whose cosmetics are switched off for a moment because they are in water or lava. */
     private final Set<UUID> liquidHidden=new HashSet<>();
@@ -215,6 +216,7 @@ public final class CosmeticService implements Listener {
         f5OffKey=new NamespacedKey(plugin,"cosmetic_f5_off");
         drawnKey=new NamespacedKey(plugin,"cosmetic_drawn");
         fx=new CosmeticEffects(plugin);
+        capes=new ArmorCapes(plugin,displayKey,CAPE_TAG,p->concealed(p)||has(p.getUniqueId(),Slot.DISCO_ARMOR),this::selfView);
     }
     /** Czy paczka z modelami kosmetyków (assets/core/items/cosmetic_*.json) jest już wgrana. Config: cosmetics.models-ready (domyślnie tak). */
     private boolean modelsReady(){return plugin.getConfig().getBoolean("cosmetics.models-ready",true);}
@@ -227,6 +229,7 @@ public final class CosmeticService implements Listener {
     }
     public void close(){
         if(task!=null)task.cancel();
+        capes.close();
         for(UUID id:new ArrayList<>(displays.keySet()))removeDisplays(id);
         for(Player p:Bukkit.getOnlinePlayers())restoreArmor(p);
     }
@@ -325,26 +328,26 @@ public final class CosmeticService implements Listener {
     @EventHandler public void onQuit(PlayerQuitEvent e){
         hiddenByVanish.remove(e.getPlayer().getUniqueId());
         UUID id=e.getPlayer().getUniqueId();
-        removeDisplays(id);equipped.remove(id);ownLook.remove(id);creativePause.remove(id);turningUntil.remove(id);bodyYaw.remove(id);lastPos.remove(id);expiries.remove(id);wingMotion.remove(id);healedAt.remove(id);
+        removeDisplays(id);capes.remove(id);covered.remove(id);equipped.remove(id);ownLook.remove(id);creativePause.remove(id);turningUntil.remove(id);bodyYaw.remove(id);lastPos.remove(id);expiries.remove(id);wingMotion.remove(id);healedAt.remove(id);
     }
-    @EventHandler public void onDeath(PlayerDeathEvent e){removeDisplays(e.getPlayer().getUniqueId());}
+    @EventHandler public void onDeath(PlayerDeathEvent e){removeDisplays(e.getPlayer().getUniqueId());capes.remove(e.getPlayer().getUniqueId());}
     @EventHandler public void onRespawn(PlayerRespawnEvent e){
         Player p=e.getPlayer();Bukkit.getScheduler().runTaskLater(plugin,()->refresh(p),5L);
     }
     @EventHandler public void onTeleport(PlayerTeleportEvent e){
         Player p=e.getPlayer();
         // teleport zrzuca pasażerów, więc odtwarzamy wyświetlacze chwilę po przeniesieniu
-        removeDisplays(p.getUniqueId());
+        removeDisplays(p.getUniqueId());capes.pause(p.getUniqueId());
         Bukkit.getScheduler().runTaskLater(plugin,()->refresh(p),3L);
     }
     @EventHandler public void onWorld(PlayerChangedWorldEvent e){
-        Player p=e.getPlayer();removeDisplays(p.getUniqueId());
+        Player p=e.getPlayer();removeDisplays(p.getUniqueId());capes.pause(p.getUniqueId());
         Bukkit.getScheduler().runTaskLater(plugin,()->refresh(p),3L);
     }
     @EventHandler public void onEntities(EntitiesLoadEvent e){for(Entity en:e.getEntities())cleanOrphan(en);}
     private void cleanOrphan(Entity e){
         if(e instanceof ItemDisplay d&&d.getPersistentDataContainer().has(displayKey,PersistentDataType.BYTE)
-                &&displays.values().stream().noneMatch(l->l.contains(d)))d.remove();
+                &&displays.values().stream().noneMatch(l->l.contains(d))&&!capes.ours(d))d.remove();
     }
     // ---- wyświetlacze (czapka, skrzydła) ----
     private ItemStack iconItem(Cosmetic c){return CosmeticIcons.base(c,modelsReady(),tick/48.0);}
@@ -486,6 +489,8 @@ public final class CosmeticService implements Listener {
                 }
             }
         }
+        capes.tick(tick,this::ownWings);
+        if(tick%10==0)for(Player p:Bukkit.getOnlinePlayers())coverHelmet(p,tick%40==0);
         if(tick%6==0)for(Player p:Bukkit.getOnlinePlayers())
             if(has(p.getUniqueId(),Slot.DISCO_ARMOR)&&!hiddenByVanish.contains(p.getUniqueId()))discoFrame(p);
         // The server resends the real inventory now and then; the drawn hat comes back within a second.
@@ -494,7 +499,7 @@ public final class CosmeticService implements Listener {
         if(tick%1200==0)for(Player p:Bukkit.getOnlinePlayers())if(equipped.containsKey(p.getUniqueId())){sweep(p);dropDrawn(p);}
     }
     private static boolean own(byte tag){return tag==OWN_RIGHT_TAG||tag==OWN_LEFT_TAG;}
-    private static final float OWN_TURN=30f,FAST_TURN=18f;
+    static final float OWN_TURN=30f;private static final float FAST_TURN=18f;
     /**
      * May the owner see the own wings now. Looking steeply up or down, a quick turn (the display follows a moment later) and a
      * fight could bring them into the first-person view, so they switch off for that time.
@@ -636,6 +641,39 @@ public final class CosmeticService implements Listener {
         double depth=air?0.40:0.14;
         return (float)(1.0-depth*(0.5+0.5*Math.sin(tick*speed)));
     }
+    // ---- a hat instead of the helmet ----
+    /**
+     * A hat is made for a bare head. Our helmets have horns, fins and lamps that would stick out of it, so whoever wears a hat
+     * shows only the hat: everybody else is told that the head is empty. The real helmet keeps protecting; without the hat, under
+     * water and in Disco armour it is shown again.
+     */
+    private final Set<UUID> covered=new HashSet<>();
+    private boolean hatOnHelmet(Player p){
+        UUID id=p.getUniqueId();ItemStack helmet=p.getInventory().getHelmet();
+        return helmet!=null&&!helmet.getType().isAir()&&!p.isDead()&&has(id,Slot.HAT)&&!has(id,Slot.DISCO_ARMOR)
+                &&displays.containsKey(id)&&!hiddenByVanish.contains(id)&&!liquidHidden.contains(id);
+    }
+    private void coverHelmet(Player p,boolean again){
+        boolean hide=hatOnHelmet(p);
+        if(hide?covered.add(p.getUniqueId())||again:covered.remove(p.getUniqueId()))for(Player viewer:p.getTrackedBy())showHead(viewer,p,hide);
+    }
+    private void showHead(Player viewer,Player owner,boolean hide){
+        if(viewer!=owner&&viewer.isOnline()&&viewer.canSee(owner)&&!has(owner.getUniqueId(),Slot.DISCO_ARMOR))
+            viewer.sendEquipmentChange(owner,EquipmentSlot.HEAD,hide?new ItemStack(Material.AIR):orAir(owner.getInventory().getHelmet()));
+    }
+    private void coverSoon(Player owner,Player only){
+        if(covered.contains(owner.getUniqueId()))Bukkit.getScheduler().runTaskLater(plugin,()->{
+            if(!owner.isOnline()||!covered.contains(owner.getUniqueId()))return;
+            if(only!=null)showHead(only,owner,true);else for(Player viewer:owner.getTrackedBy())showHead(viewer,owner,true);
+        },1L);
+    }
+    /** The game sends the real helmet to everybody who comes near and after every hit that wears it down. */
+    @EventHandler public void onTracked(io.papermc.paper.event.player.PlayerTrackEntityEvent e){
+        if(e.getEntity() instanceof Player owner)coverSoon(owner,e.getPlayer());
+    }
+    @EventHandler(ignoreCancelled=true,priority=org.bukkit.event.EventPriority.MONITOR) public void onHelmetWorn(org.bukkit.event.player.PlayerItemDamageEvent e){
+        if(covered.contains(e.getPlayer().getUniqueId())&&e.getItem().equals(e.getPlayer().getInventory().getHelmet()))coverSoon(e.getPlayer(),null);
+    }
     // ---- Disco ----
     private ItemStack dyed(Material m,int rgb){
         ItemStack item=new ItemStack(m);
@@ -664,7 +702,7 @@ public final class CosmeticService implements Listener {
     private void restoreArmor(Player p){
         Map<EquipmentSlot,ItemStack> real=new EnumMap<>(EquipmentSlot.class);
         var inv=p.getInventory();
-        real.put(EquipmentSlot.HEAD,orAir(inv.getHelmet()));
+        real.put(EquipmentSlot.HEAD,hatOnHelmet(p)?new ItemStack(Material.AIR):orAir(inv.getHelmet()));
         real.put(EquipmentSlot.CHEST,orAir(inv.getChestplate()));
         real.put(EquipmentSlot.LEGS,orAir(inv.getLeggings()));
         real.put(EquipmentSlot.FEET,orAir(inv.getBoots()));

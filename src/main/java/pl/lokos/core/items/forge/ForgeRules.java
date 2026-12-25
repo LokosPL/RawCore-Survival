@@ -48,7 +48,7 @@ public final class ForgeRules {
             new Upgrade("aqua_affinity", 1, "Zwykłe kopanie pod wodą.", Material.WATER_BUCKET, 0),
             new Upgrade("swift_sneak", 3, "Szybciej chodzisz, gdy kucasz.", Material.RABBIT_FOOT, 0),
             new Upgrade("unbreaking", 3, "Przedmiot wolniej się zużywa.", Material.OBSIDIAN, 0),
-            new Upgrade("mending", 1, "Doświadczenie samo go naprawia.", Material.EXPERIENCE_BOTTLE, 1));
+            new Upgrade("mending", 1, "Doświadczenie samo go naprawia.", Material.EMERALD, 1));
 
     /** Ingredients of one elixir: hard to get, each from another part of the world. */
     public static Map<Material, Integer> ingredients() {
@@ -86,13 +86,18 @@ public final class ForgeRules {
     public static int repairLevels(int damage, int max) {
         return damage <= 0 || max <= 0 ? 0 : Math.max(REPAIR_MIN, (int) Math.ceil(REPAIR_LEVELS * Math.min(1d, damage / (double) max)));
     }
-    /** Slots of the improvements: one centred row. */
+    /** Slots of the improvements: one row that is the same on both sides of the middle, whatever their number. */
     static int[] slots(int count) {
-        if (count <= 0) return new int[0];
-        if (count > 7) throw new IllegalArgumentException("Za dużo ulepszeń w jednym rzędzie: " + count);
-        int step = count <= 4 ? 2 : 1, first = 31 - (count - 1) * step / 2;
-        int[] out = new int[count];
-        for (int i = 0; i < count; i++) out[i] = first + i * step;
-        return out;
+        return switch (count) {
+            case 0 -> new int[0];
+            case 1 -> new int[]{31};
+            case 2 -> new int[]{30, 32};
+            case 3 -> new int[]{29, 31, 33};
+            case 4 -> new int[]{28, 30, 32, 34};
+            case 5 -> new int[]{29, 30, 31, 32, 33};
+            case 6 -> new int[]{28, 29, 30, 32, 33, 34};
+            case 7 -> new int[]{28, 29, 30, 31, 32, 33, 34};
+            default -> throw new IllegalArgumentException("Za dużo ulepszeń w jednym rzędzie: " + count);
+        };
     }
 }
