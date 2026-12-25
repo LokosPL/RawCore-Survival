@@ -102,7 +102,7 @@ public final class QuestRepository {
     }));}
     public CompletableFuture<Board> teamChoice(UUID player,String name,String plot,boolean yes){return db.query(c->tx(c,sql->{
         Account a=account(sql,player,name,true);PlotsState.Plot p=plot(sql,plot);
-        if(!p.owner(player)||p.members().isEmpty()||a.teamDecision(plot)!=null)throw new IllegalArgumentException("Propozycja współpracy nie jest dostępna");
+        if(!p.manager(player)||p.members().isEmpty()||a.teamDecision(plot)!=null)throw new IllegalArgumentException("Propozycja współpracy nie jest dostępna");
         a.teamChoices.put("choice",yes?"YES":"NO");save(sql,a);return board(sql,player,name);
     }));}
     private PlotsState.Plot plot(Connection c,String id)throws SQLException{
@@ -127,7 +127,7 @@ public final class QuestRepository {
         if(!master&&!owner.patron.equals(offer.patron().id()))throw new IllegalArgumentException("Dołącz do tego NPC");
         int number=master?QuestRules.masterNumber(offer.patron(),System.currentTimeMillis()):owner.stats(offer.patron()).completed+1;
         if(offer.partner()!=null){
-            var plot=plot(c,offer.plot());if(!plot.owner(offer.owner())||!plot.memberOrOwner(offer.partner())||!"YES".equals(owner.teamDecision(offer.plot())))throw new IllegalArgumentException("Współpraca wymaga właściciela i członka tej samej działki");
+            var plot=plot(c,offer.plot());if(!plot.manager(offer.owner())||!plot.memberOrOwner(offer.partner())||!"YES".equals(owner.teamDecision(offer.plot())))throw new IllegalArgumentException("Współpraca wymaga właściciela i członka tej samej działki");
             Account partner=accounts.get(offer.partner());
             if(!partner.patron.isBlank()&&!partner.patron.equals(offer.patron().id()))throw new IllegalArgumentException("Partner należy do innego NPC");
             partner.patron=offer.patron().id();number=Math.max(number,partner.stats(offer.patron()).completed+1);

@@ -730,13 +730,13 @@ public final class RaidService implements Listener {
     // ------------------------------------------------------------------ owner actions (used by the /napad menu)
     /** Spends Pieczęcie Strażnika from the owner's inventory to raise the guard of the plot by one level. */
     public void upgrade(Player player) {
-        upgrade(player, plots.owned(player));
+        upgrade(player, plots.managed(player));
     }
 
-    /** Strengthens the guard of {@code plot}; only its owner may. */
+    /** Strengthens the guard of {@code plot}; its owner or a manager may. */
     public void upgrade(Player player, PlotsState.Plot plot) {
-        if (plot == null || !plot.owner(player.getUniqueId())) {
-            Messages.error(player, "Strażnika ustawia właściciel działki.");
+        if (plot == null || !plot.manager(player.getUniqueId())) {
+            Messages.error(player, "Strażnika ustawia właściciel albo zarządca działki.");
             return;
         }
         long now = System.currentTimeMillis();
@@ -772,20 +772,20 @@ public final class RaidService implements Listener {
 
     /** Moves the raid window to the next preset; it applies after 24 hours so nobody dodges a planned raid. */
     public void changeWindow(Player player) {
-        changeWindow(player, plots.owned(player));
+        changeWindow(player, plots.managed(player));
     }
 
     /** Plots whose window payment is in flight, so a double click never pays twice. */
     private final java.util.Set<String> windowPaying = new java.util.HashSet<>();
 
     /**
-     * Same for the plot given; only its owner may. Moving the window must first be unlocked once, and every move
+     * Same for the plot given; its owner or a manager may. Moving the window must first be unlocked once, and every move
      * costs materials too; both are paid from the plot warehouse, like the other plot upgrades. A move goes to the
      * next preset, {@link RaidRules#WINDOW_STEP} hours later, and applies after 24 hours.
      */
     public void changeWindow(Player player, PlotsState.Plot plot) {
-        if (plot == null || !plot.owner(player.getUniqueId())) {
-            Messages.error(player, "Okno napadów ustawia właściciel działki.");
+        if (plot == null || !plot.manager(player.getUniqueId())) {
+            Messages.error(player, "Okno napadów ustawia właściciel albo zarządca działki.");
             return;
         }
         if (byPlot.containsKey(plot.id())) {

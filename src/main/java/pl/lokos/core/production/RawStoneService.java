@@ -40,6 +40,7 @@ import pl.lokos.core.items.SpecialItemService;
 import pl.lokos.core.market.MarketCategory;
 import pl.lokos.core.market.MarketItemCodec;
 import pl.lokos.core.market.MarketService;
+import pl.lokos.core.plots.PlotRight;
 import pl.lokos.core.plots.PlotsManager;
 
 public final class RawStoneService implements Listener,AutoCloseable,PlotsManager.RawStoneUpgrades {
@@ -457,7 +458,7 @@ public final class RawStoneService implements Listener,AutoCloseable,PlotsManage
             made.add("&#E8EEF6Minuty pracy łącznie: &#FFE47A"+supply.cycles());
             view.put(14,Material.CHEST,"&#89E5B0Wydobyte materiały",made,null);
             int next=device.tier()+1;
-            boolean owner=plot.owner(player.getUniqueId());
+            boolean owner=plot.permitted(player.getUniqueId(),"urzadzenia");
             var better=new ArrayList<String>();
             better.add("&#E8EEF6Poziom: &#FFE47A"+device.tier()+(next>5?"":" → "+next));
             if(next<=5){
@@ -466,7 +467,7 @@ public final class RawStoneService implements Listener,AutoCloseable,PlotsManage
                 better.add("&#E8EEF6Punkty działki: &#89E5B0+"+(RawStoneRules.points(next)-RawStoneRules.points(device.tier())));
                 long price=RawStoneRules.tier(next).dollars()*100L,money=economy.money(player.getUniqueId());
                 better.add("&#E8EEF6Koszt: "+(money>=price?"&#89E5B0":"&#FF727F")+money(RawStoneRules.tier(next).dollars())+(money>=price?"":" (brakuje "+EconomyManager.format(price-money)+" $)"));
-                better.add(owner?"&#70D6E8Kliknij, aby ulepszyć":"&#FF727FUlepsza właściciel działki.");
+                better.add(owner?"&#70D6E8Kliknij, aby ulepszyć":"&#FF727FUlepsza gracz z prawem „Urządzenia”.");
             }else better.add("&#89E5B0Najwyższy poziom.");
             view.put(16,Material.NETHER_STAR,"&#FFE47AUlepsz generator",better,next>5||!owner?null:(p,click)->{
                 Device now=current(device.id());
@@ -726,8 +727,8 @@ public final class RawStoneService implements Listener,AutoCloseable,PlotsManage
 
     @Override public void upgrade(Player player,String plotId,PlotsManager.RawStoneUpgrade target){
         var plot=plots.state().plots().get(plotId);
-        if(!active.test(player)||plot==null||!plot.owner(player.getUniqueId())){
-            Messages.error(player,"Poziom generatora może ulepszyć właściciel działki.");
+        if(!active.test(player)||plot==null||!plot.permitted(player.getUniqueId(),"urzadzenia")){
+            Messages.error(player,PlotRight.URZADZENIA.missing());
             return;
         }
         Device device=devices.get(new Pos(UUID.fromString(plot.world()),target.x(),target.y(),target.z()));

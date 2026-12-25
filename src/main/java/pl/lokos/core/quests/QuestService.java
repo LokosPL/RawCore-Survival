@@ -322,7 +322,7 @@ public final class QuestService implements Listener,AutoCloseable {
             offerCard(p,m,20,task,false,boost);if(s.bonus)offerCard(p,m,24,QuestCatalog.task(patron,number,true),true,boost);
             button(m,11,Material.LIME_DYE,"Twój status • członek",null,"Ukończone: "+s.completed+"/50","Za każde zlecenie wracasz tutaj po wypłatę.");
             button(m,15,Material.CLOCK,"Warunki zlecenia",null,"Masz 24 godziny. Po czasie zapłata jest niższa o 13%.","Specjalne: ×1,5 pieniędzy, 2 h czasu.","Powtórzone zlecenia dają 25% zapłaty.","Zlecenia 40–50 możesz ubezpieczyć.","Noc: pieniądze do ×1,5; karnet ×"+QuestRules.formatMultiplier(boost));
-            var plot=plots.owned(p);
+            var plot=plots.managed(p);
             if(plot!=null&&!plot.members().isEmpty()){
                 if(a.teamDecision(plot.id())==null)button(m,31,Material.PLAYER_HEAD,"Poznaj wspólne zlecenia",()->teamQuestion(p,patron,plot.id()),"Masz działkę z członkami • możecie pracować razem.","Każdy robi połowę celu. Razem dostajecie o 25% więcej.","Kliknij, aby wybrać: tak albo nie.");
                 else if("YES".equals(a.teamDecision(plot.id())))button(m,31,Material.PLAYER_HEAD,"Zlecenie z członkiem działki",()->partners(p,patron),"Obaj przyjdźcie do mnie na spawn.","Każdy ma przypisaną część celu i część nagrody.");
@@ -522,7 +522,7 @@ public final class QuestService implements Listener,AutoCloseable {
         button(m,16,Material.RED_DYE,"Nie, zostaję przy własnych zadaniach",()->change(p,()->repository.teamChoice(p.getUniqueId(),p.getName(),plot,false),()->open(p,patron)));show(p,m);
     }
     private void partners(Player p,QuestCatalog.Patron patron){
-        var plot=plots.owned(p);Board b=board(p.getUniqueId());if(plot==null||b==null||b.job()!=null||!"YES".equals(b.account().teamDecision(plot.id())))return;
+        var plot=plots.managed(p);Board b=board(p.getUniqueId());if(plot==null||b==null||b.job()!=null||!"YES".equals(b.account().teamDecision(plot.id())))return;
         Menu m=menu(p,patron,54,"Wybierz partnera z działki","partners",true);
         button(m,4,Material.PLAYER_HEAD,"Zaproś jedną osobę",null,"Obaj musicie być online przy tym NPC na spawnie.","Druga osoba musi się zgodzić.");int slot=19;
         for(Player other:Bukkit.getOnlinePlayers()){

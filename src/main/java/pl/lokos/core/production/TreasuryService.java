@@ -87,7 +87,7 @@ public final class TreasuryService {
                     manager&&share>0?(p,c)->confirmSplit(p,id):null);
             view.put(33,Material.COMPARATOR,"&#9CF2FFKto i ile może wypłacać",List.of("&#E8EEF6Każdy członek: &#FFE47A"+limit(treasury.memberDaily()),
                     "&#E8EEF6Osobne ustawienia: &#FFE47A"+treasury.limits().size(),manager?"&#70D6E8Kliknij, aby zmienić":"&#BBC8D7Zmienia właściciel albo zarządca."),manager?(p,c)->limits(p,id):null);
-            view.put(48,Material.WRITABLE_BOOK,"&#9CF2FFHistoria",history(treasury,10),null);
+            view.put(48,Material.WRITABLE_BOOK,"&#9CF2FFHistoria",pl.lokos.core.plots.PlotTreasuryLog.lines(treasury,10),null);
             view.put(50,Material.BOOK,"&#9CF2FFJak to działa?",List.of("&#E8EEF61. &#BBC8D7Zarobek AutoSprzedawcy trafia tutaj, a nie do jednej osoby.",
                     "&#E8EEF62. &#BBC8D7Każdy z ekipy może coś wpłacić.","&#E8EEF63. &#BBC8D7Członkowie wypłacają do dziennego limitu,","&#BBC8D7właściciel i zarządcy bez limitu. Odnawia się o północy.",
                     "&#E8EEF64. &#BBC8D7Klucze za rangi działki też trafiają tutaj.",
@@ -95,20 +95,6 @@ public final class TreasuryService {
                     "&#BBC8D7Gdy działka zniknie, wszystko dostaje właściciel."),null);
             view.back(49,"Wróć do działki",p->plots.show(p,id,"main"));
         });
-    }
-    private static List<String> history(PlotTreasury treasury,int most){
-        var out=new ArrayList<String>();
-        if(treasury.log().isEmpty())out.add("&#BBC8D7Nic się tu jeszcze nie działo.");
-        var time=java.time.format.DateTimeFormatter.ofPattern("dd.MM HH:mm").withZone(IncomeBudget.ZONE);
-        for(var entry:treasury.log().subList(0,Math.min(most,treasury.log().size()))){
-            if(entry.kind()==PlotTreasury.Kind.NAGRODA||entry.kind()==PlotTreasury.Kind.KLUCZE){
-                out.add("&#BBC8D7"+time.format(java.time.Instant.ofEpochMilli(entry.at()))+(entry.kind()==PlotTreasury.Kind.NAGRODA?" &#89E5B0+":" &#E8EEF6")+entry.who());continue;
-            }
-            boolean plus=entry.kind()==PlotTreasury.Kind.SPRZEDAZ||entry.kind()==PlotTreasury.Kind.WPLATA;
-            String text=switch(entry.kind()){case SPRZEDAZ->"AutoSprzedawca";case WPLATA->entry.who()+" wpłaca";case WYPLATA->entry.who()+" wypłaca";case PODZIAL->"Podział: "+entry.who();default->entry.who();};
-            out.add("&#BBC8D7"+time.format(java.time.Instant.ofEpochMilli(entry.at()))+" &#E8EEF6"+text+" "+(plus?"&#89E5B0+":"&#FFB366-")+money(entry.cents()));
-        }
-        return out;
     }
     /** Money this player may take now: nothing without the right, otherwise up to the daily limit. */
     private static long free(PlotsState.Plot plot,PlotTreasury treasury,UUID me){return plot.permitted(me,"skarbiec")?treasury.available(me,plot.manager(me),today()):0;}

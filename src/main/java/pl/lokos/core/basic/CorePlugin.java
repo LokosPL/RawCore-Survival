@@ -2146,8 +2146,9 @@ public final class CorePlugin extends JavaPlugin {
         commandModules.register(this,"usundom",new pl.lokos.core.commands.player.HomeCommand(homes,pl.lokos.core.commands.player.HomeCommand.Mode.DELETE));
         if(rankVisuals!=null){
             plots.setVisualRefresh(rankVisuals::refresh);
-            rankVisuals.setSidebarTask(quests::sidebarTask);
-            rankVisuals.setSidebarFocusClear(quests::clearSidebarFocus);
+            rankVisuals.setSidebarTask(id->{var quest=quests.sidebarTask(id);return quest!=null||crafting==null?quest:crafting.tracker().sidebar(id);});
+            rankVisuals.setSidebarFocusClear(id->{quests.clearSidebarFocus(id);if(crafting!=null)crafting.tracker().clear(id);});
+            if(crafting!=null)crafting.tracker().connect(rankVisuals::refreshSidebar,quests::clearSidebarFocus);
             quests.setSidebarRefresh(rankVisuals::refreshSidebar);
             rankVisuals.configureSidebar(sidebarConfig,economy,events,plots);
         }
@@ -2224,6 +2225,7 @@ public final class CorePlugin extends JavaPlugin {
         getServer().getPluginManager().registerEvents(crates,this);
         getServer().getPluginManager().registerEvents(crateBattles,this);
         getServer().getPluginManager().registerEvents(crafting,this);
+        getServer().getPluginManager().registerEvents(crafting.tracker(),this);
         glideDamage=new pl.lokos.core.combat.GlideDamageGuard(this);
         getServer().getPluginManager().registerEvents(border,this);
         getServer().getPluginManager().registerEvents(plots,this);
@@ -2233,6 +2235,9 @@ public final class CorePlugin extends JavaPlugin {
         getServer().getPluginManager().registerEvents(abyssGui,this);
         getServer().getPluginManager().registerEvents(abyssGuideGui,this);
         getServer().getPluginManager().registerEvents(new PlotChatListener(this,plots),this);
+        var plotAdmin=new pl.lokos.core.plots.PlotAdminMenu(this,plots);
+        getServer().getPluginManager().registerEvents(plotAdmin,this);plots.setAdminOpener(plotAdmin::card);
+        commandModules.register(this,"dzialkaadmin",new pl.lokos.core.plots.PlotAdminCommand(plots,plotAdmin));
         commandModules.register(this,"dzialka",new PlotCommand(plots,cosmetics)
                 .treasury((player,amount,deposit)->{if(industryService!=null)industryService.treasury().command(player,amount,deposit);}));
         buildTools=new pl.lokos.core.build.BuildTools(this);

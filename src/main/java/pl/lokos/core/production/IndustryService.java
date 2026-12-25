@@ -107,9 +107,9 @@ public final class IndustryService implements Listener,AutoCloseable {
         spawners.menus(menus,this::centre);
         treasury=new TreasuryService(plugin,plots,economy,menus,this::centre);
         farms=new FarmPicker(plugin,plots,menus,(player,id)->plots.show(player,id,"farmer"));
-        plots.setIndustryOpener((player,view)->{
-            var plot=plots.memberPlot(player);
-            if(plot==null){Messages.error(player,"Nie należysz do działki.");return;}
+        plots.setIndustryOpener((player,id,view)->{
+            var plot=plots.state().plots().get(id);
+            if(plot==null){Messages.error(player,"Tej działki już nie ma.");return;}
             if(!view.equals("skarbiec")&&!plots.mayUse(player,plot,"magazyn")){Messages.error(player,PlotRight.MAGAZYN.missing());return;}
             if(view.equals("spawnery"))spawners.openPlot(player,plot.id());else if(view.equals("skarbiec"))treasury.open(player,plot.id());else if(view.equals("farmy"))farms.open(player,plot.id());else centre(player,plot.id());
         });
