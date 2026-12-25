@@ -12,6 +12,17 @@ import pl.lokos.core.helpers.EnchantmentNames;
 import pl.lokos.core.items.SpecialItemService;
 
 class ForgeRulesTest {
+    /** "Co to jest odłamek echa?": what it is, the price of the shop and the other ways, in lines that do not wrap. */
+    @Test void everyIngredientSaysWhereToGetIt() {
+        for (var material : ForgeRules.ingredients().keySet()) {
+            var lines = ForgeRules.ingredientSource(material);
+            assertFalse(lines.isEmpty());
+            for (String line : lines) assertTrue(line.length() <= 44, line);
+        }
+        String echo = String.join(" ", ForgeRules.ingredientSource(org.bukkit.Material.ECHO_SHARD));
+        for (String needed : java.util.List.of("/sklep → Kup → Różne", "3.000 $", "/wymiana", "pradawnych miastach")) assertTrue(echo.contains(needed), echo);
+    }
+
     /** The highest level the game itself allows; the smith never goes above it. */
     private static final Map<String, Integer> VANILLA = Map.ofEntries(Map.entry("sharpness", 5), Map.entry("power", 5), Map.entry("efficiency", 5), Map.entry("protection", 4),
             Map.entry("impaling", 5), Map.entry("quick_charge", 3), Map.entry("piercing", 4), Map.entry("multishot", 1), Map.entry("fire_aspect", 2), Map.entry("flame", 1),

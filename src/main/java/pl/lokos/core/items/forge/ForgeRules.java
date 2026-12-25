@@ -70,13 +70,19 @@ public final class ForgeRules {
             default -> material.name();
         };
     }
-    public static String ingredientSource(Material material) {
+    /** What it is and where to get it, in short lines that fit the tooltip. Prices come from the shop itself. */
+    public static java.util.List<String> ingredientSource(Material material) {
         return switch (material) {
-            case NETHERITE_SCRAP -> "przepal pradawne szczątki z Netheru";
-            case ECHO_SHARD -> "pradawne miasta głęboko pod ziemią albo /sklep";
-            case GHAST_TEAR, BLAZE_ROD -> "Nether albo /sklep";
-            default -> "kopalnia";
+            case NETHERITE_SCRAP -> java.util.List.of("Wykop pradawne zgliszcza w Netherze", "i przepal je w piecu.");
+            case ECHO_SHARD -> java.util.List.of("Ciemny kryształ, składnik eliksiru.", "Kupisz go: /sklep → Kup → Różne, " + shop(material) + ".",
+                    "Czasem za szmaragdy: /wymiana zamiana.", "Leży też w pradawnych miastach (Y −50).");
+            case GHAST_TEAR -> java.util.List.of("Wypada z ghastów w Netherze.", "Kupisz ją też w /sklep za " + shop(material) + ".");
+            case BLAZE_ROD -> java.util.List.of("Wypada z płomyków w Netherze.", "Kupisz ją też w /sklep za " + shop(material) + ".");
+            default -> java.util.List.of("Wykop go głęboko, najlepiej przy Y −59.");
         };
+    }
+    private static String shop(Material material) {
+        return pl.lokos.core.economy.EconomyManager.format(java.util.Objects.requireNonNull(pl.lokos.core.market.BuildingShopCatalog.product(material.name())).baseCents()) + " $";
     }
     /** Elixirs for the next improvement of an item that already has {@code done} of them: 1, 1, 1, 2, 2. */
     public static int elixirs(int done, Upgrade upgrade) { return (done < 3 ? 1 : 2) + upgrade.extra(); }

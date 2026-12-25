@@ -245,6 +245,8 @@ public final class CorePlugin extends JavaPlugin {
                     "Zlecenia u NPC "+night.patron().title()+" płacą ×"+bonus+". Przyjęte w tym czasie zachowują mnożnik do rozliczenia.",
                     night.starts(),night.ends(),now>=night.starts()&&now<night.ends()));
         }
+        // Item for item at NPC Wymiana: the rotation that goes on and the next ones.
+        out.addAll(pl.lokos.core.vouchers.ExchangeNotices.plan(now,horizon));
         // Buy-back rotations (every 2-3 days new demand) and their one-hour boosts.
         var period=pl.lokos.core.market.DemandRotation.period(now);
         for(int i=0;i<5&&period.start()<horizon;i++){
@@ -280,7 +282,7 @@ public final class CorePlugin extends JavaPlugin {
             boolean active=item.get("active").getAsBoolean();
             var startDay=java.time.Instant.ofEpochMilli(start).atZone(zone).toLocalDate();
             if(!active&&!startDay.equals(local.toLocalDate()))continue;
-            lines.append(active?"🟢 ":"• ").append(active?"trwa do "+java.time.Instant.ofEpochMilli(end).atZone(zone).format(hours)
+            lines.append(active?"🟢 ":"• ").append(active?"trwa do "+pl.lokos.core.helpers.WarsawTime.at(end,now).replace(" o "," ")
                     :java.time.Instant.ofEpochMilli(start).atZone(zone).format(hours)+"–"+java.time.Instant.ofEpochMilli(end).atZone(zone).format(hours))
                     .append(" **").append(item.get("title").getAsString()).append("**\n");
             if(lines.length()>1800)break;
@@ -621,7 +623,7 @@ public final class CorePlugin extends JavaPlugin {
             }
             CompletableFuture<Void> moved=CompletableFuture.completedFuture(null);
             for(java.util.UUID old:lost)moved=moved.thenCompose(v->regionManager.rebindWorld(old,abyssWorld,"Core: nowy świat Otchłani")
-                    .thenRun(()->getLogger().warning("Otchłań: regiony starego świata "+old+" przeniesiono do "+abyssWorld.getName()+".")));
+                    .thenRun(()->getLogger().info("Otchłań: regiony starego świata "+old+" przeniesiono do "+abyssWorld.getName()+".")));
             // Their bounds follow the new world's layout too.
             for(var definition:definitions){
                 moved=moved.thenCompose(v->{
@@ -1630,6 +1632,10 @@ public final class CorePlugin extends JavaPlugin {
             plots.setCosmetics(cosmetics);
             plots.setEconomy(economy);
             plots.setUnseen(player->staffManager!=null&&staffManager.vanished(player));
+            var plotNotices=new pl.lokos.core.plots.PlotNotices(this,plots,new pl.lokos.core.plots.PlotLosses(database),
+                    p->persistentModulesReady&&sessionGate!=null&&sessionGate.authenticated(p.getUniqueId()),
+                    (id,draft)->{if(mailbox!=null)mailbox.store(id,draft);});
+            getServer().getPluginManager().registerEvents(plotNotices,this);plots.setNotices(plotNotices);
             if(events!=null)events.setPlotProtection(location->plots.at(location)!=null);
             seasonEvents.setPlotProtection(location->plots.at(location)!=null);
             abyss=services.register(AbyssManager.class,new AbyssManager(this,getDataFolder().toPath(),
@@ -2756,6 +2762,12 @@ public final class CorePlugin extends JavaPlugin {
                         networkWalletMirror,id->sessionGate==null||sessionGate.authenticated(id));
                 getServer().getPluginManager().registerEvents(voucherService,this);
                 getServer().getPluginManager().registerEvents(exchangeService,this);
+                exchangeService.setEvents(()->events==null?java.util.List.of():events.liveProgramme().stream().map(pl.lokos.core.events.EventProgramme.Live::type).toList());
+                exchangeService.setPlace(player->{
+                    var spawn=regionManager==null?null:regionManager.mainSpawn();var at=player.getLocation();
+                    return spawn==null||spawn.contains(at.getWorld().getUID(),at.getBlockX(),at.getBlockZ());
+                });
+                commandModules.register(this,"wymiana",new pl.lokos.core.vouchers.ExchangeCommand(exchangeService));
                 npcService.setExchange(exchangeService);
                 var voucherCommand=new pl.lokos.core.vouchers.VoucherCommand(voucherService,rankManager,economy);
                 commandModules.register(this,"voucher",voucherCommand);

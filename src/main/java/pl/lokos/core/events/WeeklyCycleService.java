@@ -114,6 +114,13 @@ public final class WeeklyCycleService implements AutoCloseable {
                     demandService.state().demandBoostLeft(boost.periodKey())),0xFFE47A);
         });
         }
+        var barter=pl.lokos.core.vouchers.BarterRotation.period(now);
+        once(WeeklyDemand.week(barter.start())+":BARTER:"+barter.key(),()->{
+            long current=System.currentTimeMillis();
+            if(!barter.key().equals(pl.lokos.core.vouchers.BarterRotation.period(current).key()))return;
+            announce("Nowe zamiany","[prezent]",pl.lokos.core.vouchers.ExchangeNotices.lines(current),"/wymiana zamiana");
+            discord.post("🔁 Nowe zamiany u NPC Wymiana",pl.lokos.core.vouchers.ExchangeNotices.discord(current),0x9CF2FF);
+        });
         for (WeeklyCycle.Beat beat : WeeklyCycle.due(now)) {
             once(beat.key(now),()->fire(beat,now));
         }

@@ -273,7 +273,8 @@ public final class ForgeService implements Listener {
             int have = plain(player, entry.getKey());
             ready &= have >= entry.getValue();
             lore.add(need(ForgeRules.ingredientName(entry.getKey()), have, entry.getValue()));
-            if (have < entry.getValue()) lore.add("&#687A8C   " + ForgeRules.ingredientSource(entry.getKey()));
+            if (have >= entry.getValue()) continue;
+            for (String line : ForgeRules.ingredientSource(entry.getKey())) lore.add("&#687A8C• &#A8B7C9" + line);
         }
         lore.add(need("Poziomy", level, ForgeRules.BREW_LEVELS));
         lore.add(" ");
