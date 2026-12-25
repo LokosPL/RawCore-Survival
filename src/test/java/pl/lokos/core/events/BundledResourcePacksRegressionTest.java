@@ -14,7 +14,7 @@ class BundledResourcePacksRegressionTest {
         assertEquals(8,packs.files().size());
         assertTrue(packs.entries().stream().anyMatch(e->e.minProtocol()==778));
         assertTrue(packs.entries().stream().anyMatch(e->e.minProtocol()==771));
-        assertTrue(packs.entries().stream().allMatch(e->e.minProtocol()>=771&&e.maxProtocol()<=778));
+        assertTrue(packs.entries().stream().allMatch(e->e.minProtocol()>=771&&e.maxProtocol()<=779));
     }
     @Test void invalidHistoricalReleaseDoesNotDisableNativePack() throws Exception {
         ClassLoader damaged=new ClassLoader(getClass().getClassLoader()){
@@ -39,7 +39,7 @@ class BundledResourcePacksRegressionTest {
                 new Client("1.21.9",773,69,0),new Client("1.21.10",773,69,0),
                 new Client("1.21.11",774,75,0),new Client("26.1",775,84,0),
                 new Client("26.1.1",775,84,0),new Client("26.1.2",775,84,0),
-                new Client("26.2",776,88,0),new Client("26.3",777,97,1),new Client("26.4",778,104,0));
+                new Client("26.2",776,88,0),new Client("26.3",777,97,1),new Client("26.4",778,104,0),new Client("26.4.1",779,104,0));
         var packs=new BundledResourcePacks(getClass().getClassLoader());
         for(var client:clients){
             assertEquals(client.protocol(),pl.lokos.core.versions.ProtocolCatalog.protocol(client.version()));
