@@ -49,7 +49,8 @@ class HelpTopicsTest {
     @Test void topicsCoverWhatPlayersAskAbout() {
         String all = String.join("\n", HelpTopics.sections().stream().flatMap(s -> s.articles().stream()).map(HelpTopics.Article::title).toList());
         for (String needed : List.of("Co się dzieje po śmierci?", "Kiedy jestem w walce?", "Jak doładować portfel?", "Co się dzieje po wpłacie?", "Deszcz kluczy",
-                "Zestaw startowy", "Gdy sprawdza Cię ekipa", "Rangi Premium", "Czym są RawCoins?", "Album ryb", "Co daje mistrzostwo"))
+                "Zestaw startowy", "Gdy sprawdza Cię ekipa", "Rangi Premium", "Czym są RawCoins?", "Album ryb", "Co daje mistrzostwo",
+                "Klucze w ItemShopie", "Nagrody za wsparcie", "Skróty komend", "Wsparcie serwera"))
             assertTrue(all.contains(needed), needed);
         // Numbers come from the rules, not from memory.
         assertTrue(text("sojusze").contains("Główka stoi " + pl.lokos.core.backup.DeathRemainsWindow.TTL_MILLIS / 60_000 + " minuty"));

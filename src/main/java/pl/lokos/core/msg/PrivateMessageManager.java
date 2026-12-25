@@ -99,6 +99,29 @@ throw failure;
             return s.withDisabled(uuid,disable);
         });
     }
+    /** /ac msg: written to SQL like every other setting, so it holds after a restart. */
+    public final pl.lokos.core.commands.mod.PrivateMessageSwitch staffSwitch=new pl.lokos.core.commands.mod.PrivateMessageSwitch(){
+        @Override public boolean closed(){return state.closed();}
+        @Override public CompletableFuture<Void> close(boolean closed){
+            return mutate(s->{
+                StateChanges.requireChange(s.closed()==closed,
+                        closed?"Prywatne wiadomości graczy są już wyłączone.":"Prywatne wiadomości graczy są już włączone.");
+                return s.withClosed(closed);
+            });
+        }
+        @Override public Map<UUID,String> blocked(){
+            var out=new LinkedHashMap<UUID,String>();
+            state.blocked().forEach((id,name)->out.put(UUID.fromString(id),name));
+            return out;
+        }
+        @Override public CompletableFuture<Void> block(UUID player,String name,boolean blocked){
+            return mutate(s->{
+                StateChanges.requireChange(s.blocked(player)==blocked,
+                        blocked?name+" ma już wyłączone prywatne wiadomości.":name+" ma już włączone prywatne wiadomości.");
+                return s.withBlocked(player,name,blocked);
+            });
+        }
+    };
     /** Switches the chimes of /msg and /r (the message itself is still delivered). */
     public synchronized CompletableFuture<Void> quiet(UUID uuid,boolean quiet){
         return mutate(s->{

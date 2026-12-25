@@ -102,6 +102,17 @@ public final class HomeService implements Listener,AutoCloseable {
         }));
     }
     public void manage(Player p){if(access(p))repository.list(p.getUniqueId()).whenComplete((rows,e)->main(()->{if(e==null&&access(p))menu(p,rows);else if(e!=null)error(p,e);}));}
+    /** /usundom: the same question as in the menu, so a typo never deletes a home. */
+    public void delete(Player p,String name){
+        if(!access(p))return;
+        repository.list(p.getUniqueId()).whenComplete((rows,e)->main(()->{
+            if(e!=null){error(p,e);return;}
+            if(!access(p))return;
+            var home=rows.stream().filter(row->row.name().equalsIgnoreCase(name)).findFirst().orElse(null);
+            if(home==null)Messages.error(p,"Nie masz domu „"+name+"”. Swoje domy zobaczysz w /dom lista.");
+            else confirmDelete(p,home);
+        }));
+    }
     private void menu(Player p,List<Home> homes){
         if(!access(p))return;Menu m=new Menu(p.getUniqueId());m.inv=Bukkit.createInventory(m,27,Colors.guiTitle(GuiTheme.title("Twoje domy")));ProfileGuiStyle.frame(m.inv);int[] cells={11,13,15};int limit=limit(p);
         m.inv.setItem(4,GuiTheme.button(Material.COMPASS,"Twoje miejsca • "+Math.min(homes.size(),limit)+"/"+limit,"/ustawdom <nazwa> • zapisz lub przestaw dom.","Kliknij dom, aby się teleportować.","SHIFT + klik • potwierdzenie usunięcia."));

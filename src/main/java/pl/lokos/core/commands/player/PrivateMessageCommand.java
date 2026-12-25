@@ -95,6 +95,8 @@ public final class PrivateMessageCommand implements BasicCommand {
                 Messages.info(player,text("msg","Prywatne wiadomości: {state}","state",messages.state().disabled(player.getUniqueId())
                                 ?text("msg","&#FF727FWyłączone")
                                 :text("msg","&#70D6E8Włączone")));
+                if(messages.state().closed())Messages.info(player,text("msg","&#FF727FAdministracja wyłączyła na razie prywatne wiadomości wszystkich graczy."));
+                else if(messages.state().blocked(player.getUniqueId()))Messages.info(player,text("msg","&#FF727FAdministracja wyłączyła Ci prywatne wiadomości."));
                 Messages.info(player,text("msg","Dźwięki wiadomości: {state}","state",messages.state().quiet(player.getUniqueId())
                                 ?text("msg","&#FF727FWyłączone")
                                 :text("msg","&#70D6E8Włączone")));
@@ -197,7 +199,8 @@ public final class PrivateMessageCommand implements BasicCommand {
         if(result!=PrivateMessagePolicy.Result.ALLOW){
             switch(result){
                 case SELF -> Messages.error(sender,text("msg","Nie możesz pisać prywatnych wiadomości do siebie."));
-                case DISABLED_GLOBALLY -> Messages.error(sender,text("msg","Prywatne wiadomości zostały wyłączone na serwerze."));
+                case DISABLED_GLOBALLY -> Messages.error(sender,text("msg","Administracja wyłączyła na razie prywatne wiadomości. Pisz na czacie, a w ważnej sprawie przez /helpop."));
+                case BLOCKED_BY_STAFF -> Messages.error(sender,text("msg","Administracja wyłączyła Ci prywatne wiadomości. Jeśli to pomyłka, napisz /helpop."));
                 case DISABLED_SENDER -> Messages.error(sender,text("msg","Masz wyłączone prywatne wiadomości. Użyj /msg wlacz."));
                 case DISABLED_TARGET, IGNORED -> Messages.error(sender,text("msg","Ten gracz nie przyjmuje od Ciebie prywatnych wiadomości."));
                 case STAFF_PROTECTED -> Messages.error(sender,text("msg","Nie możesz wysyłać prywatnych wiadomości do administracji."));
@@ -278,7 +281,8 @@ public final class PrivateMessageCommand implements BasicCommand {
         if(result!=PrivateMessagePolicy.Result.ALLOW) {
             switch(result){
                 case SELF -> Messages.error(sender,text("msg","Nie możesz pisać prywatnych wiadomości do siebie."));
-                case DISABLED_GLOBALLY -> Messages.error(sender,text("msg","Prywatne wiadomości zostały wyłączone na serwerze."));
+                case DISABLED_GLOBALLY -> Messages.error(sender,text("msg","Administracja wyłączyła na razie prywatne wiadomości. Pisz na czacie, a w ważnej sprawie przez /helpop."));
+                case BLOCKED_BY_STAFF -> Messages.error(sender,text("msg","Administracja wyłączyła Ci prywatne wiadomości. Jeśli to pomyłka, napisz /helpop."));
                 case DISABLED_SENDER -> Messages.error(sender,text("msg","Masz wyłączone prywatne wiadomości. Użyj /{command} wlacz."));
                 case DISABLED_TARGET, IGNORED -> Messages.error(sender,text("msg","Ten gracz nie przyjmuje od Ciebie prywatnych wiadomości."));
                 case STAFF_PROTECTED -> Messages.error(sender,text("msg","Nie możesz wysyłać prywatnych wiadomości do administracji."));

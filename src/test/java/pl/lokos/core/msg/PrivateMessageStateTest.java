@@ -42,4 +42,24 @@ class PrivateMessageStateTest {
         new PrivateMessageState().withQuiet(ala, true).validate();
         new PrivateMessageState().validate();
     }
+
+    @Test void theAdministrationCanSwitchPlayersOffButNotTheTeam() {
+        var settings = new PrivateMessageManager.Settings();
+        var closed = new PrivateMessageState().withQuiet(ala, true).withClosed(true);
+        assertTrue(closed.quiet(ala));
+        assertEquals(PrivateMessagePolicy.Result.DISABLED_GLOBALLY, PrivateMessagePolicy.check(settings, closed, ala, ola, false, false, false, 1, 0));
+        assertEquals(PrivateMessagePolicy.Result.ALLOW, PrivateMessagePolicy.check(settings, closed, ala, ola, true, false, false, 1, 0));
+        var one = closed.withClosed(false).withBlocked(ala, "Ala", true);
+        assertEquals(PrivateMessagePolicy.Result.BLOCKED_BY_STAFF, PrivateMessagePolicy.check(settings, one, ala, ola, false, false, false, 1, 0));
+        assertEquals(PrivateMessagePolicy.Result.ALLOW, PrivateMessagePolicy.check(settings, one, ola, ala, false, false, false, 1, 0));
+        assertTrue(one.withDisabled(ola, true).withIgnore(ola, ala, "Ala", true).blocked(ala), "other settings keep the switch");
+        assertFalse(one.withBlocked(ala, "Ala", false).blocked(ala));
+    }
+
+    @Test void aFileFromBeforeTheSwitchStillLoads() {
+        var old = new com.google.gson.Gson().fromJson("{\"disabled\":[],\"ignored\":{}}", PrivateMessageState.class);
+        old.validate();
+        assertFalse(old.closed());
+        assertFalse(old.blocked(ala));
+    }
 }

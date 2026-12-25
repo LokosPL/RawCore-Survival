@@ -90,7 +90,6 @@ public final class CoreCommandVisibilityListener implements Listener {
                 String required=module.permission();
                 java.util.List<String> labels=new java.util.ArrayList<>(module.aliases());
                 labels.add(module.name());
-                if(id.equals("helpop")&&!labels.contains("helopop"))labels.add("helopop");
                 for(String label:labels){
                     String normalized=label.toLowerCase(Locale.ROOT);
                     nodes.put(normalized,required);
@@ -230,6 +229,12 @@ public final class CoreCommandVisibilityListener implements Listener {
                     ||CoreAccess.admin(player,ranks,"core.admin");
             if(staff)Messages.info(player,BAN_HELP);else Messages.unknown(player);
             return;
+        }
+        // Players type /help out of habit: it opens the server's own guide instead of Bukkit's list.
+        if((command.equals("help")||command.equals("?"))&&!CoreAccess.admin(event.getPlayer(),ranks,"core.admin")
+                &&!event.getPlayer().hasPermission(EXTERNAL_PERMISSION)){
+            event.setMessage("/pomoc"+raw.substring(1+command.length()));
+            command="pomoc";
         }
         String required=rootPermissions.get(command);
         if(command.equals("przyznaje")&&!inStaffCheck.test(event.getPlayer().getUniqueId())){

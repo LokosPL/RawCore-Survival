@@ -140,6 +140,9 @@ public final class CorePlugin extends JavaPlugin {
     private SurvivalAdmission.Server survivalAdmission;
     private pl.lokos.core.network.wallet.ModeSessions networkModeSessions;
     private pl.lokos.core.network.wallet.WalletTopupAnnouncements walletAnnouncements;
+    private pl.lokos.core.network.wallet.WalletDeposits walletDeposits;
+    /** Paid a moment ago: they hear about a thank-you reward as soon as the payment is in the local database. */
+    private final java.util.Set<java.util.UUID> freshPayers=java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     public boolean sendNetworkWebsiteCode(org.bukkit.entity.Player player){
         if(sessionGate==null)return false;
@@ -176,7 +179,7 @@ public final class CorePlugin extends JavaPlugin {
 
     private void registerNetworkBalance(){
         if(networkWalletClient!=null){
-            registerCommand("saldo","Saldo portfela i RawCoins",java.util.List.of("zlotowki","zl"),new pl.lokos.core.commands.player.NetworkBalanceCommand(
+            commandModules.register(this,"portfel",new pl.lokos.core.commands.player.NetworkBalanceCommand(
                     this,sessionGate::authenticated,networkWalletClient::balance).withRawCoins(networkWalletClient::rawCoins));
         }
     }
@@ -1248,9 +1251,11 @@ public final class CorePlugin extends JavaPlugin {
                 getServer().getPluginManager().addPermission(
                         new Permission("core.money.admin",PermissionDefault.OP));
             {
-                var wallet=new pl.lokos.core.commands.player.NetworkBalanceCommand(this,sessionGate::authenticated,networkWalletClient::balance);
+                // /itemshop opens the shop window; the balance itself is /portfel (saldo).
                 commandModules.register(this,"itemshop",(source,args)->{
-                    if(args.length==0&&source.getSender() instanceof Player)wallet.execute(source,args);
+                    if(args.length==0&&source.getSender() instanceof Player buyer){
+                        if(npcShop!=null)npcShop.open(buyer);else buyer.performCommand("portfel");
+                    }
                     else pl.lokos.core.helpers.Messages.info(source.getSender(),"Zarządzanie portfelem jest w Lobby. Sklep otworzysz przez /strona.");
                 });
             }
@@ -1264,7 +1269,7 @@ public final class CorePlugin extends JavaPlugin {
             }
             MoneyCommand moneyCommand=new MoneyCommand(this,economy,rankManager,"core.money.admin",
                     player->eventResourcePack!=null&&eventResourcePack.dualHudReady(player));
-            // /pieniadze (money, kasa) is the money of this mode everywhere, as every guide says; the network wallet is /saldo.
+            // /pieniadze (money, monety, waluta...) is the money of this mode everywhere; the network wallet is /portfel (saldo).
             commandModules.register(this,"pieniadze",moneyCommand);
         }catch(IOException error){
             getLogger().severe("Nie można uruchomić EconomyState.json: "+error.getMessage());
@@ -1393,9 +1398,17 @@ public final class CorePlugin extends JavaPlugin {
                 player->regionManager!=null&&regionManager.mainSpawn()!=null
                         &&regionManager.mainSpawn().contains(player.getWorld().getUID(),
                                 player.getLocation().getBlockX(),player.getLocation().getBlockZ()));
+        // The ranking "Wsparcie serwera" and the goal above the ItemShop NPC count money really paid on the website.
+        walletDeposits=new pl.lokos.core.network.wallet.WalletDeposits(this,database,networkWalletClient!=null?networkWalletClient::deposits
+                :pl.lokos.core.network.wallet.WalletDeposits.own(database),()->{
+                    pl.lokos.core.rankings.TopRankingsCache.shared(this,database).soon();
+                    if(npcService!=null)npcService.shopPurchaseCommitted();
+                    for(var payer:java.util.List.copyOf(freshPayers))if(freshPayers.remove(payer)&&npcShop!=null)npcShop.remindSupport(payer);
+                });
         if(networkWalletClient!=null&&notifications!=null){
             walletAnnouncements=new pl.lokos.core.network.wallet.WalletTopupAnnouncements(this,networkWalletClient.mode(),
-                    new pl.lokos.core.network.wallet.WalletTopupFeed(database),networkWalletClient::topups,notifications,supportSpotlight);
+                    new pl.lokos.core.network.wallet.WalletTopupFeed(database),networkWalletClient::topups,notifications,supportSpotlight,
+                    notice->{freshPayers.add(notice.player());if(walletDeposits!=null)walletDeposits.refresh();});
         }
         try{
             staffManager=services.register(StaffManager.class,
@@ -2071,8 +2084,9 @@ public final class CorePlugin extends JavaPlugin {
         });
         getServer().getScheduler().runTaskTimer(this,bossBars::refresh,20L,20L);
         getServer().getPluginManager().registerEvents(homes,this);
-        commandModules.register(this,"ustawdom",new pl.lokos.core.commands.player.HomeCommand(homes,true));
-        commandModules.register(this,"dom",new pl.lokos.core.commands.player.HomeCommand(homes,false));
+        commandModules.register(this,"ustawdom",new pl.lokos.core.commands.player.HomeCommand(homes,pl.lokos.core.commands.player.HomeCommand.Mode.SET));
+        commandModules.register(this,"dom",new pl.lokos.core.commands.player.HomeCommand(homes,pl.lokos.core.commands.player.HomeCommand.Mode.OPEN));
+        commandModules.register(this,"usundom",new pl.lokos.core.commands.player.HomeCommand(homes,pl.lokos.core.commands.player.HomeCommand.Mode.DELETE));
         if(rankVisuals!=null){
             plots.setVisualRefresh(rankVisuals::refresh);
             rankVisuals.setSidebarTask(quests::sidebarTask);
@@ -2183,6 +2197,7 @@ public final class CorePlugin extends JavaPlugin {
         }
         if(antiCheat!=null){
             antiCheat.setModeration(moderation);
+            if(privateMessages!=null)antiCheat.setPrivateMessages(privateMessages.staffSwitch);
             moderation.setAutomaticSanctionsAllowed(()->antiCheat.settings().automaticBansEnabled()
                     &&antiCheat.state().enabled()
                     &&antiCheat.packetFlySettings().enforcementEnabled());
@@ -2758,6 +2773,7 @@ public final class CorePlugin extends JavaPlugin {
                 promoCodes.refreshAnnouncement();
                 npcShop.setBattlePass(battlePass);
                 npcShop.setNotifications(notifications);
+                if(crates!=null)crates.setKeyShop(npcShop::openKey);
                 ItemCatalog itemCatalog=new ItemCatalog(this,specialItems,crates);
                 itemCatalog.setRanks(rankManager);
                 itemCatalog.setIssuer(specialItemMenu);
@@ -3286,6 +3302,7 @@ public final class CorePlugin extends JavaPlugin {
         if (staffManager != null) staffManager.close();
         if (combat != null) combat.shutdown();
         if(walletAnnouncements!=null)walletAnnouncements.close();
+        if(walletDeposits!=null)walletDeposits.close();
         if(survivalAdmission!=null)survivalAdmission.close();
         if(networkStaffSync!=null)networkStaffSync.close();
         if(networkWalletClient!=null)networkWalletClient.close();
