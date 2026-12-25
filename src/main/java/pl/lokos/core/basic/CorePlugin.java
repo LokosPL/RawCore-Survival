@@ -121,6 +121,7 @@ public final class CorePlugin extends JavaPlugin {
     private pl.lokos.core.items.ArmorSetService armorSets;
     private pl.lokos.core.items.ToolAbilities toolAbilities;
     private pl.lokos.core.quests.QuestVisuals questVisuals;
+    private pl.lokos.core.gui.profile.BadgeLegendMenu badgeLegend;
     public pl.lokos.core.quests.QuestService quests(){return quests;}
     private pl.lokos.core.journey.WorkshopService workshop;
     private pl.lokos.core.journey.CraftingOrdersService craftingOrders;
@@ -1725,11 +1726,17 @@ public final class CorePlugin extends JavaPlugin {
                 // Admin and owner show no pass (⚡) or mastery (★) badges anywhere: chat, TAB, nameplates, lobby.
                 java.util.function.Function<java.util.UUID,pl.lokos.core.chat.PlayerBadges.Set> badgeSource=id->topStaff(id)
                         ?pl.lokos.core.chat.PlayerBadges.Set.EMPTY:new pl.lokos.core.chat.PlayerBadges.Set(
-                        battlePass==null?0:battlePass.tier(id),questsForBadges.shownMasteries(id));
+                        battlePass==null?0:battlePass.tier(id),battlePass==null?0:battlePass.shownLevel(id),questsForBadges.shownMasteries(id));
                 questVisuals.setBadges(badgeSource,()->{if(rankVisuals!=null)rankVisuals.refresh();});
                 if(rankVisuals!=null)rankVisuals.setBadges(badgeSource);
                 if(rankListener!=null)rankListener.setBadges(id->topStaff(id)?pl.lokos.core.chat.PlayerBadges.Set.EMPTY
-                        :new pl.lokos.core.chat.PlayerBadges.Set(battlePass==null?0:battlePass.tier(id),questsForBadges.chatMastery(id)));
+                        :new pl.lokos.core.chat.PlayerBadges.Set(battlePass==null?0:battlePass.tier(id),battlePass==null?0:battlePass.shownLevel(id),questsForBadges.chatMastery(id)));
+                var legend=new pl.lokos.core.gui.profile.BadgeLegendMenu(this,badgeSource,
+                        id->battlePass==null?0:battlePass.shownLevel(id),id->questsForBadges.appearance(id).unlocked(),
+                        id->rankVisuals==null?"":rankVisuals.accountIcons(id),this::topStaff,questsForBadges::openCosmetics);
+                getServer().getPluginManager().registerEvents(legend,this);
+                commandModules.register(this,"ikony",legend);
+                badgeLegend=legend;
             }
             if(rankListener!=null){
                 var questHover=quests;
@@ -2743,7 +2750,8 @@ public final class CorePlugin extends JavaPlugin {
                 voucherRepository=new pl.lokos.core.vouchers.VoucherRepository(database);
                 voucherService=new pl.lokos.core.vouchers.VoucherService(this,voucherRepository,economy,rankManager);
                 crates.setVouchers(voucherService);
-                var exchangeService=new pl.lokos.core.vouchers.ExchangeService(this,voucherRepository,voucherService,economy);
+                var exchangeService=new pl.lokos.core.vouchers.ExchangeService(this,voucherRepository,voucherService,economy,
+                        new pl.lokos.core.vouchers.ExchangeLedger(database),crates,specialItems);
                 var transferService=new pl.lokos.core.vouchers.MoneyTransferService(this,voucherRepository,economy,
                         networkWalletMirror,id->sessionGate==null||sessionGate.authenticated(id));
                 getServer().getPluginManager().registerEvents(voucherService,this);
@@ -2870,6 +2878,7 @@ public final class CorePlugin extends JavaPlugin {
                 pl.lokos.core.gui.profile.PlayerProfileMenu profileMenu=
                         new pl.lokos.core.gui.profile.PlayerProfileMenu(this,playerCareer,cosmetics,economy);
                 profileMenu.setMasteries(quests::openCosmetics,quests::hover,battlePass::hover);
+                profileMenu.setIconLegend(badgeLegend::open);
                 if(cosmeticService!=null){profileMenu.setCosmeticsOpener(cosmeticService::open);cosmeticService.setBackOpener(profileMenu::open);profileMenu.setDiscoNick(cosmeticService::discoNick,cosmeticService::disableDiscoNick);}
                 profileMenu.setSpawnInspect(regionManager,sessionGate,
                         staffChecks==null?id->false:staffChecks::restricted);

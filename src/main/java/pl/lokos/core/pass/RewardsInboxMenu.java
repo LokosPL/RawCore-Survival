@@ -247,6 +247,7 @@ public final class RewardsInboxMenu implements Listener {
                             track.equals("GHAST")?new String[]{"System Ghastów","Sakiewka z Ghastem lub przedmiot opieki"}:
                             track.equals("QUEST")?new String[]{"mistrzostwo NPC 50/50","Twoje osobiste trofeum mistrza"}:
                             track.equals("GUIDE")?new String[]{"pamiątka sprzed aktualizacji","Zdobyta wcześniej pamiątka"}:
+                            track.equals("EXCHANGE")?new String[]{"NPC Wymiana","Już zapłacone"}:
                             track.equals("JOURNEY")?new String[]{"warsztat i wyprawy","Wytworzony przedmiot lub zwrot materiałów"}:
                             track.equals("LOST")||track.startsWith("LOST_")?new String[]{"Zaginione Skarby Spawna","Zabrane ze wspólnej skrzyni na spawnie"}:
                             new String[]{"karnet, poziom "+item.level(),track.equals("PREMIUM")?"Ścieżka Premium":"Ścieżka darmowa"};
