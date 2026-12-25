@@ -174,7 +174,7 @@ public final class HelpTopics {
             a(Material.CHEST, "Więcej inkubatorów", "Jeden inkubator masz za darmo. Możesz dokupić najwyżej " + (GhastRules.MAX_SLOTS - 1) + ".", "Kupisz je w ItemShopie za złotówki z portfela.", "Klucze do Skrzyni Ghasta są też w nagrodach karnetu."),
             a(Material.SADDLE, "Lot, poziom i uprzęże", "Poziom rośnie od przelecianych kilometrów: 1, 3, 6, 10, 15, 25, 40, 60 i 100 km.", "Każdy poziom to 3% więcej prędkości, najwyżej 27%.", "Na poziomach 3, 5, 7 i 10 odblokujesz nowe uprzęże."),
             a(Material.WHEAT, "Karmienie Ghasta", "Karma odnawia sytość, a Esencja Płynnej Lawy nawodnienie. Zrobisz je według /crafting, dział Ghasty.", "Jedna porcja to 40%. Od 5. poziomu 50%, a od 8. poziomu 60%.", "Głodny lub spragniony Ghast lata wolniej, ale nie umiera z głodu."),
-            a(Material.COMPASS, "Gdzie można latać", "Możesz latać po świecie poza spawnem i cudzymi działkami.", "Nad swoją działką Ghast sam pilnuje granic.", "Róg Przyzwania woła Twojego Ghasta z daleka."),
+            a(Material.COMPASS, "Gdzie można latać", "Możesz latać po świecie poza spawnem i cudzymi działkami.", "Nad swoją działką Ghast sam pilnuje granic.", "Róg Przyzwania woła Twojego Ghasta z daleka.", "Napis nad Ghastem widzą inni gracze. Gdy na nim siedzisz, znika i nie zasłania Ci widoku. Wraca, gdy zejdziesz."),
             a(Material.CLOCK, "Wyścigi i nagrody", "Na torze lecisz Ghastem przez bramy na czas.", "Tory i najlepsze czasy pokazuje /wyscig.", "Terminy wyścigów z nagrodami są w /wydarzenia.")
         ),
         s("czat", Material.NAME_TAG, "Czat, nick i Discord", "Ikonki przy nicku, łączenie konta i zasady pisania.",
