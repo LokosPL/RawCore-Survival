@@ -14,7 +14,8 @@ public enum GuideVoice {
     HANDLARZ("handlarz", "\uEA03", "Handlarz", "rynek graczy", "#FFBB58"),
     PRZEPUSTKA("przepustka", "\uEA04", "Przepustka", "karnet i nagrody", "#C77DFF"),
     WYDARZENIA("wydarzenia", "\uEA05", "Wydarzenia", "konkursy i nagrody", "#FF727F"),
-    OTCHLAN("otchlan", "\uEA06", "Strażnik Pieczęci", "Otchłań", "#B58CFF");
+    OTCHLAN("otchlan", "\uEA06", "Strażnik Pieczęci", "Otchłań", "#B58CFF"),
+    KUZNIA("kuznia", "\uEA07", "Mistrz Gniewko", "mistrz kuźni", "#FF9D63");
 
     private final String id;
     private final String glyph;

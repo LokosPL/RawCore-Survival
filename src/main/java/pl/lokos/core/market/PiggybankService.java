@@ -45,9 +45,10 @@ public final class PiggybankService implements Listener,AutoCloseable {
     }
     private static final class Screen implements InventoryHolder {
         final UUID viewer;
+        final boolean ranking;
         int page;
         Inventory inventory;
-        Screen(UUID id){viewer=id;}
+        Screen(UUID id,boolean ranking){viewer=id;this.ranking=ranking;}
         @Override public Inventory getInventory(){return inventory;}
     }
     private static final ZoneId ZONE=ZoneId.of("Europe/Warsaw");
@@ -314,16 +315,18 @@ public final class PiggybankService implements Listener,AutoCloseable {
     }
     public void open(Player viewer){
         if(!allowed(viewer)){Messages.error(viewer,"Ta funkcja jest teraz niedostępna.");return;}
-        Screen holder=new Screen(viewer.getUniqueId());
+        show(viewer,false);
+        pl.lokos.core.gui.GuiSoundService.play(viewer,pl.lokos.core.gui.GuiSoundService.Cue.PIGGYBANK);
+    }
+    private void show(Player viewer,boolean ranking){
+        Screen holder=new Screen(viewer.getUniqueId(),ranking);
         Inventory inv=Bukkit.createInventory(holder,54,
-                Colors.guiTitle(GuiTheme.title(drawing?"SKARBONKA • LOSOWANIE":
-                        "SKARBONKA • RANKING SPRZEDAŻY")));
+                Colors.guiTitle(GuiTheme.title(ranking?"SKARBONKA • RANKING":drawing?"SKARBONKA • LOSOWANIE":"SKARBONKA SERWERA")));
         holder.inventory=inv;
         ProfileGuiStyle.fill(inv);
         viewers.put(viewer.getUniqueId(),inv);
         renderMenu(inv,viewer);
         viewer.openInventory(inv);
-        pl.lokos.core.gui.GuiSoundService.play(viewer,pl.lokos.core.gui.GuiSoundService.Cue.PIGGYBANK);
     }
     public void summary(Player player){
         repository.summary().whenComplete((value,error)->main(()->{
@@ -351,158 +354,164 @@ public final class PiggybankService implements Listener,AutoCloseable {
         long minutes=Math.max(0,Duration.between(current,next).toMinutes());
         return (minutes/60)+" godz. "+(minutes%60)+" min";
     }
-    private void renderMenu(Inventory inv,Player viewer){
-        var sum=cached;
-        // Every refresh must remove stale heads when a new draw starts or the
-        // viewer moves between pages. Never leave previous player heads behind.
-        for(int row=0;row<3;row++)for(int column=0;column<7;column++)
-            inv.setItem(10+row*9+column,GuiTheme.border(Material.GRAY_STAINED_GLASS_PANE));
-        inv.setItem(45,GuiTheme.border(Material.GRAY_STAINED_GLASS_PANE));
-        inv.setItem(52,GuiTheme.border(Material.GRAY_STAINED_GLASS_PANE));
-        String total=sum==null?"&#FF727FBrak danych":
-                "&#FFE47A"+EconomyManager.format(sum.lifetimeCents())+" $";
-        String pool=sum==null?"&#FF727FBrak danych":
-                "&#89E5B0"+EconomyManager.format(sum.availableCents())+" $";
-        // Private, current-player odds: one base ticket plus one per sale,
-        // using the same capped weight as the SQL-authoritative raffle.
+    private static final int[] REEL={19,20,21,22,23,24,25},WINNERS={28,29,30,31,32,33,34};
+    /** Tickets and place of one player; the same weights as in the draw paid from SQL. */
+    private record Share(int rank,long sold,long tickets,double chance){}
+    private Share share(PiggybankRepository.Summary sum,Player viewer,List<Player> candidates){
         Map<UUID,Long> sales=new HashMap<>();
-        int myRank=0;
+        int rank=0;
         if(sum!=null)for(int i=0;i<sum.sellers().size();i++){
             var seller=sum.sellers().get(i);
             sales.put(seller.id(),seller.soldItems());
-            if(seller.id().equals(viewer.getUniqueId()))myRank=i+1;
+            if(seller.id().equals(viewer.getUniqueId()))rank=i+1;
         }
-        long mySold=sales.getOrDefault(viewer.getUniqueId(),0L);
-        List<Player> candidates=eligiblePlayers();
-        long totalTickets=0;
-        for(Player candidate:candidates)
-            totalTickets+=PiggybankRafflePolicy.weight(
-                    sales.getOrDefault(candidate.getUniqueId(),0L));
-        boolean eligible=candidates.stream().anyMatch(p->p.getUniqueId().equals(viewer.getUniqueId()));
-        double chance=eligible&&totalTickets>0
-                ?100d*PiggybankRafflePolicy.weight(mySold)/totalTickets:0;
-        inv.setItem(0,GuiTheme.button(Material.PLAYER_HEAD,
-                "&#9CF2FF&lTWÓJ UDZIAŁ W LOSOWANIU",
-                "&#E8EEF6Ranking sprzedaży: &#FFE47A"+
-                        (myRank==0?"poza rankingiem":"#"+myRank),
-                "&#E8EEF6Sprzedane przedmioty: &#89E5B0"+mySold,
-                "&#E8EEF6Twoje losy: &#FFE47A"+
-                        PiggybankRafflePolicy.weight(mySold),
-                "&#89E5B0Twoja szansa (około): &#FFE47A"+
-                        String.format(Locale.ROOT,"%.2f",chance)+"%",
-                "&#A8B7C9Zmienia się, gdy inni wchodzą, wychodzą lub sprzedają."));
-        inv.setItem(8,GuiTheme.button(Material.KNOWLEDGE_BOOK,
-                "&#FFE47A&lJAK WYGRAĆ SKARBONKĘ?",
-                "&#A8B7C9Bądź online o 20:00. Masz wtedy 1 los za darmo.",
-                "&#89E5B0Każda sztuka sprzedana na /rynek daje +1 los.",
-                "&#A8B7C9Najwyżej 100 000 dodatkowych losów.",
-                "&#9CF2FFWygrana trafia od razu na konto.",
-                "&#687A8CKrążące główki to tylko ozdoba losowania."));
-        inv.setItem(4,pigIcon(GuiTheme.button(Material.PAPER,
-                "&#FFE47A&lSKARBONKA SERWERA",
-                "&#E8EEF6Zebrano łącznie: "+total,
-                "&#E8EEF6Pula na dziś: "+pool,
-                "&#E8EEF6Losowanie: &#9CF2FF20:00 &#687A8C• &#FFE47A"+
-                        timeToDraw(System.currentTimeMillis()))));
-        if(recoveryBlocked){
-            inv.setItem(49,GuiTheme.button(Material.BARRIER,
-                    "&#FF727F&lLOSOWANIE WSTRZYMANE",
-                    "&#A8B7C9Serwer musi sprawdzić ostatnie losowanie.",
-                    "&#FF727FPieniądze z puli są bezpieczne i nie przepadną.",
-                    "&#687A8CAdministracja już może to naprawić: /helpop"));
-        }else if(selectingWinner){
-            inv.setItem(49,GuiTheme.button(Material.CLOCK,
-                    "&#FFE47A&lSPRAWDZAM SPRZEDAŻ",
-                    "&#A8B7C9Liczymy losy wszystkich graczy.",
-                    "&#A8B7C9Liczy się sprzedaż do końca losowania.",
-                    "&#687A8CZa chwilę poznasz zwycięzcę."));
-        }else if(pendingDraw!=null&&!drawing){
-            inv.setItem(49,GuiTheme.button(Material.CLOCK,
-                    "&#FFE47A&lWYPŁACAMY WYGRANĄ",
-                    "&#A8B7C9Zwycięzca jest już wylosowany.",
-                    "&#A8B7C9Czeka na wypłatę.",
-                    "&#687A8CZwycięzca już się nie zmieni."));
-        }else if(drawing){
-            inv.setItem(49,GuiTheme.button(Material.CLOCK,
-                    cracked?"&#FF727F&lSKARBONKA PĘKŁA!":"&#FFE47A&lTRWA LOSOWANIE",
-                    "&#A8B7C9Zakończenie za &#FFE47A"+
-                            Math.max(0,(endsAt-System.currentTimeMillis()+999)/1000)+" sek.",
-                    "&#687A8CLosujemy spośród graczy online."));
-            List<UUID> candidateIds=candidates.stream().map(Player::getUniqueId).toList();
-            Map<UUID,Long> weights=new HashMap<>();
-            if(sum!=null)for(var seller:sum.sellers())
-                weights.put(seller.id(),seller.soldItems());
-            for(int slot:new int[]{19,20,21,22,23,24,25}){
-                if(candidateIds.isEmpty())break;
-                UUID previewId=PiggybankRafflePolicy.draw(candidateIds,weights,random);
-                Player sample=Bukkit.getPlayer(previewId);
-                if(sample==null)continue;
-                inv.setItem(slot,GuiTheme.playerHead(
-                        publicIdentity.test(sample.getUniqueId())?sample.getUniqueId():null,
-                        "&#D4AF37"+publicName(sample.getUniqueId(),sample.getName(),
-                                "Anonimowy gracz"),
-                        "&#A8B7C9Losowanie trwa...",
-                        "&#687A8CWięcej sprzedaży • więcej losów."));
-            }
-        }else{
-            inv.setItem(49,GuiTheme.button(Material.CLOCK,
-                    "&#9CF2FF&lNASTĘPNE LOSOWANIE",
-                    "&#A8B7C9Codziennie o 20:00.",
-                    "&#A8B7C9Za: &#FFE47A"+timeToDraw(System.currentTimeMillis()),
-                    "&#A8B7C9Czas trwania: 3 minuty.",
-                    "&#A8B7C9Sprzedawaj na /rynek, aby mieć więcej losów."));
-            if(sum!=null){
-                Screen screen=inv.getHolder() instanceof Screen h?h:null;
-                int pages=PiggybankPagePolicy.pages(sum.sellers().size());
-                int current=screen==null?0:PiggybankPagePolicy.clamp(screen.page,sum.sellers().size());
-                if(screen!=null)screen.page=current;
-                for(int index=PiggybankPagePolicy.start(current,sum.sellers().size());
-                        index<PiggybankPagePolicy.end(current,sum.sellers().size());index++){
-                    var seller=sum.sellers().get(index);
-                    int local=index-PiggybankPagePolicy.start(current,sum.sellers().size());
-                    int slot=(local/7+1)*9+(local%7)+1;
-                    String playerName=economy.knownName(seller.id());
-                    inv.setItem(slot,GuiTheme.playerHead(
-                            publicIdentity.test(seller.id())?seller.id():null,
-                            "&#FFE47A#"+(index+1)+" &#E5EAF0"+
-                                    publicName(seller.id(),playerName,"Anonimowy sprzedawca"),
-                            "&#E8EEF6Sprzedane przedmioty: &#89E5B0"+seller.soldItems(),
-                            "&#E8EEF6Dorzucił do skarbonki: &#FFE47A"+
-                                    EconomyManager.format(seller.contributedCents())+" $"));
-                }
-                if(current>0)inv.setItem(45,GuiTheme.action(Material.ARROW,
-                        "&#FFE47A← Poprzednia strona rankingu"));
-                if(current+1<pages)inv.setItem(52,GuiTheme.action(Material.ARROW,
-                        "&#FFE47ANastępna strona rankingu →"));
-                inv.setItem(48,GuiTheme.button(Material.PAPER,
-                        "&#9CF2FFRanking sprzedaży",
-                        "&#A8B7C9Strona &#FFE47A"+(current+1)+"&#687A8C / &#FFE47A"+pages,
-                        "&#E8EEF6Wszystkich sprzedawców: &#E5EAF0"+
-                                sum.sellers().size()));
-                int recent=0;
-                for(var last:sum.winners()){
-                    if(recent>=5)break;
-                    inv.setItem(38+recent,GuiTheme.playerHead(
-                            publicIdentity.test(last.id())?last.id():null,
-                            "&#89E5B0"+publicName(last.id(),last.name(),
-                                    "Anonimowy zwycięzca"),
-                            "&#A8B7C9Data: &#FFE47A"+last.day(),
-                            "&#A8B7C9Wygrana: &#FFE47A"+
-                                    EconomyManager.format(last.cents())+" $"));
-                    recent++;
-                }
-            }
+        long sold=sales.getOrDefault(viewer.getUniqueId(),0L),mine=PiggybankRafflePolicy.weight(sold),all=0;
+        boolean present=false;
+        for(Player candidate:candidates){
+            all+=PiggybankRafflePolicy.weight(sales.getOrDefault(candidate.getUniqueId(),0L));
+            present|=candidate.getUniqueId().equals(viewer.getUniqueId());
         }
-        if(admin(viewer)){
-            ItemStack give=GuiTheme.button(pad==null?Material.PAPER:Material.BARRIER,
-                    pad==null?"&#FFE47A&lODBIERZ SKARBONKĘ":
-                            "&#FF727F&lSKARBONKA JUŻ STOI",
-                    pad==null?"&#A8B7C9Kliknij, aby otrzymać skarbonkę.":
-                            "&#A8B7C9Najpierw usuń obecną: /skarbonka usun",
-                    "&#89E5B0Postaw ją na głównym spawnie jak blok.");
-            inv.setItem(46,pad==null?pigIcon(give):give);
-        }
+        return new Share(rank,sold,mine,present&&all>0?100d*mine/all:0);
+    }
+    private static String count(long value){return String.format(Locale.ROOT,"%,d",value).replace(',',' ');}
+    private void renderMenu(Inventory inv,Player viewer){
+        // Every refresh starts from an empty window: no head of the previous page or draw stays behind.
+        ProfileGuiStyle.fill(inv);
+        if(inv.getHolder() instanceof Screen screen&&screen.ranking)renderRanking(inv,screen);
+        else renderHome(inv,viewer);
         inv.setItem(53,GuiTheme.action(Material.BARRIER,"&#FF727FZamknij"));
+    }
+    private void renderHome(Inventory inv,Player viewer){
+        var sum=cached;
+        long now=System.currentTimeMillis();
+        List<Player> candidates=eligiblePlayers();
+        Share my=share(sum,viewer,candidates);
+        inv.setItem(4,pigIcon(GuiTheme.button(Material.PAPER,
+                "&#FF9EC4&lSKARBONKA SERWERA",
+                "&#E8EEF6Świnka cały dzień zbiera pieniądze z rynku.",
+                "&#E8EEF6O 20:00 cała pula trafia do jednego gracza.",
+                " ",
+                "&#BBC8D7Pula na dziś: "+(sum==null?"&#FF727Fbrak danych":"&#FFE47A"+EconomyManager.format(sum.availableCents())+" $"),
+                "&#BBC8D7Zebrane od początku: "+(sum==null?"&#FF727Fbrak danych":"&#89E5B0"+EconomyManager.format(sum.lifetimeCents())+" $"),
+                "&#BBC8D7Udział nic nie kosztuje.")));
+        inv.setItem(10,GuiTheme.button(Material.KNOWLEDGE_BOOK,
+                "&#FFE47A&lJAK WYGRAĆ?",
+                "&#FFE47A1. &#E8EEF6Bądź na Survivalu o 20:00. Masz wtedy 1 los.",
+                "&#FFE47A2. &#E8EEF6Sprzedawaj na /rynek. Każda sprzedana sztuka to 1 los więcej.",
+                "&#FFE47A3. &#E8EEF6Poczekaj 3 minuty na koniec losowania.",
+                "&#FFE47A4. &#E8EEF6Wygrana sama trafia na Twoje konto.",
+                " ",
+                "&#BBC8D7Losy nie znikają po losowaniu. Liczą się też jutro.",
+                "&#687A8CNajwięcej 100 000 losów na gracza."));
+        inv.setItem(12,GuiTheme.playerHead(viewer.getUniqueId(),
+                "&#9CF2FF&lTWOJA SZANSA",
+                "&#BBC8D7Twoje losy: &#FFE47A"+count(my.tickets()),
+                "&#BBC8D7Szansa teraz: &#89E5B0około "+String.format(Locale.ROOT,"%.2f",my.chance()).replace('.',',')+"%",
+                "&#BBC8D7Sprzedane sztuki: &#E8EEF6"+count(my.sold()),
+                "&#BBC8D7Miejsce w rankingu: &#E8EEF6"+(my.rank()==0?"jeszcze brak":"#"+my.rank()),
+                " ",
+                "&#687A8CSzansa zależy od tego, kto jest online."));
+        inv.setItem(14,GuiTheme.button(Material.GOLD_INGOT,
+                "&#FFE47A&lSKĄD SĄ TE PIENIĄDZE?",
+                "&#E8EEF61% z każdej sprzedaży na /rynek.",
+                "&#E8EEF6Nadwyżka banku Coinflipa, gdy ma ponad 25 000 $.",
+                " ",
+                "&#BBC8D7Nic nie dopłacasz. Rynek zawsze bierze 3%,",
+                "&#BBC8D7a jedna trzecia z tego wraca tutaj do graczy."));
+        inv.setItem(16,GuiTheme.button(Material.CLOCK,
+                "&#70D6E8&lJAK WYGLĄDA LOSOWANIE?",
+                "&#E8EEF6Codziennie o 20:00, trwa 3 minuty.",
+                "&#E8EEF6Nad świnką krążą główki graczy. To ozdoba.",
+                "&#E8EEF6Zwycięzcę losujemy na samym końcu.",
+                " ",
+                "&#BBC8D7Od 10 000 $ w puli świnka czasem pęka.",
+                "&#BBC8D7Wtedy losowanie trwa 45 sekund.",
+                "&#687A8CNikogo nie ma o 20:00? Losujemy, gdy ktoś wejdzie."));
+        if(drawing)renderReel(inv,sum,candidates);
+        else renderWinners(inv,sum);
+        inv.setItem(47,GuiTheme.action(Material.PLAYER_HEAD,"&#FFE47A&lRANKING SPRZEDAWCÓW",
+                "&#BBC8D7Kto sprzedał najwięcej i ma najwięcej losów.",
+                "&#BBC8D7Sprzedawców: &#E8EEF6"+(sum==null?0:sum.sellers().size())));
+        inv.setItem(49,state(now));
+        if(admin(viewer))inv.setItem(45,pad==null
+                ?pigIcon(GuiTheme.button(Material.PAPER,"&#FFE47A&lODBIERZ SKARBONKĘ",
+                        "&#BBC8D7Kliknij, a dostaniesz skarbonkę.","&#89E5B0Postaw ją na głównym spawnie jak blok."))
+                :GuiTheme.button(Material.IRON_BARS,"&#FFB366&lSKARBONKA JUŻ STOI",
+                        "&#BBC8D7Chcesz ją przenieść? Wpisz /skarbonka usun,","&#BBC8D7a potem odbierz nową w tym miejscu."));
+    }
+    /** What is happening right now and what the player waits for. */
+    private ItemStack state(long now){
+        if(recoveryBlocked)return GuiTheme.button(Material.REDSTONE_TORCH,"&#FF727F&lLOSOWANIE WSTRZYMANE",
+                "&#E8EEF6Serwer musi sprawdzić ostatnie losowanie.",
+                "&#89E5B0Pieniądze z puli są bezpieczne i nie przepadną.",
+                "&#BBC8D7Napisz do administracji: /helpop");
+        if(selectingWinner)return GuiTheme.button(Material.CLOCK,"&#FFB366&lLICZYMY LOSY",
+                "&#E8EEF6Liczy się sprzedaż do końca losowania.","&#BBC8D7Za chwilę poznasz zwycięzcę.");
+        if(pendingDraw!=null&&!drawing)return GuiTheme.button(Material.CLOCK,"&#FFB366&lWYPŁACAMY WYGRANĄ",
+                "&#E8EEF6Zwycięzca jest już wylosowany i się nie zmieni.","&#BBC8D7Pieniądze zaraz będą na jego koncie.");
+        if(drawing)return GuiTheme.button(Material.CLOCK,cracked?"&#FF727F&lŚWINKA PĘKŁA!":"&#89E5B0&lTRWA LOSOWANIE",
+                "&#BBC8D7Koniec za &#FFE47A"+Math.max(0,(endsAt-now+999)/1000)+" s",
+                "&#E8EEF6Zostań na serwerze, bo wygrywa tylko gracz online.");
+        return GuiTheme.button(Material.CLOCK,"&#9CF2FF&lNASTĘPNE LOSOWANIE",
+                "&#BBC8D7Za &#FFE47A"+timeToDraw(now)+"&#BBC8D7, o 20:00.",
+                "&#E8EEF6Masz jeszcze czas zdobyć losy: sprzedawaj na /rynek.");
+    }
+    private void renderReel(Inventory inv,PiggybankRepository.Summary sum,List<Player> candidates){
+        List<UUID> ids=candidates.stream().map(Player::getUniqueId).toList();
+        if(ids.isEmpty())return;
+        Map<UUID,Long> weights=new HashMap<>();
+        if(sum!=null)for(var seller:sum.sellers())weights.put(seller.id(),seller.soldItems());
+        for(int slot:REEL){
+            Player sample=Bukkit.getPlayer(PiggybankRafflePolicy.draw(ids,weights,random));
+            if(sample==null)continue;
+            inv.setItem(slot,GuiTheme.playerHead(publicIdentity.test(sample.getUniqueId())?sample.getUniqueId():null,
+                    "&#FFE47A"+publicName(sample.getUniqueId(),sample.getName(),"Anonimowy gracz"),
+                    "&#BBC8D7Losowanie trwa…","&#687A8CKto ma więcej losów, pojawia się tu częściej."));
+        }
+    }
+    private void renderWinners(Inventory inv,PiggybankRepository.Summary sum){
+        var winners=sum==null?List.<PiggybankRepository.Winner>of():sum.winners();
+        for(int i=0;i<WINNERS.length;i++){
+            if(i>=winners.size()){
+                inv.setItem(WINNERS[i],GuiTheme.button(Material.LIGHT_GRAY_STAINED_GLASS_PANE,"&#BBC8D7Wolne miejsce",
+                        "&#687A8CTu pokażemy zwycięzcę kolejnego losowania."));
+                continue;
+            }
+            var winner=winners.get(i);
+            inv.setItem(WINNERS[i],GuiTheme.playerHead(publicIdentity.test(winner.id())?winner.id():null,
+                    "&#89E5B0"+publicName(winner.id(),winner.name(),"Anonimowy zwycięzca"),
+                    i==0?"&#FFE47AOstatni zwycięzca":"&#BBC8D7Wcześniejszy zwycięzca",
+                    "&#BBC8D7Wygrana: &#FFE47A"+EconomyManager.format(winner.cents())+" $",
+                    "&#BBC8D7Dzień: &#E8EEF6"+polishDay(winner.day())));
+        }
+    }
+    static String polishDay(String day){
+        try{return LocalDate.parse(day).format(DateTimeFormatter.ofPattern("d.MM.yyyy"));}catch(DateTimeException other){return day;}
+    }
+    private void renderRanking(Inventory inv,Screen screen){
+        var sellers=cached==null?List.<PiggybankRepository.Seller>of():cached.sellers();
+        int pages=PiggybankPagePolicy.pages(sellers.size()),start;
+        screen.page=PiggybankPagePolicy.clamp(screen.page,sellers.size());
+        start=PiggybankPagePolicy.start(screen.page,sellers.size());
+        inv.setItem(4,GuiTheme.button(Material.GOLD_INGOT,"&#FFE47A&lRANKING SPRZEDAWCÓW",
+                "&#E8EEF6Każda sztuka sprzedana na /rynek to 1 los w Skarbonce.",
+                "&#BBC8D7Liczy się cała sprzedaż w tej edycji.",
+                "&#BBC8D7Strona &#FFE47A"+(screen.page+1)+" &#BBC8D7z &#FFE47A"+pages));
+        for(int row=0;row<3;row++)for(int column=0;column<7;column++)inv.setItem(10+row*9+column,null);
+        for(int index=start;index<PiggybankPagePolicy.end(screen.page,sellers.size());index++){
+            var seller=sellers.get(index);
+            int local=index-start;
+            inv.setItem((local/7+1)*9+local%7+1,GuiTheme.playerHead(publicIdentity.test(seller.id())?seller.id():null,
+                    "&#FFE47A#"+(index+1)+" &#E8EEF6"+publicName(seller.id(),economy.knownName(seller.id()),"Anonimowy sprzedawca"),
+                    "&#BBC8D7Sprzedane sztuki: &#89E5B0"+count(seller.soldItems()),
+                    "&#BBC8D7Losy: &#FFE47A"+count(PiggybankRafflePolicy.weight(seller.soldItems())),
+                    "&#BBC8D7Dorzucił do świnki: &#FFE47A"+EconomyManager.format(seller.contributedCents())+" $"));
+        }
+        if(sellers.isEmpty())inv.setItem(22,GuiTheme.button(Material.PAPER,"&#BBC8D7Nikt jeszcze nic nie sprzedał",
+                "&#89E5B0Bądź pierwszy: weź przedmiot do ręki i wpisz /wystaw <ilość> <cena>."));
+        if(screen.page>0)inv.setItem(45,GuiTheme.action(Material.ARROW,"&#FFE47A← Poprzednia strona"));
+        if(screen.page+1<pages)inv.setItem(52,GuiTheme.action(Material.ARROW,"&#FFE47ANastępna strona →"));
+        inv.setItem(49,GuiTheme.back("&#FFE47AWróć do Skarbonki"));
     }
     private List<Player> eligiblePlayers(){
         return Bukkit.getOnlinePlayers().stream()
@@ -510,7 +519,11 @@ public final class PiggybankService implements Listener,AutoCloseable {
                 .filter(this::allowed)
                 .toList();
     }
+    /** Above the ears of the pig and the coin that jumps out of it. */
+    private static final double HOLOGRAM_HEIGHT=2.7;
+    private String hologramText;
     private void removeHologram(){
+        hologramText=null;
         if(hologram!=null){hologram.remove();hologram=null;}
     }
     /** Public, non-persistent visual only. SQL chooses and pays the winner.
@@ -579,37 +592,43 @@ public final class PiggybankService implements Listener,AutoCloseable {
         if(at==null){removeHologram();return;}
         if(hologram==null||!hologram.isValid()||hologram.getWorld()!=at.getWorld()){
             removeHologram();
-            hologram=at.getWorld().spawn(at.clone().add(0,3.5,0),TextDisplay.class,display->{
+            hologram=at.getWorld().spawn(at.clone().add(0,HOLOGRAM_HEIGHT,0),TextDisplay.class,display->{
                 display.setPersistent(false);
                 display.setGravity(false);
                 display.setBillboard(Display.Billboard.CENTER);
                 display.setShadowed(true);
+                display.setViewRange(.5f);
                 display.setDefaultBackground(false);display.setBackgroundColor(org.bukkit.Color.fromARGB(0,0,0,0));
+                display.setTransformation(new org.bukkit.util.Transformation(new org.joml.Vector3f(),new org.joml.Quaternionf(),
+                        new org.joml.Vector3f(.8f,.8f,.8f),new org.joml.Quaternionf()));
             });
+            hologramText=null;
         }
-        String all=cached==null?"&#FF727FBrak danych":
-                "&#FFE47A"+EconomyManager.format(cached.lifetimeCents())+" $";
-        String pending=cached==null?"&#FF727FBrak danych":
-                "&#89E5B0"+EconomyManager.format(cached.availableCents())+" $";
-        String status=recoveryBlocked?"&#FF727FLOSOWANIE WSTRZYMANE • /helpop":
-                selectingWinner?"&#FFE47ASPRAWDZANIE RANKINGU":
-                drawing?"&#FFE47A&lTRWA LOSOWANIE • "+
-                Math.max(0,(endsAt-System.currentTimeMillis())/1000)+"s":
-                pendingDraw!=null?"&#FFB65CTRWA WYPŁATA PULI":
-                "&#9CF2FFLosowanie za: &#FFE47A"+timeToDraw(System.currentTimeMillis());
-        String last=cached==null||cached.winners().isEmpty()?"brak":
-                publicName(cached.winners().getFirst().id(),
-                        cached.winners().getFirst().name(),"Anonimowy zwycięzca");
+        long now=System.currentTimeMillis();
+        String pool=cached==null?"&#BBC8D7sprawdzam…":"&#FFE47A&l"+EconomyManager.format(cached.availableCents())+" $";
+        String status=recoveryBlocked?"&#FF727FLosowanie wstrzymane, napisz /helpop":
+                selectingWinner||pendingDraw!=null&&!drawing?"&#FFB366Sprawdzam, kto wygrał…":
+                drawing?"&#89E5B0&lLOSUJEMY! &#BBC8D7Koniec za &#FFE47A"+Math.max(0,(endsAt-now)/1000)+" s":
+                "&#BBC8D7Losowanie za &#9CF2FF"+timeToDraw(now);
+        StringBuilder text=new StringBuilder("\n").append(pool).append("\n").append(status);
+        if(!drawing){
+            if(cached!=null&&!cached.winners().isEmpty()){
+                var last=cached.winners().getFirst();
+                text.append("\n&#BBC8D7Ostatnio wygrał &#E8EEF6").append(publicName(last.id(),last.name(),"Anonimowy gracz"))
+                        .append(" &#687A8C• &#89E5B0").append(EconomyManager.format(last.cents())).append(" $");
+            }
+            text.append("\n&#70D6E8Kliknij świnkę i sprawdź swoją szansę");
+        }
+        String body=text.toString();
+        if(body.equals(hologramText))return;
         var gap=net.kyori.adventure.text.Component.text(" ");
-        var pig=pl.lokos.core.manager.SidebarSkin.glyph("bag");
+        var bag=pl.lokos.core.manager.SidebarSkin.glyph("bag");
         hologram.text(net.kyori.adventure.text.Component.empty()
-                .append(pig).append(gap).append(Colors.color("&#FFD24A&lSKARBONKA SERWERA")).append(gap).append(pig)
-                .append(Colors.color(
-                "\n&#DCE5F0Pula do losowania: "+pending+
-                "\n&#DCE5F0Zebrano łącznie: "+all+
-                "\n"+status+
-                "\n&#DCE5F0Ostatni zwycięzca: &#FFE47A"+last+
-                "\n\n&#6FE3CFKliknij prawym, aby &notworzyć")));
+                .append(bag).append(gap)
+                .append(Colors.color(pl.lokos.core.helpers.TextWave.gradient("SKARBONKA SERWERA",0xFF9EC4,0xFFE47A,true)))
+                .append(gap).append(bag)
+                .append(Colors.color(body)));
+        hologramText=body;
     }
     /** Refresh only players who are still watching their original GUI. */
     private void refreshViewers(){
@@ -1003,7 +1022,7 @@ public final class PiggybankService implements Listener,AutoCloseable {
             Bukkit.getScheduler().runTask(plugin,(Runnable)player::closeInventory);
             return;
         }
-        if(slot==46&&admin(player)&&event.getClick().isLeftClick()){
+        if(slot==45&&!screen.ranking&&admin(player)&&event.getClick().isLeftClick()){
             if(pad!=null){
                 Messages.error(player,"Najpierw usuń obecną skarbonkę: /skarbonka usun.");
                 return;
@@ -1018,7 +1037,14 @@ public final class PiggybankService implements Listener,AutoCloseable {
             Messages.success(player,"Otrzymano skarbonkę. Postaw ją na głównym spawnie.");
             return;
         }
-        if(drawing||cached==null||!event.getClick().isLeftClick())return;
+        if(!event.getClick().isLeftClick())return;
+        if(!screen.ranking&&slot==47||screen.ranking&&slot==49){
+            boolean ranking=!screen.ranking;
+            pl.lokos.core.gui.GuiSoundService.play(player,pl.lokos.core.gui.GuiSoundService.Cue.NAVIGATE);
+            Bukkit.getScheduler().runTask(plugin,()->{if(allowed(player))show(player,ranking);});
+            return;
+        }
+        if(!screen.ranking||cached==null)return;
         int pages=PiggybankPagePolicy.pages(cached.sellers().size());
         if(slot==45&&screen.page>0)screen.page--;
         else if(slot==52&&screen.page+1<pages)screen.page++;

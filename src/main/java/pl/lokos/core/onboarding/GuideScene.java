@@ -12,7 +12,9 @@ public record GuideScene(String id, Kind kind, GuideVoice voice, List<String> pa
         /** Shown once after the first login, resumable, always skippable. */
         WELCOME,
         /** A short tip shown after the first real use of a mechanic. */
-        CONTEXT
+        CONTEXT,
+        /** A conversation the player started himself by talking to an NPC. */
+        NPC
     }
 
     public static final int MAX_PAGE_CHARS = 340;

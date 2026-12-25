@@ -1469,6 +1469,9 @@ public final class CorePlugin extends JavaPlugin {
             return false;
         }
         if(sessionGate!=null)combat.setAuthBlocked(sessionGate::locked);
+        combat.setPvpAllowed((attacker,victim)->(staffChecks==null||!staffChecks.restricted(attacker.getUniqueId())&&!staffChecks.restricted(victim.getUniqueId()))
+                &&(entryProtection==null||!entryProtection.active(attacker)&&!entryProtection.active(victim))
+                &&(abyss==null||!abyss.sanctuary(attacker.getLocation())&&!abyss.sanctuary(victim.getLocation())));
         staffManager.prepareMaintenanceWith(combat::prepareShutdown);
         getServer().getPluginManager().registerEvents(antiCheat,this);
         // Sampling is essential for AntiKB when a modified client sends no move packets.
@@ -1489,6 +1492,7 @@ public final class CorePlugin extends JavaPlugin {
         getServer().getScheduler().runTaskTimer(this,machineProtection::tick,1L,1L);
         getServer().getPluginManager().registerEvents(
                 new pl.lokos.core.anticheat.InventoryIntegrityListener(this,specialItems,antiCheat),this);
+        getServer().getPluginManager().registerEvents(new pl.lokos.core.items.SpecialItemGuard(),this);
         dupeGuard=new pl.lokos.core.anticheat.DupeGuard(this,specialItems,antiCheat);
         getServer().getPluginManager().registerEvents(dupeGuard,this);
         dupeGuard.start();
@@ -2718,6 +2722,8 @@ public final class CorePlugin extends JavaPlugin {
                 ghasts.setRestricted(id->staffChecks!=null&&staffChecks.restricted(id));
                 ghasts.setNotifications(notifications);
                 ghasts.setCombat(combat);
+                ghasts.setRecipes(player->{if(crafting!=null)crafting.openCategory(player,CraftingManager.GHAST_CATEGORY);});
+                pl.lokos.core.ghast.WildDriedGhast.start(this);
                 ghasts.setPublicName(id->cosmetics!=null&&cosmetics.incognito(id)?cosmetics.look(id).alias():java.util.Optional.ofNullable(Bukkit.getOfflinePlayer(id).getName()).orElse("Gracz"));
                 npcService.setGhasts(ghasts);
                 var kebabDialogue=new pl.lokos.core.npc.KebabDialogueService(this,npcService,sessionGate,economy,database);
@@ -2785,6 +2791,14 @@ public final class CorePlugin extends JavaPlugin {
                     var patron=pl.lokos.core.quests.QuestCatalog.Patron.parse(kind.id());
                     return patron!=null&&questTrophies!=null&&questTrophies.nearby(p,patron);
                 });
+                var forge=new pl.lokos.core.items.forge.ForgeService(this,specialItems,player->plots!=null&&plots.memberPlot(player)!=null,
+                        player->player.isOnline()&&!player.isDead()&&(sessionGate==null||!sessionGate.locked(player.getUniqueId()))
+                                &&(staffChecks==null||!staffChecks.restricted(player.getUniqueId())),npcService::list);
+                if(abyss!=null)forge.setAbyssGear(item->abyss.items().gear(item));
+                forge.setStarterCore(player->{if(crafting!=null)crafting.openStarterCore(player);});
+                getServer().getPluginManager().registerEvents(forge,this);
+                getServer().getScheduler().runTaskTimer(this,monitoring.measured("npc.kuznia",forge::ambient),100L,10L);
+                npcService.setForge(forge::visit);
                 npcService.setQuestConversation((p,kind)->kind==pl.lokos.core.npc.NpcKind.TARTAK?timberTrader.open(p):quests.npc(p,kind));
                 npcService.setAbyssGuide(abyssGuideGui);
                 if(abyss!=null)npcService.setAbyssGuideLocation(abyss::guideLocation);

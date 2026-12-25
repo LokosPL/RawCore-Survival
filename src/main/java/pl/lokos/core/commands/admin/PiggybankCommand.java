@@ -12,9 +12,6 @@ public final class PiggybankCommand implements BasicCommand {
     private final PiggybankService service;
     public PiggybankCommand(PiggybankService service){this.service=Objects.requireNonNull(service);}
     @Override public String permission(){return null;}
-    @Override public boolean canUse(CommandSender sender){
-        return !(sender instanceof Player player)||service.admin(player);
-    }
     @Override public void execute(CommandSourceStack source,String[] args){
         if(!(source.getSender() instanceof Player player)){
             Messages.info(source.getSender(),"Skarbonka jest dostępna w grze.");

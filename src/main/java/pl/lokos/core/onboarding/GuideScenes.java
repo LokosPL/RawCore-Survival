@@ -71,6 +71,8 @@ public final class GuideScenes {
         add(single("daily", GuideVoice.FARMER,
                 "**Codzienne nagrody** czekają w Twoim osobistym kalendarzu `/codzienne`.\n"
                         + "Zaglądaj regularnie, a pozostałe nagrody i klucze znajdziesz pod `/odbierz`."));
+
+        pl.lokos.core.items.forge.SmithTalk.scenes().forEach(GuideScenes::add);
     }
 
     private GuideScenes() { }

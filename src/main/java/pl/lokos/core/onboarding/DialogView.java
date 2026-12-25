@@ -23,7 +23,7 @@ import java.util.List;
  * {@code core:dialog} font above the text when the resource pack is loaded, the page text and the navigation buttons.
  * Everything that touches the Dialog API lives here; the rest of the package is plain logic.
  */
-final class DialogView {
+public final class DialogView {
     static final Key FONT = Key.key("core", "dialog");
     /** Blank lines that the 40 px tall portrait glyph hangs over (a text line is 9 px). */
     static final int PORTRAIT_LINES = 4;
@@ -36,11 +36,11 @@ final class DialogView {
     private static final TextColor MUTED = TextColor.color(0x9AA3AE);
 
     /** A navigation button: its label and what it does on the main thread. */
-    record Button(String label, Runnable action) { }
+    public record Button(String label, Runnable action) { }
 
     private DialogView() { }
 
-    static Dialog build(Plugin plugin, GuideScene scene, int page, String player, boolean portrait, List<Button> buttons) {
+    public static Dialog build(Plugin plugin, GuideScene scene, int page, String player, boolean portrait, List<Button> buttons) {
         GuideVoice voice = scene.voice();
         List<DialogBody> body = new ArrayList<>();
         if (portrait) body.add(DialogBody.plainMessage(portraitLine(voice), WIDTH));
