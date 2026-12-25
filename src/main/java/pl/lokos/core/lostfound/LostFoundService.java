@@ -393,7 +393,6 @@ public final class LostFoundService implements Listener,AutoCloseable {
                 "&#BBC8D7Shift + klik: od razu do ekwipunku.",
                 "&#BBC8D7Możesz też coś tu zostawić innym.",
                 "&#BBC8D7Shift + klik w ekwipunku: odłóż stos.",
-                "&#BBC8D7Kto wyjął najwięcej? &#FFE47A/topki &#BBC8D7→ Śmieciarze.",
                 "&#BBC8D7Strona "+(m.page+1)+" • wspólna skrzynia: "+stats.stacks()+" stosów."));
         if(rows.size()>45)m.inventory.setItem(53,GuiTheme.action(Material.ARROW,"&#70D6E8Następna strona"));
         m.inventory.setItem(50,GuiTheme.action(Material.BARRIER,"&#FF737FZamknij"));
@@ -585,7 +584,7 @@ public final class LostFoundService implements Listener,AutoCloseable {
             taking.remove(player.getUniqueId(),player);
             Messages.error(player,"Nie można przygotować tego przedmiotu do odbioru.");return;
         }
-        repository.take(entry.id(),player.getUniqueId(),player.getName(),System.currentTimeMillis(),
+        repository.take(entry.id(),player.getUniqueId(),System.currentTimeMillis(),
                 entry.amount(),amount,delivery).whenComplete((id,error)->main(()->{
             if(error!=null){
                 taking.remove(player.getUniqueId(),player);

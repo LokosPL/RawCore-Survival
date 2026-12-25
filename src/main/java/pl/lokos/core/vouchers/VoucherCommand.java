@@ -112,7 +112,7 @@ public final class VoucherCommand implements BasicCommand {
         }
         java.util.Map<String,List<UUID>> tops=new java.util.LinkedHashMap<>();
         for(String category:pl.lokos.core.gui.top.TopRankingsMenu.categories()){
-            if(category.equals("dzialki")||category.equals("otchlan")||category.equals("admin"))continue;
+            if(category.equals("dzialki")||category.equals("otchlan")||category.equals("admin")||category.equals("smierci"))continue; // nobody earns a crown for dying
             var snapshot=cache.snapshot(category);
             if(snapshot==null)continue;
             tops.put(category,snapshot.top().stream().limit(3).map(pl.lokos.core.rankings.TopRankingsQuery.Entry::uuid).toList());
