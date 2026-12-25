@@ -212,18 +212,42 @@ public final class DeathRemainsService implements Listener, AutoCloseable {
                 Placeholder.unparsed("time",countdown==null?"":countdown));
         return Colors.presentation(BrandGradients.apply(result,template));
     }
+    /** Nether and End of the Abyss while a dead player can come back there. */
+    private Predicate<World> abyss=world->false;
+    public void setAbyss(Predicate<World> canReturn){abyss=Objects.requireNonNull(canReturn);}
+    /** Where each player last stood in the Abyss: a fall into the void or a lava sea has no place for a head below. */
+    private final Map<UUID,Location> footing=new HashMap<>();
+    private void footing(long now){
+        for(Player player:Bukkit.getOnlinePlayers()){
+            World world=player.getWorld();
+            if(world.getEnvironment()!=World.Environment.NORMAL&&!player.isDead()&&player.isOnGround()&&headWorld(world))
+                footing.put(player.getUniqueId(),player.getLocation());
+        }
+        if(now%60_000L<1000L)footing.keySet().removeIf(id->Bukkit.getPlayer(id)==null);
+    }
     /** Called during PlayerDeathEvent on the primary thread, before async SQL, and again by a later try. */
-    public DeathCaptureListener.Position place(Location death){
+    public DeathCaptureListener.Position place(UUID player,Location death){
         if(!Bukkit.isPrimaryThread())throw new IllegalStateException(
                 "Death head placement must run on Bukkit primary thread");
         World world=death.getWorld();
-        if(!normalSurvival(world))return new DeathCaptureListener.Position(death.clone(),DeathHeadReason.SWIAT);
+        if(!headWorld(world))return new DeathCaptureListener.Position(death.clone(),DeathHeadReason.SWIAT);
         if(closing||!presentation.sqlAuthoritative()||!state.sqlAuthoritative())
             return new DeathCaptureListener.Position(death.clone(),DeathHeadReason.START);
         if(full(state.get(),System.currentTimeMillis()))
             return new DeathCaptureListener.Position(death.clone(),DeathHeadReason.LIMIT);
+        var here=search(world,death);
+        if(here.reason()!=DeathHeadReason.BRAK_MIEJSCA||world.getEnvironment()==World.Environment.NORMAL)return here;
+        Location stood=footing.get(player);
+        if(stood==null||stood.getWorld()!=world)return here;
+        // Unloaded by now (a long flight): the point is returned as well, so the next try loads the right chunks.
+        var back=search(world,stood);
+        return back.reason()==DeathHeadReason.BRAK_MIEJSCA?here:back;
+    }
+    /** Tests have no block registry, so they bring their own ground. */
+    java.util.function.Function<World,DeathRemainsPlacement.Probe> terrain=Terrain::new;
+    private DeathCaptureListener.Position search(World world,Location death){
         var found=DeathRemainsPlacement.search(death.getX(),death.getY(),death.getZ(),
-                presentation.get().searchRadius(),world.getMinHeight(),world.getMaxHeight(),new Terrain(world));
+                presentation.get().searchRadius(),world.getMinHeight(),world.getMaxHeight(),terrain.apply(world));
         return found.point().map(point->new DeathCaptureListener.Position(
                         new Location(world,point.x(),point.y(),point.z()),DeathHeadReason.GLOWKA))
                 .orElseGet(()->new DeathCaptureListener.Position(death.clone(),
@@ -264,9 +288,9 @@ public final class DeathRemainsService implements Listener, AutoCloseable {
     public void setAuthenticated(Predicate<UUID> guard){
         authenticated=Objects.requireNonNull(guard);
     }
-    private boolean normalSurvival(World world){
-        return world!=null&&world.getEnvironment()==World.Environment.NORMAL
-                &&pl.lokos.core.helpers.PlayableWorlds.contains(world);
+    private boolean headWorld(World world){
+        if(world==null)return false;
+        return world.getEnvironment()==World.Environment.NORMAL?pl.lokos.core.helpers.PlayableWorlds.contains(world):abyss.test(world);
     }
     private boolean suppressed(UUID death,long now){
         return hiddenClaims.hidden(death,now);
@@ -304,7 +328,7 @@ public final class DeathRemainsService implements Listener, AutoCloseable {
         if(suppressed(id,System.currentTimeMillis()))return;
         if(!state.sqlAuthoritative()){missing(job,DeathHeadReason.START);return;}
         World world=point.getWorld();
-        if(!normalSurvival(world)||!receipt.world().equals(world.getUID())){missing(job,DeathHeadReason.SWIAT);return;}
+        if(!headWorld(world)||!receipt.world().equals(world.getUID())){missing(job,DeathHeadReason.SWIAT);return;}
         if(System.currentTimeMillis()-receipt.occurredAt()>=LIFETIME_MILLIS){missing(job,DeathHeadReason.SQL);return;}
         var remain=new Remains(id,receipt.player(),receipt.playerName(),
                 receipt.world(),point.getX(),point.getY(),point.getZ(),
@@ -329,6 +353,7 @@ public final class DeathRemainsService implements Listener, AutoCloseable {
             note(job,DeathHeadReason.GLOWKA,"główka stoi do "+LocalClock.time(remain.expires()));
             if(pickups!=null)pickups.withdraw(id,null);
             if(loot!=null)loot.until(id,remain.expires());
+            if(Math.abs(remain.x()-receipt.x())>8||Math.abs(remain.z()-receipt.z())>8||Math.abs(remain.y()-receipt.y())>8)moved.add(id);
             tick();
         }));
     }
@@ -368,7 +393,7 @@ public final class DeathRemainsService implements Listener, AutoCloseable {
         CompletableFuture.allOf(chunks.toArray(CompletableFuture[]::new)).whenComplete((done,error)->main(()->{
             UUID id=job.death().id();
             if(suppressed(id,System.currentTimeMillis())||pickups!=null&&pickups.pickup(id)==null)return; // already collected
-            var place=place(job.at());
+            var place=place(job.death().player(),job.at());
             if(place.renderable())install(job,place.point());
             else missing(job,place.reason());
         }));
@@ -557,7 +582,7 @@ public final class DeathRemainsService implements Listener, AutoCloseable {
     }
     private void ensure(Remains item,long now){
         World world=Bukkit.getWorld(item.world());
-        if(!normalSurvival(world)
+        if(!headWorld(world)
                 ||!world.isChunkLoaded(((int)Math.floor(item.x()))>>4,
                         ((int)Math.floor(item.z()))>>4)){
             forget(item.death());
@@ -726,10 +751,44 @@ public final class DeathRemainsService implements Listener, AutoCloseable {
         }));
     }
 
+    private final Set<UUID> moved=new HashSet<>(),toldPlace=new HashSet<>();
+    private boolean full(Remains item){return !item.keepInventory()&&(item.escrowed()||loot!=null&&loot.holds(item.death()));}
+    /** The way back is closed: what still lies in the head waits for its owner at spawn, like after a death without a head. */
+    private void handOver(Remains item,World world,long now){
+        UUID id=item.death();
+        if(pickups==null||!pickups.ready()||loot!=null&&!loot.available()){forget(id);return;} // tried again in a second
+        if(full(item)){
+            long occurred=item.expires()-LIFETIME_MILLIS,until=occurred+DeathRemainsWindow.PICKUP_MILLIS;
+            if(loot!=null){loot.closeViews(id);loot.until(id,until);}
+            pickups.note(id,new DeathPickupState.Case(item.owner().toString(),item.nickname(),occurred,world==null?"?":world.getName(),
+                    (int)Math.floor(item.x()),(int)Math.floor(item.y()),(int)Math.floor(item.z()),DeathHeadReason.ZAMKNIETA,1,"odbiór na spawnie"));
+            pickups.reopen(id,new DeathPickupState.Pickup(item.owner().toString(),item.nickname(),occurred,now,until,item.escrowed(),DeathHeadReason.ZAMKNIETA));
+        }
+        hideClaimedBatch(Set.of(id));
+    }
+    /** The Abyss has no map, so the owner hears once where the head stands. */
+    private void tellPlace(Remains item,World world,long now){
+        Player owner=Bukkit.getPlayer(item.owner());
+        if(owner==null||owner.isDead()||!authenticated.test(item.owner())||!full(item)||!toldPlace.add(item.death()))return;
+        owner.sendMessage(card(world.getEnvironment()==World.Environment.THE_END,(int)Math.floor(item.x()),(int)Math.floor(item.y()),(int)Math.floor(item.z()),
+                countdown(item.expires()-now),moved.contains(item.death()),owner.getWorld()==world).icon(owner,"[otchlan]").build());
+    }
+    /** {@code moved}: not where the player died {@code inside}: he is already back in that world. */
+    static ChatCard card(boolean end,int x,int y,int z,String left,boolean moved,boolean inside){
+        String value=ChatCard.VALUE,text=ChatCard.TEXT;
+        var card=ChatCard.titled("Twoja główka czeka").accent(ChatCard.EVENT).subject(end?"End":"Nether")
+                .line(value+"X "+x+" &#687A8C• "+value+"Y "+y+" &#687A8C• "+value+"Z "+z);
+        if(moved)card.line("Stoi tam, gdzie ostatnio byłeś na ziemi.");
+        card.line("Zniknie za "+value+left+text+". Otworzyć ją może każdy.");
+        if(!inside)card.line(end?"Wrócisz przez wrota przy ołtarzu w Netherze.":"Wrócisz przez portal do Netheru.");
+        return card;
+    }
+
     /** Reuses the existing 1-second event task; no chunk loads or SQL reads. */
     public void tick(){
         if(closing||!state.sqlAuthoritative())return;
         long now=System.currentTimeMillis();
+        footing(now);
         hiddenClaims.prune(now);
         if(now%60_000L<1000L){
             warnedTransfers.entrySet().removeIf(e->now-e.getValue()>3_600_000L);
@@ -754,8 +813,15 @@ public final class DeathRemainsService implements Listener, AutoCloseable {
                 else expire(item);
                 continue;
             }
+            World world=Bukkit.getWorld(item.world());
+            if(!headWorld(world)){handOver(item,world,now);continue;}
             valid.add(item.death().toString());
             ensure(item,now);
+            if(world.getEnvironment()!=World.Environment.NORMAL)tellPlace(item,world,now);
+        }
+        if(now%60_000L<1000L){
+            moved.removeIf(id->!valid.contains(id.toString()));
+            toldPlace.removeIf(id->!valid.contains(id.toString()));
         }
         for(UUID id:new ArrayList<>(visible.keySet()))
             if(!valid.contains(id.toString()))forget(id);

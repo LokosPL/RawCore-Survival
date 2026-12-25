@@ -18,6 +18,7 @@ import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
 import pl.lokos.core.database.DatabaseExecutor;
 import pl.lokos.core.events.StateFile;
+import pl.lokos.core.helpers.ChatCard;
 import pl.lokos.core.helpers.ClickCommands;
 import pl.lokos.core.helpers.Colors;
 import pl.lokos.core.helpers.GuiTheme;
@@ -107,6 +108,12 @@ public final class DeathPickupService implements Listener, AutoCloseable {
         save(death,pickup);
         if(pickup.open(System.currentTimeMillis()))tell(death,pickup);
     }
+    /** The head stood for a while, so its pickup was closed; now the head is gone and the items wait here after all. */
+    void reopen(UUID death,DeathPickupState.Pickup pickup){
+        if(closed)return;
+        finished.remove(death);told.remove(death);
+        offer(death,pickup);
+    }
     private void save(UUID death,DeathPickupState.Pickup pickup){
         if(!store.sqlAuthoritative())return; // tried again by tick()
         store.updateCommitted(old->old.with(death,pickup)).whenComplete((ok,error)->main(()->{
@@ -152,11 +159,19 @@ public final class DeathPickupService implements Listener, AutoCloseable {
         Player player=Bukkit.getPlayer(UUID.fromString(pickup.owner()));
         if(player==null||player.isDead()||!authenticated.test(player.getUniqueId())||!told.add(death))return;
         long minutes=Math.max(1,(pickup.expires()-System.currentTimeMillis())/60_000L);
-        Messages.warning(player,"Tym razem Twoja główka nie stoi w miejscu śmierci. Przedmioty są bezpieczne i czekają na spawnie.");
-        player.sendMessage(Colors.color("&#BBC8D7Wejdź na &#70D6E8/spawn&#BBC8D7, a potem wpisz &#70D6E8"+COMMAND+"&#BBC8D7. Masz &#FFE47A"+minutes
-                +" min&#BBC8D7. Tylko Ty możesz je odebrać."));
-        player.sendMessage(Colors.color("&#89E5B0&l[ODBIERZ PRZEDMIOTY]").clickEvent(ClickCommands.run(COMMAND))
-                .hoverEvent(net.kyori.adventure.text.event.HoverEvent.showText(Colors.color("&#BBC8D7Działa na spawnie"))));
+        player.sendMessage(card(pickup.reason(),minutes,spawn.test(player.getLocation())).icon(player,"[prezent]").build());
+    }
+    /** {@code here}: the player already stands at spawn, so one click is enough. */
+    static ChatCard card(DeathHeadReason reason,long minutes,boolean here){
+        var card=ChatCard.titled("Twoje rzeczy są bezpieczne").accent(ChatCard.TIP).line(switch(reason){
+            case BRAK_MIEJSCA->"Nie było tam miejsca na Twoją główkę.";
+            case ZAMKNIETA->"Otchłań się zamknęła razem z Twoją główką.";
+            case SWIAT->"Nie da się teraz wrócić w tamto miejsce.";
+            default->"Nie udało się postawić Twojej główki.";
+        });
+        card.line("Czekają na spawnie jeszcze "+ChatCard.VALUE+minutes+" min"+ChatCard.TEXT+".").line("Nikt inny ich nie zabierze.");
+        if(!here)card.button("Wróć na spawn","Przenosi na spawn: /spawn",ClickCommands.run("/spawn"));
+        return card.button("Odbierz rzeczy",here?"Zrób miejsce w ekwipunku i kliknij: "+COMMAND:"Działa, gdy stoisz na spawnie: "+COMMAND,ClickCommands.run(COMMAND));
     }
     /** After a respawn, a login or a full /odbierz menu the player hears about it again. */
     private void remind(Player player,long delay){

@@ -2314,6 +2314,7 @@ public final class CorePlugin extends JavaPlugin {
             deathRemains=new pl.lokos.core.backup.DeathRemainsService(
                     this,getDataFolder().toPath(),database,deathRecords);
             deathRemains.setAuthenticated(id->sessionGate!=null&&sessionGate.authenticated(id));
+            deathRemains.setAbyss(world->abyss!=null&&abyss.canReturn(world));
             getServer().getPluginManager().registerEvents(deathRemains,this);
             deathRemains.ready().whenComplete((ignored,error)->{
                 if(error!=null)getLogger().log(java.util.logging.Level.SEVERE,

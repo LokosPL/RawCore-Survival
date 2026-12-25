@@ -67,6 +67,8 @@ public final class DeathLootService implements Listener, AutoCloseable {
         if (plugin.isEnabled()) Bukkit.getScheduler().runTask(plugin, runnable);
     }
 
+    /** The saved items are known; before that {@link #holds} says nothing. */
+    boolean available() { return !closed && store.sqlAuthoritative(); }
     public boolean holds(UUID death) {
         return !closed && store.sqlAuthoritative() && state().entry(death) != null;
     }
@@ -366,7 +368,7 @@ public final class DeathLootService implements Listener, AutoCloseable {
         }
     }
 
-    private void closeViews(UUID death) {
+    void closeViews(UUID death) {
         for (Player online : Bukkit.getOnlinePlayers())
             if (online.getOpenInventory().getTopInventory().getHolder() instanceof View view && view.death.equals(death))
                 online.closeInventory();

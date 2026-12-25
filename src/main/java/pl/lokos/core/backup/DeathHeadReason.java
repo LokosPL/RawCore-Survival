@@ -8,7 +8,8 @@ public enum DeathHeadReason {
     SQL("baza nie potwierdziła zapisu",true),
     LIMIT("osiągnięto limit "+DeathRemainsService.MAX_ACTIVE+" główek",true),
     START("stan główek jeszcze się wczytywał po starcie",true),
-    SWIAT("w tym świecie główki nie stoją",false);
+    SWIAT("w tym świecie główki nie stoją",false),
+    ZAMKNIETA("główka stała w Otchłani, gdy ta się zamknęła",false);
 
     public final String label;
     /** The cause may pass in a few seconds, so another try makes sense. */

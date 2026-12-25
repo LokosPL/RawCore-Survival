@@ -40,9 +40,9 @@ public final class DeathCaptureListener implements Listener {
         public boolean renderable(){return reason==DeathHeadReason.GLOWKA;}
         Position because(DeathHeadReason why){return new Position(point,why);}
     }
-    private java.util.function.Function<Location,Position> headPlacement=at->new Position(at.clone(),DeathHeadReason.GLOWKA);
+    private java.util.function.BiFunction<UUID,Location,Position> headPlacement=(player,at)->new Position(at.clone(),DeathHeadReason.GLOWKA);
     private java.util.function.BiConsumer<Player,String> emptyKillTitle=(player,nickname)->{};
-    public void setHeadPlacement(java.util.function.Function<Location,Position> placement){
+    public void setHeadPlacement(java.util.function.BiFunction<UUID,Location,Position> placement){
         headPlacement=Objects.requireNonNull(placement);
     }
     /** Heads that hold the dropped items (anyone may take them); null keeps ordinary ground drops. */
@@ -190,7 +190,7 @@ public final class DeathCaptureListener implements Listener {
         var where=player.getLocation();
         // This is on the death event main thread, NOT the async SQL callback.
         // Never query Bukkit blocks or load chunks from a database worker.
-        Position position=headPlacement.apply(where.clone());
+        Position position=headPlacement.apply(player.getUniqueId(),where.clone());
         Skin skin=captureSkin(player);
         var capture=new DeathRecordRepository.Capture(UUID.randomUUID(),
                 player.getUniqueId(),player.getName(),System.currentTimeMillis(),
