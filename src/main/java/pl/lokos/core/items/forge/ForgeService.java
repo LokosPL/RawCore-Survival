@@ -207,7 +207,7 @@ public final class ForgeService implements Listener {
         inv.setItem(SMITH, GuiTheme.button(Material.MACE, "&#FF9D63&l" + SmithTalk.NAME, "&#E8EEF6„" + screen.speech + "”"));
         inv.setItem(ELIXIR, brewButton(player, screen, elixirs, level));
         inv.setItem(EXPERIENCE, GuiTheme.button(Material.EXPERIENCE_BOTTLE, "&#89E5B0&lTwoje doświadczenie",
-                "&#BBC8D7Masz poziomów: &#FFE47A" + level, "&#BBC8D7Zbierzesz je z mobów, rud, pieca i zleceń.", "&#BBC8D7Duszek i magazyn działki też je odkładają."));
+                "&#BBC8D7Masz poziomów: &#FFE47A" + level, "&#BBC8D7Zbierzesz je z mobów, rud, pieca i zleceń.", "&#BBC8D7Zapas możesz trzymać w magazynie działki."));
         if (screen.item == null) {
             inv.setItem(INPUT, GuiTheme.button(Material.ANVIL, "&#FFE47A&lPołóż przedmiot",
                     "&#E8EEF6Kliknij go w swoim ekwipunku na dole.", "&#BBC8D7Pasują bronie, narzędzia i zbroje specjalne.", "&#70D6E8Skąd je wziąć: /przedmioty"));
