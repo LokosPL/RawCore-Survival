@@ -1635,6 +1635,7 @@ public final class CorePlugin extends JavaPlugin {
                             database,abyss,regionManager));
             abyss.setNetherAdmission(netherAdmission);
             getServer().getPluginManager().registerEvents(services.register(AbyssEggs.class,new AbyssEggs(this,abyss,plots,regionManager)),this);
+            getServer().getPluginManager().registerEvents(services.register(AbyssTrophy.class,new AbyssTrophy(this,abyss,plots,regionManager)),this);
             abyssHolograms=services.register(AbyssHologramService.class,
                     new AbyssHologramService(this,getDataFolder().toPath(),database,netherAdmission));
             crafting.setAbyssItems(abyss.items());
