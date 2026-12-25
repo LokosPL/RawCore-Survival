@@ -75,7 +75,7 @@ public final class ForgeRules {
         return switch (material) {
             case NETHERITE_SCRAP -> java.util.List.of("Wykop pradawne zgliszcza w Netherze", "i przepal je w piecu.");
             case ECHO_SHARD -> java.util.List.of("Ciemny kryształ, składnik eliksiru.", "Kupisz go: /sklep → Kup → Różne, " + shop(material) + ".",
-                    "Czasem za szmaragdy: /wymiana zamiana.", "Leży też w pradawnych miastach (Y −50).");
+                    "Leży też w pradawnych miastach (Y −50).");
             case GHAST_TEAR -> java.util.List.of("Wypada z ghastów w Netherze.", "Kupisz ją też w /sklep za " + shop(material) + ".");
             case BLAZE_ROD -> java.util.List.of("Wypada z płomyków w Netherze.", "Kupisz ją też w /sklep za " + shop(material) + ".");
             default -> java.util.List.of("Wykop go głęboko, najlepiej przy Y −59.");

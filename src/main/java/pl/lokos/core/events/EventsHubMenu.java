@@ -156,8 +156,6 @@ public final class EventsHubMenu implements Listener, AutoCloseable {
                 world.add(" ");
                 for(String line:marketDay)world.add(TEXT+line);
             }
-            world.add(" ");
-            for(String line:pl.lokos.core.vouchers.ExchangeNotices.day(day))world.add(TEXT+line);
             infoCard(inv,WORLDS[column],Material.CRYING_OBSIDIAN,HEAD+label+" • Świat",world,isToday);
         }
         EventType active=events.liveProgramme().stream().filter(session->now>=session.startedAt()&&now<session.endsAt())

@@ -117,7 +117,7 @@ final class BookContent {
     static List<String> blocks(int chapter) {
         return switch (chapter) {
             case 0 -> List.of(
-                    "Witaj na **RawCraft**! Zacznij od **spawnu**: czekają tam mistrzowie zleceń, NPC Wymiana i wszystko, czego potrzebujesz na start.",
+                    "Witaj na **RawCraft**! Zacznij od **spawnu**: czekają tam mistrzowie zleceń, NPC Wymiana czasu i wszystko, czego potrzebujesz na start.",
                     "Trzy komendy na dobry początek:",
                     "> /codzienne | nagroda za dzień",
                     "> /odbierz | klucze i przesyłki",
@@ -188,7 +188,7 @@ final class BookContent {
                     "> /market | oferty graczy",
                     "> /wystaw | wystaw przedmiot",
                     "> /przelej <nick> <kwota>",
-                    "U NPC **Wymiana** kupisz vouchery.",
+                    "U NPC **Wymiana czasu** zamienisz godziny gry na klucze i Premium.",
                     "Na rynku i przy przelewie wybierz RawCoins, portfel (zł) albo pieniądze Survivalu ($).",
                     "! Pieniądze survival i portfel WWW to dwa osobne światy. Nie mieszaj ich.");
             case 8 -> List.of(

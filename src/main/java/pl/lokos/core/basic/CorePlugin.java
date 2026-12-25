@@ -244,8 +244,6 @@ public final class CorePlugin extends JavaPlugin {
                     "Zlecenia u NPC "+night.patron().title()+" płacą ×"+bonus+". Przyjęte w tym czasie zachowują mnożnik do rozliczenia.",
                     night.starts(),night.ends(),now>=night.starts()&&now<night.ends()));
         }
-        // Item for item at NPC Wymiana: the rotation that goes on and the next ones.
-        out.addAll(pl.lokos.core.vouchers.ExchangeNotices.plan(now,horizon));
         // Buy-back rotations (every 2-3 days new demand) and their one-hour boosts.
         var period=pl.lokos.core.market.DemandRotation.period(now);
         for(int i=0;i<5&&period.start()<horizon;i++){
@@ -2755,12 +2753,10 @@ public final class CorePlugin extends JavaPlugin {
                 voucherService=new pl.lokos.core.vouchers.VoucherService(this,voucherRepository,economy,rankManager);
                 crates.setVouchers(voucherService);
                 var exchangeService=new pl.lokos.core.vouchers.ExchangeService(this,voucherRepository,voucherService,economy,
-                        new pl.lokos.core.vouchers.ExchangeLedger(database),crates,specialItems);
+                        new pl.lokos.core.vouchers.ExchangeLedger(database),specialItems);
                 var transferService=new pl.lokos.core.vouchers.MoneyTransferService(this,voucherRepository,economy,
                         networkWalletMirror,id->sessionGate==null||sessionGate.authenticated(id));
                 getServer().getPluginManager().registerEvents(voucherService,this);
-                getServer().getPluginManager().registerEvents(exchangeService,this);
-                exchangeService.setEvents(()->events==null?java.util.List.of():events.liveProgramme().stream().map(pl.lokos.core.events.EventProgramme.Live::type).toList());
                 exchangeService.setPlace(player->{
                     var spawn=regionManager==null?null:regionManager.mainSpawn();var at=player.getLocation();
                     return spawn==null||spawn.contains(at.getWorld().getUID(),at.getBlockX(),at.getBlockZ());

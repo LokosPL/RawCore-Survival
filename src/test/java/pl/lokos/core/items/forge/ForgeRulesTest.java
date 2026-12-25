@@ -20,7 +20,7 @@ class ForgeRulesTest {
             for (String line : lines) assertTrue(line.length() <= 44, line);
         }
         String echo = String.join(" ", ForgeRules.ingredientSource(org.bukkit.Material.ECHO_SHARD));
-        for (String needed : java.util.List.of("/sklep → Kup → Różne", "3.000 $", "/wymiana", "pradawnych miastach")) assertTrue(echo.contains(needed), echo);
+        for (String needed : java.util.List.of("/sklep → Kup → Różne", "3.000 $", "pradawnych miastach")) assertTrue(echo.contains(needed), echo);
     }
 
     /** The highest level the game itself allows; the smith never goes above it. */
