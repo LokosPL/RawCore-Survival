@@ -117,11 +117,16 @@ public final class RankListener implements Listener {
         event.quitMessage(null);
     }
 
+    private volatile java.util.function.Function<UUID,String> voice=id->"";
+    /** One line about the voice mod of a player, "" for nothing. */
+    public void setVoice(java.util.function.Function<UUID,String> line){voice=java.util.Objects.requireNonNull(line);}
     public Component hover(UUID player){
         if(cosmetics!=null&&cosmetics.incognito(player))return Component.empty();
         var rank=ranks.snapshot().forPlayer(player);
         boolean staff=rank!=null&&java.util.Set.of("wlasciciel","właściciel","owner","admin").contains(rank.name().toLowerCase(java.util.Locale.ROOT));
-        return pl.lokos.core.quests.QuestChat.combine(staff?Component.empty():passHover.apply(player),questHover.apply(player));
+        String line=voice.apply(player);
+        return pl.lokos.core.quests.QuestChat.combine(pl.lokos.core.quests.QuestChat.combine(staff?Component.empty():passHover.apply(player),questHover.apply(player)),
+                line==null||line.isEmpty()?Component.empty():Colors.color(line));
     }
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void chat(AsyncChatEvent event) {

@@ -2086,6 +2086,8 @@ public final class CorePlugin extends JavaPlugin {
                     for(var key:java.util.List.of(pl.lokos.core.crates.CrateType.PREMIUM,pl.lokos.core.crates.CrateType.KOSMETYCZNA))
                         inbox.award(player.getUniqueId(),key,1).exceptionally(failure->{getLogger().log(java.util.logging.Level.WARNING,"Nie wydano klucza za moda czatu głosowego",failure);return null;});
                 });
+        if(rankVisuals!=null)pl.lokos.core.voice.VoiceBadge.bind(rankVisuals,voice);
+        if(rankListener!=null)rankListener.setVoice(id->pl.lokos.core.voice.VoiceBadge.line(voice,id));
         voice.start();
         java.util.function.Predicate<Player> known=player->sessionGate==null||sessionGate.authenticated(player.getUniqueId());
         commandModules.register(this,"glosowy",pl.lokos.core.voice.VoiceCommand.settings(()->voice,known));
@@ -2278,7 +2280,8 @@ public final class CorePlugin extends JavaPlugin {
                     return null;
                 }));
         staffChecks=new pl.lokos.core.moderation.StaffCheckService(
-                this,regionManager,rankManager,combat,bossBars,moderation,sessionGate,null,
+                this,regionManager,rankManager,combat,bossBars,moderation,sessionGate,
+                networkWalletClient==null?null:new pl.lokos.core.moderation.StaffCheckWire.Remote(networkWalletClient::staffChecks,getLogger()::warning),
                 database);
         getServer().getPluginManager().registerEvents(staffChecks,this);
         if(regionTeleports!=null)staffChecks.setCancelQueuedTeleport(
