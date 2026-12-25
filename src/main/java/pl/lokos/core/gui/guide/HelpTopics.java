@@ -198,7 +198,7 @@ public final class HelpTopics {
             a(Material.EMERALD, "Pieniądze ($) w rankingu", "Ile pieniędzy z gry masz teraz.", "Portfel ItemShop się tu nie liczy."),
             a(Material.FILLED_MAP, "Odkryte sektory", "Ile sektorów mapy odkryłeś.", "Sektor zaliczysz, gdy zbadasz 30% jego terenu. Swoje sektory widzisz w /mapa."),
             a(Material.GHAST_TEAR, "Przelot Ghastami", "Ile kilometrów przeleciałeś Ghastami.", "Liczą się loty na wszystkich Twoich Ghastach."),
-            a(Material.BOOK, "Kiedy odświeża się ranking?", "Co kilka minut. Panel pokazuje godzinę ostatniej zmiany.", "Nagrody za miejsca są na koniec edycji.")
+            a(Material.BOOK, "Kiedy odświeża się ranking?", "Co kilka minut. Panel pokazuje godzinę ostatniej zmiany.", "Każdy ranking ma 10 miejsc. Administracja i operatorzy ich nie zajmują. Napis „Wolne miejsce” znaczy, że nikt go jeszcze nie zdobył.", "Nagrody za miejsca są na koniec edycji.")
         ),
         s("konto", Material.SHIELD, "Konto, ustawienia i pomoc", "Logowanie, ustawienia i pomoc administracji.",
             a(Material.SHIELD, "Bezpieczne konto", "Logujesz się w Lobby: /login <hasło>. Za pierwszym razem: /register <hasło> <hasło>.", "Konto premium Minecraft wchodzi bez hasła. Hasło zmienisz przez /changepassword.", "Nikomu nie podawaj hasła. Administracja nigdy o nie nie prosi.", "Połącz Discorda przez /nagroda. Dostaniesz nagrody i odzyskasz zapomniane hasło."),
