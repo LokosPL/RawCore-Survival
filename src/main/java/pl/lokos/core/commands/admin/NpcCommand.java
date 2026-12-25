@@ -227,7 +227,7 @@ public final class NpcCommand implements BasicCommand {
     }
     private void help(CommandSender sender){
         raw(sender,configured("&#89E5B0/npc eventowy [skórka] &#A8B7C9— postaw kupca wydarzeń przed sobą."));
-        raw(sender,configured("&#70D6E8/npc stworz <drwal|gornik|farmer|kowal|kartograf|wedkarz|ghast|otchlan|itemshop|market|coinflip|przepustka|crafting|afk|eventy> [skórka]"));
+        raw(sender,configured("&#70D6E8/npc stworz <"+String.join("|",NpcKind.names())+"> [skórka]"));
         raw(sender,configured("&#70D6E8/npc usun [UUID|typ|najblizszy]"));
         raw(sender,configured("&#70D6E8/npc edytuj &#89E5B0— GUI wyposażenia NPC, na którego patrzysz."));
         raw(sender,configured("&#A8B7C9Opcjonalnie: /npc edytuj <reka|lewa|helm|klata|spodnie|buty> [materiał]"));

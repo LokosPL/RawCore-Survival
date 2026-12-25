@@ -910,6 +910,7 @@ public final class CorePlugin extends JavaPlugin {
     private pl.lokos.core.vouchers.VoucherService voucherService;
     private pl.lokos.core.pass.RewardsInboxMenu rewardsInboxMenu;
     private pl.lokos.core.cosmetics.CosmeticService cosmeticService;
+    private pl.lokos.core.cosmetics.CosmeticPreview cosmeticPreview;
     private final pl.lokos.core.motd.TemporaryMotd temporaryMotd=new pl.lokos.core.motd.TemporaryMotd();
     public pl.lokos.core.motd.TemporaryMotd temporaryMotd(){return temporaryMotd;}
     private void startRuntimePresentation(){
@@ -2706,6 +2707,13 @@ public final class CorePlugin extends JavaPlugin {
                 // Vanish (also spectator mode) hides every cosmetic of that player.
                 cosmeticService.setConcealed(player->staffManager!=null&&staffManager.vanished(player));
                 getServer().getPluginManager().registerEvents(cosmeticService,this);
+                cosmeticPreview=new pl.lokos.core.cosmetics.CosmeticPreview(this);
+                cosmeticPreview.setRefused(player->combat!=null&&combat.tagged(player.getUniqueId(),System.currentTimeMillis())
+                        ||staffChecks!=null&&staffChecks.restricted(player.getUniqueId()));
+                getServer().getPluginManager().registerEvents(cosmeticPreview,this);
+                cosmeticService.setPreview(cosmeticPreview);
+                cosmeticService.setFighting(id->combat!=null&&combat.tagged(id,System.currentTimeMillis()));
+                if(npcService!=null)npcService.setWardrobe(cosmeticService::openWardrobe);
                 if(rankListener!=null)rankListener.setDiscoNick(cosmeticService::discoNick);
                 if(rankVisuals!=null){
                     rankVisuals.setDiscoNick(cosmeticService::discoNick);
@@ -3224,6 +3232,7 @@ public final class CorePlugin extends JavaPlugin {
         if(journey!=null)journey.close();
         if(eventContracts!=null)eventContracts.close();
         if(holograms!=null)holograms.close();
+        if(cosmeticPreview!=null)cosmeticPreview.close();
         if(cosmeticService!=null)cosmeticService.close();
         if(lostFound!=null)lostFound.close();
         if(resourcePackGuard!=null){

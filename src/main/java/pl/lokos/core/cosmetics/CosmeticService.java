@@ -67,21 +67,65 @@ public final class CosmeticService implements Listener {
     /** Ostatnia wysłana poza wyświetlacza {yaw, pitch}: nie wysyłamy pakietów, gdy nic się nie zmieniło. */
     private final Map<UUID,float[]> poses=new HashMap<>();
     /** WINGS_TAG: jeden wyświetlacz z całą parą (zapasowy, gdy paczki nie ma); RIGHT/LEFT: połówki machające wokół barku. */
-    private static final byte HAT_TAG=1,WINGS_TAG=2,RIGHT_TAG=3,LEFT_TAG=4;
+    private static final byte HAT_TAG=1,WINGS_TAG=2,RIGHT_TAG=3,LEFT_TAG=4,OWN_RIGHT_TAG=5,OWN_LEFT_TAG=6;
     private final Map<UUID,Location> lastPos=new HashMap<>();
-    /** Czapki ukryte przed właścicielem, gdy patrzy w górę (nie zasłaniają widoku z 1. osoby). */
-    private final Set<UUID> hatHidden=new HashSet<>();
     /** Players whose cosmetics are switched off for a moment because they are in water or lava. */
     private final Set<UUID> liquidHidden=new HashSet<>();
     private static final float VIEW_RANGE=0.7f;
-    /** Klucz PDC: gracz chce widzieć własne kosmetyki (widok z 3. osoby). Domyślnie ukryte przed właścicielem, bo zasłaniają widok z 1. osoby. */
-    private final NamespacedKey selfViewKey;
-    /** The owner never sees their own displays: the server cannot tell first person from F5, and in first person they cover the view. */
-    private boolean selfView(Player p){return false;}
+    /**
+     * Own cosmetics on F5. The server cannot tell first person from F5, so the owner never gets the displays everybody else sees.
+     * Instead: the hat (and Disco armour) goes into an empty armour slot of the owner's client only, which the game draws on the
+     * body and never in first person, and the wings are two extra displays kept strictly behind the owner's eyes.
+     * On by default; the player's data holds only the wish to switch it off.
+     */
+    private final NamespacedKey f5OffKey;
+    private boolean selfView(Player p){return modelsReady()&&!p.getPersistentDataContainer().has(f5OffKey,PersistentDataType.BYTE);}
     private void toggleSelfView(Player p){
-        if(selfView(p))p.getPersistentDataContainer().remove(selfViewKey);
-        else p.getPersistentDataContainer().set(selfViewKey,PersistentDataType.BYTE,(byte)1);
+        if(!p.getPersistentDataContainer().has(f5OffKey,PersistentDataType.BYTE))p.getPersistentDataContainer().set(f5OffKey,PersistentDataType.BYTE,(byte)1);
+        else p.getPersistentDataContainer().remove(f5OffKey);
         refresh(p);
+        if(!selfView(p))dropOwnLook(p);
+    }
+    /** Armour slots of the owner's client that hold a drawn item instead of nothing. */
+    private final Map<UUID,Set<EquipmentSlot>> ownLook=new HashMap<>();
+    private static final EquipmentSlot[] ARMOR={EquipmentSlot.HEAD,EquipmentSlot.CHEST,EquipmentSlot.LEGS,EquipmentSlot.FEET};
+    private java.util.function.Predicate<UUID> fighting=id->false;
+    /** In a fight the owner's own wings disappear for the owner: a fast turn must never show them. */
+    public void setFighting(java.util.function.Predicate<UUID> check){fighting=java.util.Objects.requireNonNull(check);}
+    private final Map<UUID,Long> turningUntil=new HashMap<>();
+    private CosmeticPreview preview;
+    public void setPreview(CosmeticPreview film){preview=film;}
+    /** What the owner sees in own empty armour slots: the hat, then Disco armour. */
+    private Map<EquipmentSlot,ItemStack> ownParts(Player p){
+        Map<EquipmentSlot,ItemStack> look=new EnumMap<>(EquipmentSlot.class);
+        // A creative client writes its inventory to the server, so a drawn item would become a real one.
+        if(!selfView(p)||p.getGameMode()==org.bukkit.GameMode.CREATIVE||hiddenByVanish.contains(p.getUniqueId())
+                ||!pl.lokos.core.gui.CoreSounds.packLoaded(p))return look;
+        Map<Slot,String> state=equipped.getOrDefault(p.getUniqueId(),Map.of());
+        if(state.containsKey(Slot.DISCO_ARMOR))look.putAll(discoLook());
+        Cosmetic hat=CosmeticCatalog.get(state.get(Slot.HAT));
+        if(hat!=null){
+            ItemStack drawn=iconItem(hat);
+            ItemMeta meta=drawn.getItemMeta();
+            meta.displayName(text("&"+hat.color()+hat.title()));
+            meta.lore(List.of(text("&#BBC8D7Twój kosmetyk. Tylko wygląd."),text("&#BBC8D7Zdejmiesz go w /profil.")));
+            drawn.setItemMeta(meta);
+            look.put(EquipmentSlot.HEAD,drawn);
+        }
+        var inv=p.getInventory();
+        look.keySet().removeIf(slot->{ItemStack real=inv.getItem(slot);return real!=null&&!real.getType().isAir();});
+        return look;
+    }
+    private void showOwnLook(Player p){
+        Map<EquipmentSlot,ItemStack> look=ownParts(p);
+        Set<EquipmentSlot> before=ownLook.getOrDefault(p.getUniqueId(),Set.of());
+        if(!look.keySet().containsAll(before))dropOwnLook(p);
+        if(look.isEmpty())return;
+        ownLook.put(p.getUniqueId(),new HashSet<>(look.keySet()));
+        p.sendEquipmentChange(p,look);
+    }
+    private void dropOwnLook(Player p){
+        if(ownLook.remove(p.getUniqueId())!=null&&plugin.isEnabled())p.updateInventory();
     }
     /** Ostatnio znane czasy wygaśnięcia (0 = na stałe) do wyświetlania i zdejmowania wygasłych kosmetyków. */
     private final Map<UUID,Map<String,Long>> expiries=new ConcurrentHashMap<>();
@@ -130,7 +174,7 @@ public final class CosmeticService implements Listener {
     public CosmeticService(JavaPlugin plugin,VoucherRepository repo){
         this.plugin=plugin;this.repo=repo;
         displayKey=new NamespacedKey(plugin,"cosmetic_display");
-        selfViewKey=new NamespacedKey(plugin,"cosmetic_self_view");
+        f5OffKey=new NamespacedKey(plugin,"cosmetic_f5_off");
         fx=new CosmeticEffects(plugin);
     }
     /** Czy paczka z modelami kosmetyków (assets/core/items/cosmetic_*.json) jest już wgrana. Config: cosmetics.models-ready (domyślnie tak). */
@@ -242,7 +286,7 @@ public final class CosmeticService implements Listener {
     @EventHandler public void onQuit(PlayerQuitEvent e){
         hiddenByVanish.remove(e.getPlayer().getUniqueId());
         UUID id=e.getPlayer().getUniqueId();
-        removeDisplays(id);equipped.remove(id);bodyYaw.remove(id);lastPos.remove(id);expiries.remove(id);wingMotion.remove(id);healedAt.remove(id);
+        removeDisplays(id);equipped.remove(id);ownLook.remove(id);turningUntil.remove(id);bodyYaw.remove(id);lastPos.remove(id);expiries.remove(id);wingMotion.remove(id);healedAt.remove(id);
     }
     @EventHandler public void onDeath(PlayerDeathEvent e){removeDisplays(e.getPlayer().getUniqueId());}
     @EventHandler public void onRespawn(PlayerRespawnEvent e){
@@ -267,7 +311,6 @@ public final class CosmeticService implements Listener {
     private ItemStack iconItem(Cosmetic c){return CosmeticIcons.base(c,modelsReady(),tick/48.0);}
     private void removeDisplays(UUID id){
         fx.forget(id);
-        hatHidden.remove(id);
         liquidHidden.remove(id);
         List<ItemDisplay> list=displays.remove(id);
         if(list!=null)for(ItemDisplay d:list){poses.remove(d.getUniqueId());if(d.isValid())d.remove();}
@@ -278,13 +321,15 @@ public final class CosmeticService implements Listener {
             e.setPersistent(false);
             e.setItemStack(item);
             e.setItemDisplayTransform(ItemDisplay.ItemDisplayTransform.FIXED);
-            e.setViewRange(liquidHidden.contains(p.getUniqueId())?0f:VIEW_RANGE);
+            boolean own=tag==OWN_RIGHT_TAG||tag==OWN_LEFT_TAG;
+            e.setViewRange(own||liquidHidden.contains(p.getUniqueId())?0f:VIEW_RANGE);
+            if(own)e.setVisibleByDefault(false);
             e.setTransformation(start);
             e.getPersistentDataContainer().set(displayKey,PersistentDataType.BYTE,tag);
         });
         poses.put(d.getUniqueId(),new float[]{startYaw,0f});
-        // właściciel nie widzi własnych kosmetyków (zasłaniają widok z 1. osoby); inni gracze widzą je normalnie
-        if(!selfView(p))p.hideEntity(plugin,d);
+        // The owner's own pair is seen only by the owner, everything else by everybody except the owner.
+        if(tag==OWN_RIGHT_TAG||tag==OWN_LEFT_TAG)p.showEntity(plugin,d);else p.hideEntity(plugin,d);
         p.addPassenger(d);
         return d;
     }
@@ -308,6 +353,9 @@ public final class CosmeticService implements Listener {
                     for(byte tag:new byte[]{RIGHT_TAG,LEFT_TAG})
                         list.add(spawnDisplay(p,CosmeticIcons.half(c,tag==RIGHT_TAG?"r":"l",true),tag,
                                 wingPose(c,startYaw,0f,tag==LEFT_TAG,foldAngle(p,0),false,false),startYaw));
+                    if(selfView(p))for(byte tag:new byte[]{OWN_RIGHT_TAG,OWN_LEFT_TAG})
+                        list.add(spawnDisplay(p,CosmeticIcons.half(c,tag==OWN_RIGHT_TAG?"r":"l",true),tag,
+                                wingPose(c,startYaw,0f,tag==OWN_LEFT_TAG,foldAngle(p,0),false,false),startYaw));
                 }else{
                     final byte tag=slot==Slot.WINGS?WINGS_TAG:HAT_TAG;
                     list.add(spawnDisplay(p,iconItem(c),tag,slot==Slot.HAT?hatPose(c,startYaw,0f,0f,c.offsetZ(),false,false):pose(c,startYaw,0f,0f,1f,c.offsetZ(),slot==Slot.WINGS?WING_RAISE:0f),startYaw));
@@ -316,6 +364,7 @@ public final class CosmeticService implements Listener {
         }
         if(!list.isEmpty())displays.put(id,list);
         if(!state.containsKey(Slot.DISCO_ARMOR))restoreArmor(p);
+        Bukkit.getScheduler().runTaskLater(plugin,()->{if(p.isOnline())showOwnLook(p);},2L);
     }
     // ---- cykliczne: skrzydła podążają za ciałem, Disco zmienia kolory ----
     private void tick(){
@@ -337,7 +386,7 @@ public final class CosmeticService implements Listener {
             boolean liquid=p.isInWater()||p.isInLava();
             if(liquid!=liquidHidden.contains(p.getUniqueId())){
                 if(liquid)liquidHidden.add(p.getUniqueId());else liquidHidden.remove(p.getUniqueId());
-                for(ItemDisplay d:entry.getValue())if(d.isValid())d.setViewRange(liquid?0f:VIEW_RANGE);
+                for(ItemDisplay d:entry.getValue())if(d.isValid())d.setViewRange(liquid||own(tagOf(d))?0f:VIEW_RANGE);
             }
             if(liquid)continue;
             motion(p).advance(p,tick,1);
@@ -351,16 +400,20 @@ public final class CosmeticService implements Listener {
             float moveYaw=BodyYaw.moveYaw(dx,dz);
             body=BodyYaw.step(body,yaw,moving,moveYaw);
             bodyYaw.put(p.getUniqueId(),body);
+            boolean ownWings=ownWings(p,before,nowAt);
+            // Behind the eyes: the owner's pair follows the head and leaves it by 30 degrees at most.
+            float ownYaw=yaw+Math.max(-OWN_TURN,Math.min(OWN_TURN,BodyYaw.wrap(body-yaw)));
             for(ItemDisplay d:entry.getValue()){
                 if(!d.isValid()){continue;}
                 float[] last=poses.computeIfAbsent(d.getUniqueId(),k->new float[]{Float.NaN,Float.NaN});
                 byte tag=tagOf(d);
-                if(tag==WINGS_TAG||tag==RIGHT_TAG||tag==LEFT_TAG){
+                if(own(tag)&&ownWings!=(d.getViewRange()>0f))d.setViewRange(ownWings?VIEW_RANGE:0f);
+                if(tag==WINGS_TAG||tag==RIGHT_TAG||tag==LEFT_TAG||own(tag)){
                     Cosmetic wings=CosmeticCatalog.get(equipped.getOrDefault(p.getUniqueId(),Map.of()).get(Slot.WINGS));
                     if(wings==null)continue;
                     // lot elytrą i pływanie: ciało leży wzdłuż kierunku patrzenia, skrzydła obracają się razem z nim
                     boolean prone=p.isGliding()||p.isSwimming();
-                    float poseYaw=prone?yaw:body;
+                    float poseYaw=prone?yaw:own(tag)?ownYaw:body;
                     float tilt=prone?90f+nowAt.getPitch():0f;
                     boolean turned=Float.isNaN(last[0])||Math.abs(BodyYaw.wrap(poseYaw-last[0]))>0.5f
                             ||Math.abs(tilt-last[1])>0.5f;
@@ -371,7 +424,7 @@ public final class CosmeticService implements Listener {
                     d.setInterpolationDelay(0);
                     d.setInterpolationDuration(duration);
                     if(tag==WINGS_TAG)d.setTransformation(pose(wings,body,0f,0f,flapWidth(p),wings.offsetZ()-WING_BACK,WING_RAISE));
-                    else d.setTransformation(wingPose(wings,poseYaw,prone?nowAt.getPitch():0f,tag==LEFT_TAG,foldAngle(p,duration),prone,p.isSwimming()));
+                    else d.setTransformation(wingPose(wings,poseYaw,prone?nowAt.getPitch():0f,tag==LEFT_TAG||tag==OWN_LEFT_TAG,foldAngle(p,duration),prone,p.isSwimming()));
                     last[0]=poseYaw;last[1]=tilt;
                 }else{
                     // czapka trzyma się głowy; korona i aureola dodatkowo się obracają
@@ -391,17 +444,27 @@ public final class CosmeticService implements Listener {
                         d.setTransformation(hatPose(hat,yaw,pitch,spin,halo?0f:hat.offsetZ(),prone,p.isSwimming()));
                         last[0]=yaw;last[1]=tilt;
                     }
-                    if(selfView(p)){ // własny widok włączony: chowamy czapkę tylko przy patrzeniu w górę
-                        boolean up=!prone&&pitch<-20f;
-                        if(up&&hatHidden.add(p.getUniqueId()))p.hideEntity(plugin,d);
-                        else if(!up&&hatHidden.remove(p.getUniqueId()))p.showEntity(plugin,d);
-                    }
                 }
             }
         }
         if(tick%6==0)for(Player p:Bukkit.getOnlinePlayers())
             if(has(p.getUniqueId(),Slot.DISCO_ARMOR)&&!hiddenByVanish.contains(p.getUniqueId()))discoFrame(p);
+        // The server resends the real inventory now and then; the drawn hat comes back within a second.
+        if(tick%20==0)for(Player p:Bukkit.getOnlinePlayers())
+            if(ownLook.containsKey(p.getUniqueId())||equipped.containsKey(p.getUniqueId())&&(has(p.getUniqueId(),Slot.HAT)||has(p.getUniqueId(),Slot.DISCO_ARMOR)))showOwnLook(p);
         if(tick%1200==0)for(Player p:Bukkit.getOnlinePlayers())if(equipped.containsKey(p.getUniqueId()))sweep(p);
+    }
+    private static boolean own(byte tag){return tag==OWN_RIGHT_TAG||tag==OWN_LEFT_TAG;}
+    private static final float OWN_TURN=30f,FAST_TURN=18f;
+    /**
+     * May the owner see the own wings now. Looking steeply up or down, a quick turn (the display follows a moment later) and a
+     * fight could bring them into the first-person view, so they switch off for that time.
+     */
+    private boolean ownWings(Player p,Location before,Location now){
+        UUID id=p.getUniqueId();
+        if(before!=null&&Math.abs(BodyYaw.wrap(now.getYaw()-before.getYaw()))>FAST_TURN)turningUntil.put(id,tick+8);
+        return now.getPitch()>=-35f&&now.getPitch()<=45f&&tick>=turningUntil.getOrDefault(id,0L)&&!fighting.test(id)
+                &&(preview==null||!preview.watching(id));
     }
     /**
      * Poza wyświetlacza: obrót encji (yaw/pitch) zapisany w transformacji, żeby klient sam go interpolował.
@@ -430,7 +493,7 @@ public final class CosmeticService implements Listener {
      * Without this shift wings and hats floated away from a swimming player.
      */
     private static final Vector3f SWIM_PIVOT=new Vector3f(0f,1f,0.3f);
-    private static Transformation hatPose(Cosmetic c,float yawDeg,float pitchDeg,float spin,float offsetZ,boolean prone,boolean swim){
+    static Transformation hatPose(Cosmetic c,float yawDeg,float pitchDeg,float spin,float offsetZ,boolean prone,boolean swim){
         float tilt=prone?90f+pitchDeg:pitchDeg;
         Quaternionf entity=new Quaternionf().rotateY((float)Math.toRadians(-yawDeg)).rotateX((float)Math.toRadians(tilt));
         float lift=c.offsetY()+HAT_RAISE;
@@ -459,7 +522,7 @@ public final class CosmeticService implements Listener {
      * {@code left}=true to połówka wystająca w lokalne +x; dodatni {@code foldDeg} składa skrzydło czubkiem do tyłu (znaki ustalone empirycznie w grze).
      * Skrzydła są podniesione o {@link #WING_RAISE} i cofnięte o {@link #WING_BACK}, żeby nie zasłaniały pelerynki.
      */
-    private static Transformation wingPose(Cosmetic c,float yawDeg,float pitchDeg,boolean left,float foldDeg,boolean prone,boolean swim){
+    static Transformation wingPose(Cosmetic c,float yawDeg,float pitchDeg,boolean left,float foldDeg,boolean prone,boolean swim){
         float tilt=prone?90f+pitchDeg:0f;
         Quaternionf entity=new Quaternionf().rotateY((float)Math.toRadians(-yawDeg)).rotateX((float)Math.toRadians(tilt));
         Vector3f move;
@@ -543,15 +606,21 @@ public final class CosmeticService implements Listener {
         return item;
     }
     private void discoFrame(Player p){
+        Map<EquipmentSlot,ItemStack> look=discoLook();
+        sendLook(p,look);
+        // On F5 the owner sees the colours too, wherever no real armour is worn.
+        if(ownLook.containsKey(p.getUniqueId()))showOwnLook(p);
+        Location l=p.getLocation();
+        if(tick%24==0)p.getWorld().spawnParticle(org.bukkit.Particle.NOTE,l.add(0,2.2,0),1,0.3,0.1,0.3,1.0);
+    }
+    private Map<EquipmentSlot,ItemStack> discoLook(){
         double phase=tick/48.0;
         Map<EquipmentSlot,ItemStack> look=new EnumMap<>(EquipmentSlot.class);
         look.put(EquipmentSlot.HEAD,dyed(Material.LEATHER_HELMET,DiscoNick.rgb(phase)));
         look.put(EquipmentSlot.CHEST,dyed(Material.LEATHER_CHESTPLATE,DiscoNick.rgb(phase+0.12)));
         look.put(EquipmentSlot.LEGS,dyed(Material.LEATHER_LEGGINGS,DiscoNick.rgb(phase+0.24)));
         look.put(EquipmentSlot.FEET,dyed(Material.LEATHER_BOOTS,DiscoNick.rgb(phase+0.36)));
-        sendLook(p,look);
-        Location l=p.getLocation();
-        if(tick%24==0)p.getWorld().spawnParticle(org.bukkit.Particle.NOTE,l.add(0,2.2,0),1,0.3,0.1,0.3,1.0);
+        return look;
     }
     private void restoreArmor(Player p){
         Map<EquipmentSlot,ItemStack> real=new EnumMap<>(EquipmentSlot.class);
@@ -653,7 +722,11 @@ public final class CosmeticService implements Listener {
     private static final class Holder implements InventoryHolder {
         Inventory inventory;
         int tab,page,pages;
+        /** Opened from the NPC: a click shows the film instead of putting the item on. */
+        boolean wardrobe;
         final Map<Integer,Cosmetic> slots=new HashMap<>();
+        /** Every cosmetic on the page, also locked ones: each has a preview. */
+        final Map<Integer,Cosmetic> shown=new HashMap<>();
         @Override public Inventory getInventory(){return inventory;}
     }
     private static List<Cosmetic> inTab(int tab){
@@ -662,26 +735,31 @@ public final class CosmeticService implements Listener {
         return out;
     }
     public void open(Player player){open(player,0,0);}
-    public void open(Player player,int tab,int page){
+    public void open(Player player,int tab,int page){open(player,tab,page,false);}
+    /** The wardrobe NPC: every cosmetic can be seen on the player's own figure before getting it. */
+    public void openWardrobe(Player player){open(player,0,0,true);}
+    private void open(Player player,int tab,int page,boolean wardrobe){
         UUID id=player.getUniqueId();
         repo.unlocks(id).whenComplete((stored,error)->Bukkit.getScheduler().runTask(plugin,()->{
             Map<String,Long> owned=stored==null?null:withRank(id,stored);
             if(!player.isOnline())return;
             if(error!=null){Messages.error(player,"Nie udało się wczytać kosmetyków.");return;}
             expiries.put(id,owned);
-            render(player,owned,Math.max(0,Math.min(tab,TABS.length-1)),page);
+            render(player,owned,Math.max(0,Math.min(tab,TABS.length-1)),page,wardrobe);
         }));
     }
-    private void render(Player player,Map<String,Long> owned,int tab,int page){
+    private void render(Player player,Map<String,Long> owned,int tab,int page,boolean wardrobe){
         Holder holder=new Holder();
+        holder.wardrobe=wardrobe;
         holder.tab=tab;
-        Inventory inv=Bukkit.createInventory(holder,54,Colors.guiTitle(GuiTheme.title("KOSMETYKI")));
+        Inventory inv=Bukkit.createInventory(holder,54,Colors.guiTitle(GuiTheme.title(wardrobe?"GARDEROBA":"KOSMETYKI")));
         holder.inventory=inv;
         ProfileGuiStyle.fill(inv);
         int have=0,all=0;
         for(Cosmetic c:CosmeticCatalog.all()){all++;if(owned.containsKey(c.id()))have++;}
         inv.setItem(1,GuiTheme.button(Material.AMETHYST_SHARD,"&#C77DFFTwoje kosmetyki &#FAFAF7"+have+"/"+all,
                 "&#BBC8D7Tylko wygląd, zero wpływu na grę.",
+                wardrobe?"&#89E5B0Kliknij dowolny, a zobaczysz go na sobie.":"&#89E5B0Prawy przycisk: zobacz go na sobie.",
                 "&#BBC8D7Ze skrzyni kosmetycznej: czasowe (od tygodnia",
                 "&#BBC8D7do końca edycji), powtórka przedłuża czas.",
                 "&#BBC8D7Z wydarzeń, karnetu i rankingów: na stałe."));
@@ -707,14 +785,19 @@ public final class CosmeticService implements Listener {
             int index=page*ITEM_SLOTS.length+i;
             if(index>=list.size())break;
             Cosmetic c=list.get(index);
-            inv.setItem(ITEM_SLOTS[i],icon(c,owned.get(c.id()),c.id().equals(current.get(c.slot())),now));
+            inv.setItem(ITEM_SLOTS[i],icon(c,owned.get(c.id()),c.id().equals(current.get(c.slot())),now,wardrobe));
+            holder.shown.put(ITEM_SLOTS[i],c);
             if(owned.containsKey(c.id()))holder.slots.put(ITEM_SLOTS[i],c);
         }
         inv.setItem(CLEAR_SLOT,GuiTheme.button(Material.BARRIER,"&#FF727FZdejmij wszystko","&#BBC8D7Wyłącza wszystkie kosmetyki.","&#89E5B0Kliknij, aby zdjąć."));
         holder.slots.put(CLEAR_SLOT,null);
-        inv.setItem(SELF_SLOT,GuiTheme.button(Material.ENDER_EYE,"&#58B8FFTwoje kosmetyki widzą inni",
-                "&#BBC8D7Swojej czapki i skrzydeł nie widzisz sam,","&#BBC8D7więc nie zasłaniają widoku z 1. osoby.","&#BBC8D7Pozostali gracze widzą je zawsze."));
-        if(backOpener!=null)inv.setItem(BACK_SLOT,GuiTheme.back("Wróć do profilu"));
+        boolean own=selfView(player);
+        inv.setItem(SELF_SLOT,GuiTheme.button(own?Material.ENDER_EYE:Material.ENDER_PEARL,"&#58B8FFWidok na F5: "+(own?"&#89E5B0włączony":"&#FF727Fwyłączony"),
+                "&#BBC8D7Na F5 widzisz swoją czapkę, skrzydła i Disco.",
+                "&#BBC8D7W zwykłym widoku niczego nie zasłaniają.",
+                "&#BBC8D7Masz hełm? Na F5 zobaczysz hełm, a inni czapkę.",
+                "&#89E5B0Kliknij, aby "+(own?"wyłączyć.":"włączyć.")));
+        if(backOpener!=null&&!wardrobe)inv.setItem(BACK_SLOT,GuiTheme.back("Wróć do profilu"));
         if(pages>1){
             inv.setItem(INFO_SLOT,GuiTheme.button(Material.PAPER,"&#BBC8D7Strona &#FAFAF7"+(page+1)+"/"+pages));
             if(page>0)inv.setItem(PREV_SLOT,GuiTheme.button(Material.ARROW,"&#58B8FF← Poprzednia strona"));
@@ -722,24 +805,29 @@ public final class CosmeticService implements Listener {
         }
         player.openInventory(inv);
     }
-    private ItemStack icon(Cosmetic c,Long until,boolean on,long now){
+    private ItemStack icon(Cosmetic c,Long until,boolean on,long now,boolean wardrobe){
         boolean has=until!=null;
         ItemStack icon;
         String name;
         List<String> lore=new ArrayList<>();
         lore.add("&#BBC8D7"+c.slot().title()+" &#687A8C• "+c.source().color()+c.source().title());
         if(!has){
-            icon=new ItemStack(Material.GRAY_DYE);
-            name="&#687A8C"+c.title();
-            lore.add("&#FF727FZablokowane");
+            icon=wardrobe?iconItem(c):new ItemStack(Material.GRAY_DYE);
+            name=(wardrobe?"&"+c.color():"&#687A8C")+c.title();
+            lore.add(wardrobe?"&#BBC8D7Jeszcze go nie masz. Skąd go wziąć:":"&#FF727FZablokowane");
             lore.add("&#A8B7C9"+c.sourceLine());
             if(c.source()==CosmeticCatalog.Source.CRATE)lore.add("&#687A8CWylosuj w skrzyni kosmetycznej.");
         }else{
             icon=iconItem(c);
             name="&"+c.color()+c.title();
             lore.add(until==RANK_BOUND?"&#C77DFFCzas: na czas rangi Premium Pro":until==0L?"&#89E5B0Czas: na stałe":"&#FFE47AZostało: &#FAFAF7"+CosmeticDuration.remaining(until,now));
-            lore.add(on?"&#89E5B0Założone. Kliknij, aby zdjąć.":"&#89E5B0Kliknij, aby założyć.");
+            lore.add(wardrobe?on?"&#89E5B0Masz go na sobie.":"&#89E5B0Masz ten kosmetyk.":on?"&#89E5B0Założone. Kliknij, aby zdjąć.":"&#89E5B0Kliknij, aby założyć.");
         }
+        lore.add(" ");
+        if(wardrobe){
+            lore.add("&#D4AF37▶ Kliknij, aby zobaczyć go na sobie.");
+            if(has)lore.add("&#BBC8D7Prawy przycisk: "+(on?"zdejmij.":"załóż."));
+        }else lore.add("&#BBC8D7Prawy przycisk: zobacz na sobie.");
         ItemStack button=GuiTheme.button(icon.getType(),name,lore.toArray(new String[0]));
         ItemMeta meta=button.getItemMeta();
         // zachowaj model/kolor oryginalnej ikony (item_model, barwiona skóra) obok tekstów z motywu
@@ -754,7 +842,7 @@ public final class CosmeticService implements Listener {
     /** Podczas Disco klient pokazuje podrobioną zbroję w slotach: po każdym kliknięciu w nie odświeżamy prawdziwy ekwipunek. */
     @EventHandler public void onArmorClick(InventoryClickEvent e){
         if(!(e.getWhoClicked() instanceof Player p)||e.getInventory().getHolder() instanceof Holder)return;
-        if(e.getSlotType()==org.bukkit.event.inventory.InventoryType.SlotType.ARMOR&&has(p.getUniqueId(),Slot.DISCO_ARMOR))
+        if(e.getSlotType()==org.bukkit.event.inventory.InventoryType.SlotType.ARMOR&&(has(p.getUniqueId(),Slot.DISCO_ARMOR)||ownLook.containsKey(p.getUniqueId())))
             Bukkit.getScheduler().runTask(plugin,p::updateInventory);
     }
     @EventHandler public void onClick(InventoryClickEvent e){
@@ -762,21 +850,27 @@ public final class CosmeticService implements Listener {
         e.setCancelled(true);
         if(e.getClickedInventory()!=e.getInventory())return;
         int raw=e.getSlot();
-        if(raw==BACK_SLOT&&backOpener!=null){Bukkit.getScheduler().runTask(plugin,()->backOpener.accept(p));return;}
+        if(raw==BACK_SLOT&&backOpener!=null&&!holder.wardrobe){Bukkit.getScheduler().runTask(plugin,()->backOpener.accept(p));return;}
         for(int t=0;t<TAB_SLOTS.length;t++)if(raw==TAB_SLOTS[t]&&t!=holder.tab){
             final int tab=t;
-            Bukkit.getScheduler().runTask(plugin,()->open(p,tab,0));return;
+            Bukkit.getScheduler().runTask(plugin,()->open(p,tab,0,holder.wardrobe));return;
         }
-        if(raw==SELF_SLOT)return;
-        if(raw==PREV_SLOT&&holder.page>0){Bukkit.getScheduler().runTask(plugin,()->open(p,holder.tab,holder.page-1));return;}
-        if(raw==NEXT_SLOT&&holder.page+1<holder.pages){Bukkit.getScheduler().runTask(plugin,()->open(p,holder.tab,holder.page+1));return;}
+        if(raw==SELF_SLOT){toggleSelfView(p);Bukkit.getScheduler().runTask(plugin,()->open(p,holder.tab,holder.page,holder.wardrobe));return;}
+        if(raw==PREV_SLOT&&holder.page>0){Bukkit.getScheduler().runTask(plugin,()->open(p,holder.tab,holder.page-1,holder.wardrobe));return;}
+        if(raw==NEXT_SLOT&&holder.page+1<holder.pages){Bukkit.getScheduler().runTask(plugin,()->open(p,holder.tab,holder.page+1,holder.wardrobe));return;}
+        Cosmetic seen=holder.shown.get(raw);
+        if(seen!=null&&preview!=null&&holder.wardrobe!=e.isRightClick()){
+            // The film starts after the window is closed and opens it again at the same page.
+            Bukkit.getScheduler().runTask(plugin,()->{if(p.isOnline())preview.start(p,seen,()->open(p,holder.tab,holder.page,holder.wardrobe));});
+            return;
+        }
         if(!holder.slots.containsKey(raw))return;
         Cosmetic c=holder.slots.get(raw);
         UUID id=p.getUniqueId();
         if(c==null){ // zdejmij wszystko
             for(Slot s:Slot.values())repo.setEquipped(id,s.name(),null);
             equipped.put(id,new EnumMap<>(Slot.class));
-            refresh(p);restoreArmor(p);onChange.run();open(p,holder.tab,holder.page);return;
+            refresh(p);restoreArmor(p);onChange.run();open(p,holder.tab,holder.page,holder.wardrobe);return;
         }
         boolean on=c.id().equals(equipped.getOrDefault(id,Map.of()).get(c.slot()));
         repo.setEquipped(id,c.slot().name(),on?null:c.id()).whenComplete((ok,error)->Bukkit.getScheduler().runTask(plugin,()->{
@@ -789,7 +883,7 @@ public final class CosmeticService implements Listener {
             refresh(p);
             if(on&&c.slot()==Slot.DISCO_ARMOR)restoreArmor(p);
             onChange.run();
-            open(p,holder.tab,holder.page);
+            open(p,holder.tab,holder.page,holder.wardrobe);
         }));
     }
 }
