@@ -121,7 +121,6 @@ public final class CorePlugin extends JavaPlugin {
     private pl.lokos.core.items.ArmorSetService armorSets;
     private pl.lokos.core.items.ToolAbilities toolAbilities;
     private pl.lokos.core.quests.QuestVisuals questVisuals;
-    private pl.lokos.core.gui.profile.BadgeLegendMenu badgeLegend;
     public pl.lokos.core.quests.QuestService quests(){return quests;}
     private pl.lokos.core.journey.WorkshopService workshop;
     private pl.lokos.core.journey.CraftingOrdersService craftingOrders;
@@ -1157,7 +1156,7 @@ public final class CorePlugin extends JavaPlugin {
                     getLogger().log(java.util.logging.Level.SEVERE,"Nie uruchomiono lokalnego sprawdzania wejścia na Survival.",unavailable);
                 }
                 if(rankVisuals!=null){
-                    new pl.lokos.core.auth.PremiumBadge(sessionGate::premiumBadge,sessionGate::discordBadge,
+                    new pl.lokos.core.auth.DiscordBadge(sessionGate::discordBadge,
                             player->eventResourcePack!=null&&eventResourcePack.modelsReady(player)).bind(rankVisuals);
                     if(networkModeSessions!=null)networkModeSessions.setAccountsChanged(rankVisuals::refresh);
                 }
@@ -1737,12 +1736,6 @@ public final class CorePlugin extends JavaPlugin {
                 if(rankVisuals!=null)rankVisuals.setBadges(badgeSource);
                 if(rankListener!=null)rankListener.setBadges(id->topStaff(id)?pl.lokos.core.chat.PlayerBadges.Set.EMPTY
                         :new pl.lokos.core.chat.PlayerBadges.Set(battlePass==null?0:battlePass.tier(id),battlePass==null?0:battlePass.shownLevel(id),questsForBadges.chatMastery(id)));
-                var legend=new pl.lokos.core.gui.profile.BadgeLegendMenu(this,badgeSource,
-                        id->battlePass==null?0:battlePass.shownLevel(id),id->questsForBadges.appearance(id).unlocked(),
-                        id->rankVisuals==null?"":rankVisuals.accountIcons(id),this::topStaff,questsForBadges::openCosmetics);
-                getServer().getPluginManager().registerEvents(legend,this);
-                commandModules.register(this,"ikony",legend);
-                badgeLegend=legend;
             }
             if(rankListener!=null){
                 var questHover=quests;
@@ -2895,7 +2888,6 @@ public final class CorePlugin extends JavaPlugin {
                 pl.lokos.core.gui.profile.PlayerProfileMenu profileMenu=
                         new pl.lokos.core.gui.profile.PlayerProfileMenu(this,playerCareer,cosmetics,economy);
                 profileMenu.setMasteries(quests::openCosmetics,quests::hover,battlePass::hover);
-                profileMenu.setIconLegend(badgeLegend::open);
                 if(cosmeticService!=null){profileMenu.setCosmeticsOpener(cosmeticService::open);cosmeticService.setBackOpener(profileMenu::open);profileMenu.setDiscoNick(cosmeticService::discoNick,cosmeticService::disableDiscoNick);}
                 profileMenu.setSpawnInspect(regionManager,sessionGate,
                         staffChecks==null?id->false:staffChecks::restricted);

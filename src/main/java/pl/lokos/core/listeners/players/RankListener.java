@@ -161,15 +161,14 @@ public final class RankListener implements Listener {
         boolean clickableLinks=linkAccess.test(event.getPlayer().getUniqueId());
         // Once per message, not once per reader.
         final var iconHover=badgeSet.empty()?null:net.kyori.adventure.text.event.HoverEvent.showText(Colors.color(String.join("\n",
-                pl.lokos.core.chat.PlayerBadges.explain(badgeSet))+"\n&#89E5B0Kliknij, aby zobaczyć wszystkie ikony."));
-        final var iconClick=badgeSet.empty()?null:pl.lokos.core.helpers.ClickCommands.run("/ikony");
+                pl.lokos.core.chat.PlayerBadges.explain(badgeSet))));
         // Keep the ORIGINAL chat layout and colours. Only suffixes after
         // the nickname were removed; incognito and the usual separators stay.
         // Badges lead the line like a prefix: [icons] Rank » Nick: message (cleaner than between » and the nick).
         event.renderer((sender, displayName, message, viewer) ->
                 (badgeSet.empty()?Component.empty():pl.lokos.core.chat.PlayerBadges.icons(badgeSet,
                         viewer instanceof Player iconViewer&&pl.lokos.core.gui.CoreSounds.packLoaded(iconViewer),-1)
-                        .hoverEvent(iconHover).clickEvent(iconClick)
+                        .hoverEvent(iconHover)
                         .append(Colors.color(" &#687A8Cx ")))
                 .append(masteryPrefix).append(rankText).append(anonymous
                         ?Colors.color("&#FFAA42[INCOGNITO] "):Component.empty())
