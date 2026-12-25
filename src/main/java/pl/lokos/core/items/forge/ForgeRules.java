@@ -73,7 +73,7 @@ public final class ForgeRules {
     public static String ingredientSource(Material material) {
         return switch (material) {
             case NETHERITE_SCRAP -> "przepal pradawne szczątki z Netheru";
-            case ECHO_SHARD -> "skrzynie w pradawnych miastach głęboko pod ziemią";
+            case ECHO_SHARD -> "pradawne miasta głęboko pod ziemią albo /sklep";
             case GHAST_TEAR, BLAZE_ROD -> "Nether albo /sklep";
             default -> "kopalnia";
         };
