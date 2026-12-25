@@ -46,7 +46,7 @@ public final class AnglerAlbum implements Listener,BasicCommand {
             boolean first=history[i]==0;
             history[i]=grams;
             player.getPersistentDataContainer().set(RECORDS,PersistentDataType.INTEGER_ARRAY,history);
-            player.sendMessage(Colors.color((first?"&#89E5B0✦ Nowy gatunek":"&#FFE47A★ Nowy rekord")+
+            player.sendMessage(Colors.color((first?"&#89E5B0✔ Nowy gatunek":"&#FFE47A★ Nowy rekord")+
                     " &#687A8C• &#FAFAF7"+species.name()+" &#FFE47A"+AnglerSpecies.weight(grams)+" &#687A8C• &#70D6E8/klaster"));
         }
         return grams;

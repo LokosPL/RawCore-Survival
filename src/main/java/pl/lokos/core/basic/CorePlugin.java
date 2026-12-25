@@ -176,7 +176,7 @@ public final class CorePlugin extends JavaPlugin {
 
     private void registerNetworkBalance(){
         if(networkWalletClient!=null){
-            registerCommand("saldo","Saldo portfela i RawCoins",java.util.List.of("pieniadze","zlotowki","zl"),new pl.lokos.core.commands.player.NetworkBalanceCommand(
+            registerCommand("saldo","Saldo portfela i RawCoins",java.util.List.of("zlotowki","zl"),new pl.lokos.core.commands.player.NetworkBalanceCommand(
                     this,sessionGate::authenticated,networkWalletClient::balance).withRawCoins(networkWalletClient::rawCoins));
         }
     }
@@ -1264,8 +1264,8 @@ public final class CorePlugin extends JavaPlugin {
             }
             MoneyCommand moneyCommand=new MoneyCommand(this,economy,rankManager,"core.money.admin",
                     player->eventResourcePack!=null&&eventResourcePack.dualHudReady(player));
-            if(networkWalletClient==null)commandModules.register(this,"pieniadze",moneyCommand);
-            else registerCommand("money","Waluta Survivalu",java.util.List.of("kasa"),commandModules.wrap("pieniadze",moneyCommand));
+            // /pieniadze (money, kasa) is the money of this mode everywhere, as every guide says; the network wallet is /saldo.
+            commandModules.register(this,"pieniadze",moneyCommand);
         }catch(IOException error){
             getLogger().severe("Nie można uruchomić EconomyState.json: "+error.getMessage());
             admissionGate.failStartup();

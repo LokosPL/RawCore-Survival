@@ -33,6 +33,37 @@ class HelpTopicsTest {
         assertTrue(text("nagrody").contains("klucz do innej"));
         assertTrue(text("otchlan").contains("poza planem"));
     }
+    /** Reference pages and one-window settings that need no article of their own. */
+    private static final java.util.Set<String> ONLY_IN_THE_COMMAND_LIST = java.util.Set.of("pomoc", "lokalizacje", "akceptuje", "reply", "walka",
+            "zima", "halloween", "wielkanoc", "lato", "zabojstwa", "zniwa", "wedkowanie", "karnetadmin");
+    @Test void everyPlayerCommandIsExplainedInSomeArticle() {
+        var catalog = new pl.lokos.core.registry.CommandCatalog();
+        String all = HelpTopics.sections().stream().flatMap(s -> s.articles().stream()).flatMap(a -> a.lines().stream())
+                .collect(java.util.stream.Collectors.joining("\n"));
+        var missing = catalog.identifiers().stream().filter(id -> !catalog.administrative(id) && !ONLY_IN_THE_COMMAND_LIST.contains(id))
+                .filter(id -> java.util.stream.Stream.concat(java.util.stream.Stream.of(id), catalog.get(id).aliases().stream())
+                        .noneMatch(name -> java.util.regex.Pattern.compile("/" + name + "(?![\\p{L}\\d])").matcher(all).find()))
+                .sorted().toList();
+        assertEquals(List.of(), missing, "Komendy bez poradnika w /pomoc");
+    }
+    @Test void topicsCoverWhatPlayersAskAbout() {
+        String all = String.join("\n", HelpTopics.sections().stream().flatMap(s -> s.articles().stream()).map(HelpTopics.Article::title).toList());
+        for (String needed : List.of("Co się dzieje po śmierci?", "Kiedy jestem w walce?", "Jak doładować portfel?", "Co się dzieje po wpłacie?", "Deszcz kluczy",
+                "Zestaw startowy", "Gdy sprawdza Cię ekipa", "Rangi Premium", "Czym są RawCoins?", "Album ryb", "Co daje mistrzostwo"))
+            assertTrue(all.contains(needed), needed);
+        // Numbers come from the rules, not from memory.
+        assertTrue(text("sojusze").contains("Główka stoi " + pl.lokos.core.backup.DeathRemainsWindow.TTL_MILLIS / 60_000 + " minuty"));
+        assertTrue(text("sojusze").contains("Masz na to " + pl.lokos.core.backup.DeathRemainsWindow.PICKUP_MILLIS / 60_000 + " minut"));
+        assertTrue(text("zakupy").contains("Premium Pro: Klucz Premium co 6 h, punkty karnetu ×2,3"), text("zakupy"));
+    }
+    @Test void noArticleSendsPlayersToAStaffCommand() {
+        for (var section : HelpTopics.sections()) for (var article : section.articles()) for (String line : article.lines())
+            assertFalse(line.matches(".*/(?:event|core|ranga|skrzynia|region)(?![\\p{L}\\d]).*"), article.title() + ": " + line);
+        for (var event : pl.lokos.core.events.EventType.values()) {
+            String text = event.guide() + String.join(" ", event.instructions());
+            assertFalse(text.matches(".*(?:/event(?![\\p{L}])|PPM|_SAC|Shift\\+).*"), event + ": " + text);
+        }
+    }
     @Test void commandDocsDescribeTheSameThings() {
         var docs = CommandDocs.ALL;
         assertTrue(docs.get("event").usage().contains("/event otchlan"));

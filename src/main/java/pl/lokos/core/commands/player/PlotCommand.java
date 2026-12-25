@@ -180,7 +180,7 @@ public final class PlotCommand implements BasicCommand {
         Messages.title(sender,"&#FFBE70RANKING, MAGAZYN I ROZWÓJ");
         for(String line:List.of(
                 "&#FFE47A/topki &#687A8C— &#A8B7C9Wszystkie aktualne rankingi",
-                "&#FFE47A/dzialka exp wplac <1-100> / wyplac <1-64> &#687A8C— &#A8B7C9Podpisane fiolki EXP w magazynie",
+                "&#FFE47A/dzialka exp wplac <punkty|wszystko> / wyplac <butelki> &#687A8C— &#A8B7C9Doświadczenie w magazynie",
                 "&#FFE47A/dzialka dziennik &#687A8C— &#A8B7C9Historia i filtry działań",
                 "&#FFE47A/dzialka sklep &#687A8C— &#A8B7C9Specjalne przedmioty",
                 "&#FFE47A/dzialka ulepsz <generator|maskowanie> &#687A8C— &#A8B7C9Ochrona",
