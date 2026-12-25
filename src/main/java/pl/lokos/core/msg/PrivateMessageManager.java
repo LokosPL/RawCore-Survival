@@ -100,7 +100,7 @@ throw failure;
         });
     }
     /** /ac msg: written to SQL like every other setting, so it holds after a restart. */
-    public final pl.lokos.core.commands.mod.PrivateMessageSwitch staffSwitch=new pl.lokos.core.commands.mod.PrivateMessageSwitch(){
+    public final pl.lokos.core.commands.mod.PlayerSwitch staffSwitch=new pl.lokos.core.commands.mod.PlayerSwitch(){
         @Override public boolean closed(){return state.closed();}
         @Override public CompletableFuture<Void> close(boolean closed){
             return mutate(s->{

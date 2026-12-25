@@ -20,21 +20,35 @@ public final class PlayerTeleportRequests implements Listener, AutoCloseable {
   private final RegionManager regions;
   private final RankManager ranks;
   private final Predicate<Player> allowed;
+  private final java.util.function.Function<Player, TeleportRequestState.Refusal> switched;
 
   public PlayerTeleportRequests(
       RegionTeleportManager travel,
       RegionManager regions,
       RankManager ranks,
-      Predicate<Player> allowed) {
+      Predicate<Player> allowed,
+      java.util.function.Function<Player, TeleportRequestState.Refusal> switched) {
     this.travel = travel;
     this.regions = regions;
     this.ranks = ranks;
     this.allowed = allowed;
+    this.switched = switched;
   }
 
   private boolean protectedDestination(Player player){
     return player!=null&&TeleportRequestPolicy.protectedTarget(
         ranks.snapshot(),player.getUniqueId(),player.isOp());
+  }
+
+  /** /ac tpa: did the administration switch requests of this player off? */
+  private boolean refused(Player from) {
+    return switched.apply(from) != TeleportRequestState.Refusal.NONE;
+  }
+
+  private static String reason(TeleportRequestState.Refusal refusal) {
+    return refusal == TeleportRequestState.Refusal.EVERYBODY
+        ? "Administracja wyłączyła na razie /tpa. Działają dalej /spawn, /dom i /warp."
+        : "Administracja wyłączyła Ci /tpa. Powód wyjaśnisz przez /helpop.";
   }
 
   private boolean current(Player p) {
@@ -47,12 +61,17 @@ public final class PlayerTeleportRequests implements Listener, AutoCloseable {
 
   private void prune(long now) {
     requests.values().removeIf(r -> r.until() <= now || !current(r.from()) || !current(r.to())
-        || protectedDestination(r.to()));
+        || protectedDestination(r.to()) || refused(r.from()));
   }
 
   public void request(Player from, String name) {
     long now = System.currentTimeMillis();
     prune(now);
+    var refusal = switched.apply(from);
+    if (refusal != TeleportRequestState.Refusal.NONE) {
+      Messages.error(from, reason(refusal));
+      return;
+    }
     Player to = Bukkit.getPlayerExact(name);
     if (!current(from) || !current(to) || !from.canSee(to)) {
       Messages.error(from, "Gracz jest niedostępny albo trwa walka.");
@@ -100,6 +119,10 @@ public final class PlayerTeleportRequests implements Listener, AutoCloseable {
             : waiting.stream()
                 .filter(r -> name.equals("*") || r.from().getName().equalsIgnoreCase(name))
                 .toList();
+    if (waiting.isEmpty() && switched.apply(to) == TeleportRequestState.Refusal.EVERYBODY) {
+      Messages.error(to, reason(TeleportRequestState.Refusal.EVERYBODY));
+      return;
+    }
     if (chosen.isEmpty()) {
       Messages.info(
           to, waiting.isEmpty() ? "Nie masz aktywnych próśb." : "Użyj /akceptuje <nick|*>.");
@@ -119,7 +142,7 @@ public final class PlayerTeleportRequests implements Listener, AutoCloseable {
           () -> current(to) && !protectedDestination(to) ? to.getLocation().clone() : null,
           () -> {
             if (!current(r.from()) || !current(to) || !r.from().canSee(to)
-                || protectedDestination(to)) return false;
+                || protectedDestination(to) || refused(r.from())) return false;
             var at = to.getLocation();
             var region = regions.at(at);
             return at.getWorld().getWorldBorder().isInside(at)
@@ -142,6 +165,7 @@ public final class PlayerTeleportRequests implements Listener, AutoCloseable {
       if (!names.isEmpty()) names.add("*");
       return names;
     }
+    if (refused(p)) return List.of();
     return Bukkit.getOnlinePlayers().stream()
         .filter(o -> o != p && current(o) && p.canSee(o) && !protectedDestination(o))
         .map(Player::getName)

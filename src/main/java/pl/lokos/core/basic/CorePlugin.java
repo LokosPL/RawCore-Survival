@@ -492,6 +492,7 @@ public final class CorePlugin extends JavaPlugin {
     private CompletableFuture<Void> whitelistSqlReady=CompletableFuture.completedFuture(null);
     private ChatManager chatManager;
     private PrivateMessageManager privateMessages;
+    private pl.lokos.core.teleport.TeleportRequestSwitch teleportSwitch;
     private StaffManager staffManager;
     private pl.lokos.core.rankings.TopAreaService topAreas;
     private InventoryAudit inventoryAudit;
@@ -1366,8 +1367,10 @@ public final class CorePlugin extends JavaPlugin {
             privateMessages=services.register(PrivateMessageManager.class,
                     new PrivateMessageManager(this,getDataFolder().toPath(),database));
             if(sessionGate!=null)privateMessages.setLoginBlocked(sessionGate::locked);
+            teleportSwitch=services.register(pl.lokos.core.teleport.TeleportRequestSwitch.class,
+                    new pl.lokos.core.teleport.TeleportRequestSwitch(getDataFolder().toPath(),database,getLogger()));
         } catch(IOException error){
-            getLogger().severe("Nie można uruchomić prywatnych wiadomości: "+error.getMessage());
+            getLogger().severe("Nie można uruchomić prywatnych wiadomości i próśb /tpa: "+error.getMessage());
             admissionGate.failStartup();
             return false;
         }
@@ -2093,7 +2096,8 @@ public final class CorePlugin extends JavaPlugin {
                 && !combat.tagged(player.getUniqueId(),System.currentTimeMillis());
         regionTeleports.setGameplayAllowed(canTravel);
         getServer().getPluginManager().registerEvents(regionTeleports,this);
-        teleportRequests = new pl.lokos.core.teleport.PlayerTeleportRequests(regionTeleports,regionManager,rankManager,canTravel);
+        teleportRequests = new pl.lokos.core.teleport.PlayerTeleportRequests(regionTeleports,regionManager,rankManager,canTravel,
+                player->teleportSwitch.state().refusal(player.getUniqueId(),maintenanceStaff(player)));
         getServer().getPluginManager().registerEvents(teleportRequests,this);
         commandModules.register(this,"tpa",new pl.lokos.core.commands.player.TeleportRequestCommand(teleportRequests,false));
         commandModules.register(this,"akceptuje",new pl.lokos.core.commands.player.TeleportRequestCommand(teleportRequests,true));
@@ -2238,6 +2242,7 @@ public final class CorePlugin extends JavaPlugin {
         if(antiCheat!=null){
             antiCheat.setModeration(moderation);
             if(privateMessages!=null)antiCheat.setPrivateMessages(privateMessages.staffSwitch);
+            if(teleportSwitch!=null)antiCheat.setTeleportRequests(teleportSwitch);
             moderation.setAutomaticSanctionsAllowed(()->antiCheat.settings().automaticBansEnabled()
                     &&antiCheat.state().enabled()
                     &&antiCheat.packetFlySettings().enforcementEnabled());
