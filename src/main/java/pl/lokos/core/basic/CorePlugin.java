@@ -2047,6 +2047,37 @@ public final class CorePlugin extends JavaPlugin {
         }
     }
 
+    private pl.lokos.core.voice.VoiceService voice;
+    /** Voice chat: the plugin Simple Voice Chat has to be asked before the first tick, so this runs while the server starts. */
+    private void startVoice(){
+        voice=new pl.lokos.core.voice.VoiceService(this,networkWalletClient==null?"survival":networkWalletClient.mode(),database)
+                .playing(player->persistentModulesReady&&(sessionGate==null||sessionGate.authenticated(player.getUniqueId())))
+                .hidden(player->staffManager!=null&&staffManager.vanished(player)||cosmetics!=null&&cosmetics.incognito(player.getUniqueId()))
+                .staff(player->pl.lokos.core.security.CoreAccess.admin(player,rankManager,"core.admin"))
+                .silenced(id->{
+                    var mute=chatManager==null?null:chatManager.mute(id);
+                    return mute!=null&&mute.active(System.currentTimeMillis())||staffChecks!=null&&staffChecks.restricted(id);
+                })
+                .team(player->{
+                    var plot=plots==null?null:plots.memberPlot(player);
+                    if(plot==null)return java.util.Set.of();
+                    var people=new java.util.HashSet<java.util.UUID>();
+                    for(String id:plot.members().keySet())try{people.add(java.util.UUID.fromString(id));}catch(IllegalArgumentException damaged){/* one unreadable member */}
+                    try{people.add(java.util.UUID.fromString(plot.owner()));}catch(IllegalArgumentException damaged){/* owner without an account */}
+                    people.remove(player.getUniqueId());
+                    return people;
+                })
+                .iconLift(id->cosmeticService==null?0:cosmeticService.nameplateClearance(id))
+                .gift("1 Klucz Premium i 1 Klucz Kosmetyczny",player->{
+                    if(inbox==null)return;
+                    for(var key:java.util.List.of(pl.lokos.core.crates.CrateType.PREMIUM,pl.lokos.core.crates.CrateType.KOSMETYCZNA))
+                        inbox.award(player.getUniqueId(),key,1).exceptionally(failure->{getLogger().log(java.util.logging.Level.WARNING,"Nie wydano klucza za moda czatu głosowego",failure);return null;});
+                });
+        voice.start();
+        java.util.function.Predicate<Player> known=player->sessionGate==null||sessionGate.authenticated(player.getUniqueId());
+        commandModules.register(this,"glosowy",pl.lokos.core.voice.VoiceCommand.settings(()->voice,known));
+        commandModules.register(this,"krotkofalowka",pl.lokos.core.voice.VoiceCommand.radio(()->voice,known));
+    }
     private boolean registerRuntimeComponents(){
         getServer().getPluginManager().registerEvents(new pl.lokos.core.listeners.players.BedSpawnListener(regionManager,p->sessionGate!=null&&sessionGate.authenticated(p.getUniqueId())&&(staffChecks==null||!staffChecks.restricted(p.getUniqueId()))),this);
         java.util.function.Predicate<org.bukkit.entity.Player> canTravel = player -> persistentModulesReady
@@ -2067,6 +2098,7 @@ public final class CorePlugin extends JavaPlugin {
         combat.setAssistSink(battlePass::assist);
         homes=new pl.lokos.core.homes.HomeService(this,database,rankManager,regionManager,plots,combat,p->persistentModulesReady&&quests.canAct(p));
         homes.configureTravel(config.regions(),border::homeAllowed);
+        startVoice();
         calendarHud=new pl.lokos.core.manager.EventCalendarHud(this,rotation,events,bossBars);
         calendarHud.setNetherView(at->netherAdmission==null?null:netherAdmission.view(at));
         calendarHud.setAdditionalFrames(now->{
@@ -2081,6 +2113,7 @@ public final class CorePlugin extends JavaPlugin {
                     events.liveProgramme(),netherAdmission==null?null:netherAdmission.view(java.time.Instant.ofEpochMilli(now)),now));
             if(buildingShop!=null)notices.addAll(pl.lokos.core.market.BuildingShopNotices.chat(now));
             if(marketOrders!=null&&marketOrders.loaded())notices.addAll(pl.lokos.core.market.MarketDemandNotices.chat(now));
+            if(voice!=null&&voice.active())notices.add(pl.lokos.core.voice.VoiceService.notice());
             return java.util.List.copyOf(notices);
         });
         getServer().getScheduler().runTaskTimer(this,bossBars::refresh,20L,20L);
@@ -3232,6 +3265,7 @@ public final class CorePlugin extends JavaPlugin {
         if(journey!=null)journey.close();
         if(eventContracts!=null)eventContracts.close();
         if(holograms!=null)holograms.close();
+        if(voice!=null)voice.close();
         if(cosmeticPreview!=null)cosmeticPreview.close();
         if(cosmeticService!=null)cosmeticService.close();
         if(lostFound!=null)lostFound.close();

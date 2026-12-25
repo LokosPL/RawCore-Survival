@@ -1,5 +1,7 @@
 package pl.lokos.core.gui.guide;
 
+import pl.lokos.core.voice.VoiceRules;
+
 import org.bukkit.Material;
 import pl.lokos.core.economy.MarketFeePolicy;
 import pl.lokos.core.ghast.GhastRules;
@@ -159,6 +161,10 @@ public final class HelpTopics {
             a(Material.PAPER, "Pisanie na czacie", "Pisać możesz po " + pl.lokos.core.chat.ChatManager.MIN_CHAT_PLAYTIME_MINUTES + " minutach gry. Limit to 2 wiadomości na 3 sekundy.", "Brzydkie słowa zamieniają się w gwiazdki. Reszta wiadomości zostaje.", "Zapis z cyframi, kropkami albo odstępami też zostanie zasłonięty."),
             a(Material.BARRIER, "Reklamy i linki", "Adresy innych serwerów i zaproszenia na cudze Discordy zamieniają się w ***.", "Za jedną wiadomość nie ma kary. Po " + pl.lokos.core.chat.AdvertisingGuard.MUTE_AT + " próbach w 10 minut dostajesz wyciszenie na 30 minut.", "Linki do filmów i stron wysyłają tylko twórcy z rangą Media. Adres rawcraft.pl możesz podać zawsze.", "Tak samo działają /msg, tabliczki i nazwy nadane w kowadle."),
             a(Material.FEATHER, "Prywatne wiadomości", "Napisz /msg <nick> <wiadomość>. Odpowiesz przez /reply.", "Gdy kogoś nie ma, wiadomość czeka w jego /mailbox.", "Nie chcesz wiadomości od jednej osoby? Wpisz /msg wycisz <nick>."),
+            a(Material.GOAT_HORN, "Czat głosowy", "Rozmawiasz głosem z graczami, którzy stoją obok. Potrzebujesz moda " + VoiceRules.MOD_NAME + " (Fabric, NeoForge albo Forge).", "1. Wpisz /glosowy pobierz i kliknij link. 2. Włóż plik do folderu mods. 3. Wejdź na serwer i naciśnij " + VoiceRules.MENU_KEY + ".", "Za pierwszą minutę z modem dostajesz raz na edycję klucze i krótkofalówkę.", "Bez moda grasz normalnie, tylko nie słyszysz rozmów. Na Lobby głosu nie ma."),
+            a(Material.SPYGLASS, "Zasięg głosu i echo", "W /glosowy ustawiasz, jak daleko Cię słychać: Szept " + VoiceRules.Range.SZEPT.blocks() + ", Normalnie " + VoiceRules.Range.NORMALNIE.blocks() + " albo Głośno " + VoiceRules.Range.GLOSNO.blocks() + " bloków.", "W jaskiniach głos odbija się od skał. Im większa jaskinia, tym dłuższe echo. Możesz je wyłączyć.", "Nic nie słychać? Sprawdź w /glosowy, czy głos jest włączony, a potem mikrofon w menu moda.", "Masz wyciszony czat? Głosem też nie porozmawiasz do końca kary."),
+            a(Material.NAME_TAG, "Mikrofon nad nickiem", "Zielony: gracz ma moda i Cię słyszy. Żółty z falami: właśnie mówi.", "Przekreślony: wyłączył głos. Szary z krzyżykiem: nie ma moda.", "Mała krótkofalówka zamiast mikrofonu: mówi przez radio."),
+            a(Material.RECOVERY_COMPASS, "Krótkofalówka Echo", "Rozmawiasz na każdą odległość na tym samym trybie. Dostajesz ją za darmo: /krotkofalowka.", "Mówisz: trzymaj ją w dowolnej ręce. Słyszysz: wystarczy, że jest w ekwipunku.", "Ekipa działki słyszy się od razu. Znajomych (do " + VoiceRules.MAX_FRIENDS + ") dodasz prawym przyciskiem na gracza albo przez /krotkofalowka dodaj <nick>. Muszą się zgodzić.", "Wejdziesz bez moda? Zostanie w ekwipunku z napisem „Nie masz moda” i zadziała, gdy go zainstalujesz.", "Nie zgubisz jej po śmierci i nie sprzedasz."),
             a(Material.OAK_SIGN, "Czat działki i sojuszu", "Zacznij wiadomość od !, a przeczyta ją tylko ekipa Twojej działki.", "Zacznij od !!, a przeczytają ją też sojusznicy.")
         ),
         s("zakupy", Material.GOLD_NUGGET, "Portfel, rangi i RawCoins", "Doładowanie, kody, Premium i Media.",
