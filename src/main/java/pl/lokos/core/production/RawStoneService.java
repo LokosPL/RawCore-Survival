@@ -246,7 +246,7 @@ public final class RawStoneService implements Listener,AutoCloseable,PlotsManage
             boolean registered=plot!=null&&plot.id().equals(device.plot())&&plot.owner().equals(device.owner())
                     &&(block==null||device.id().toString().equals(tag(block,ID)));
             boolean healthy=healthy();
-            updateHologram(device,block,registered,supply,healthy,now);
+            updateHologram(device,block,registered,supply,healthy,now,plot);
             if(registered&&healthy&&supply.fuel()<=AUTO_BELOW&&!busy.contains(at)&&fuelRetry.getOrDefault(at,0L)<=now&&coalShortage(device,plot)==null){
                 fuelRetry.put(at,now+60_000L);
                 burnCoal(device,null);
@@ -258,18 +258,20 @@ public final class RawStoneService implements Listener,AutoCloseable,PlotsManage
     }
 
     /** Two short lines: the level, and the one thing worth knowing now. */
-    private void updateHologram(Device device,Block block,boolean registered,Power supply,boolean healthy,long now){
+    private void updateHologram(Device device,Block block,boolean registered,Power supply,boolean healthy,long now,pl.lokos.core.plots.PlotsState.Plot plot){
         Pos at=device.pos();
         if(block==null)return;
         if(!registered){holograms.hide(block);if(models!=null)models.hide(block);return;}
         long frame=now/1000L;
         if(hologramFrames.getOrDefault(at,-1L)==frame)return;
         hologramFrames.put(at,frame);
+        boolean blocked=blocked(supply,plot);
         String status=supply.fuel()<=0?"&#FF727F● Brak węgla"
+                :supply.tray().minutes()>0&&!blocked?"&#89E5B0● Oddaje urobek do magazynu"
                 :supply.tray().full()?"&#FF727F● Stoi, magazyn działki pełny"
                 :supply.tray().minutes()>0?"&#FFB366● Magazyn pełny, stanie za "+(RawStoneTray.MINUTES-supply.tray().minutes())+" min"
                 :!healthy?"&#FFB366● Krótka przerwa":"&#89E5B0● Kopie"+(supply.fuel()<=30?" &#FFB366• węgiel "+supply.fuel()+" min":"");
-        if(models!=null)models.show(block,DeviceModels.Look.GENERATOR,supply.fuel()>0&&!supply.tray().full());
+        if(models!=null)models.show(block,DeviceModels.Look.GENERATOR,supply.fuel()>0&&!(blocked&&supply.tray().full()));
         holograms.show(block,"&#FFE47AGenerator "+levels(device.tier())+"\n"+status);
     }
 
@@ -279,10 +281,21 @@ public final class RawStoneService implements Listener,AutoCloseable,PlotsManage
         return devices.values().stream().filter(d->d.plot().equals(plotId)).mapToInt(d->RawStoneRules.points(d.tier())).sum();
     }
 
-    /** Is this only a lack of room? Other refusals (the plot is gone) must not fill the tray. */
+    /** Is this only a lack of room? Every other refusal is told in the console; once one of them looked like a full warehouse for days. */
     private static boolean noRoom(Throwable error){
         while(error.getCause()!=null)error=error.getCause();
-        return error instanceof IllegalArgumentException&&!"Działka jest niedostępna.".equals(error.getMessage());
+        return error instanceof pl.lokos.core.plots.PlotWarehouseCapacity.Full;
+    }
+    private final Map<Pos,Long> refused=new HashMap<>();
+    private void refused(Device device,Throwable error){
+        long now=System.currentTimeMillis();
+        if(now-refused.getOrDefault(device.pos(),0L)<600_000L)return;
+        refused.put(device.pos(),now);
+        failure("Generator "+device.pos()+" nie oddał urobku do magazynu. Ponowię za chwilę.",error);
+    }
+    /** Goods wait and really nothing of them fits. False while the generator is just about to hand them over. */
+    private boolean blocked(Power supply,pl.lokos.core.plots.PlotsState.Plot plot){
+        return supply.tray().minutes()>0&&(plot==null||pl.lokos.core.plots.PlotWarehouseCapacity.fitting(plot,plots.state().meta(plot.id()),supply.tray().goods()).isEmpty());
     }
     private void produce(Device device,Power supply,pl.lokos.core.plots.PlotsState.Plot plot){
         String ownerName=plot.ownerName();
@@ -300,7 +313,7 @@ public final class RawStoneService implements Listener,AutoCloseable,PlotsManage
         plots.rawStoneWarehouse(device.plot(),device.owner(),Map.of(),fits,productionPoints(device.plot()),
                 (sql,before,after)->writePower(sql,device,supply,next)).whenComplete((ok,error)->main(()->{
             if(error!=null){
-                if(!digs||!noRoom(error)){busy.remove(at);if(!noRoom(error))plugin.getLogger().log(Level.FINE,"RawStone: cykl nie został zapisany, ponowię.",error);return;}
+                if(!digs||!noRoom(error)){busy.remove(at);if(!noRoom(error))refused(device,error);return;}
                 // Somebody filled the last place in the same moment.
                 keep(device,supply,new Power(fuel,cycles,supply.tray().wait(fresh)),fresh,ownerName);
                 return;
@@ -398,7 +411,7 @@ public final class RawStoneService implements Listener,AutoCloseable,PlotsManage
             String shortage=coalShortage(device,plot);
             return shortage==null?"Bierze węgiel z magazynu. Ruszy za chwilę.":shortage;
         }
-        if(power.getOrDefault(device.pos(),Power.NONE).tray().full())return "Magazyn działki jest pełny ("+places(plot,plots.state().meta(plot.id()))+" miejsc). Zrób w nim miejsce, a generator ruszy sam.";
+        if(power.getOrDefault(device.pos(),Power.NONE).tray().full()&&blocked(power.get(device.pos()),plot))return "Magazyn działki jest pełny ("+places(plot,plots.state().meta(plot.id()))+" miejsc). Zrób w nim miejsce, a generator ruszy sam.";
         Block block=loaded(device.pos());
         if(block!=null&&!device.id().toString().equals(tag(block,ID)))return "Nie widać generatora w zapisanym miejscu. Napisz /helpop.";
         if(!healthy())return "Krótka przerwa, bo serwer jest przeciążony. Paliwo nie ubywa.";
@@ -471,12 +484,12 @@ public final class RawStoneService implements Listener,AutoCloseable,PlotsManage
             long left=Math.max(0,(deadlines.getOrDefault(device.pos(),0L)-System.currentTimeMillis()+999)/1000);
             var state=new ArrayList<String>();
             state.add("&#E8EEF6Poziom: &#FFE47A"+device.tier()+"/5");
-            boolean jam=supply.fuel()>0&&supply.tray().full(),waits=supply.tray().minutes()>0;
+            boolean waits=blocked(supply,plot),jam=waits&&supply.fuel()>0&&supply.tray().full();
             if(jam)state.addAll(jammed(plot,plots.state().meta(plot.id()),supply.tray().amount()));
             else{
                 state.add("&#E8EEF6Stan: "+(problem==null?"&#89E5B0pracuje":"&#FF727Fstoi"));
                 state.add(problem==null?"&#E8EEF6Następna porcja za: &#FFE47A"+Math.min(60,left)+" s":"&#FFB366"+problem);
-                if(!waits)state.add("&#89E5B0Urobek trafia prosto do magazynu działki.");
+                if(!waits)state.add(supply.tray().minutes()>0?"&#89E5B0Zaraz odda do magazynu "+supply.tray().amount()+" szt., które w nim czekały.":"&#89E5B0Urobek trafia prosto do magazynu działki.");
                 else{
                     state.add("&#FFB366Magazyn działki jest pełny: "+places(plot,plots.state().meta(plot.id()))+" miejsc.");
                     state.add("&#FFB366W generatorze czeka "+supply.tray().amount()+" szt. Stanie za "+(RawStoneTray.MINUTES-supply.tray().minutes())+" min.");
