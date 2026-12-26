@@ -109,7 +109,7 @@ public final class CometService implements Listener,AutoCloseable {
         for(int x=(center.getBlockX()-r)>>4;x<=(center.getBlockX()+r)>>4;x++)for(int z=(center.getBlockZ()-r)>>4;z<=(center.getBlockZ()+r)>>4;z++){
             if(!w.isChunkLoaded(x,z))throw new IllegalStateException("Arena została wyładowana.");Chunk c=w.getChunkAt(x,z);for(Entity e:c.getEntities())if(tagged(e))e.remove();c.addPluginChunkTicket(plugin);tickets.add(c);
         }
-        boss=w.spawn(center,WitherSkeleton.class,e->{tag(e);e.setAI(false);e.setCanPickupItems(false);e.setRemoveWhenFarAway(false);e.customName(Colors.color("&#B58AFF&lStrażnik Komety"));e.setCustomNameVisible(true);e.getAttribute(Attribute.MAX_HEALTH).setBaseValue(100);e.setHealth(100);e.getAttribute(Attribute.SCALE).setBaseValue(1.8);e.getEquipment().setItemInMainHand(new ItemStack(Material.NETHERITE_SWORD));e.getEquipment().setHelmet(new ItemStack(Material.NETHERITE_HELMET));e.getEquipment().setChestplate(new ItemStack(Material.NETHERITE_CHESTPLATE));e.getEquipment().setItemInMainHandDropChance(0);e.getEquipment().setHelmetDropChance(0);e.getEquipment().setChestplateDropChance(0);});
+        boss=w.spawn(center,WitherSkeleton.class,e->{tag(e);e.setAI(false);e.setCanPickupItems(false);e.setRemoveWhenFarAway(false);e.customName(Colors.color("&#B58AFF&lStrażnik Komety"));e.setCustomNameVisible(true);e.getAttribute(Attribute.MAX_HEALTH).setBaseValue(100);e.setHealth(100);e.getAttribute(Attribute.SCALE).setBaseValue(1.8);pl.lokos.core.events.MobHits.set(e,encounter.settings().attackDamage()+4);e.getEquipment().setItemInMainHand(new ItemStack(Material.NETHERITE_SWORD));e.getEquipment().setHelmet(new ItemStack(Material.NETHERITE_HELMET));e.getEquipment().setChestplate(new ItemStack(Material.NETHERITE_CHESTPLATE));e.getEquipment().setItemInMainHandDropChance(0);e.getEquipment().setHelmetDropChance(0);e.getEquipment().setChestplateDropChance(0);});
         bar=BossBar.bossBar(Colors.color("Strażnik Komety"),1,BossBar.Color.PURPLE,BossBar.Overlay.PROGRESS);lastAck=System.currentTimeMillis();nextAttack=lastAck+5000;nextObjects=lastAck;nextWave=lastAck+10000;nextWrite=0;
     }
     private void flush(long now){
@@ -145,7 +145,7 @@ public final class CometService implements Listener,AutoCloseable {
     private void spawnMinions(){
         if(active.isEmpty())return;int maximum=Math.min(encounter.settings().maxMinions(),2+active.size()/4);var targets=nearby();if(targets.isEmpty())return;
         while(minions.size()<maximum){Location at=center.clone().add((minions.size()%3-1)*2,0,3);if(!arena.wilderness(at))return;at.setY(at.getWorld().getHighestBlockYAt(at.getBlockX(),at.getBlockZ(),HeightMap.MOTION_BLOCKING_NO_LEAVES)+1);if(!at.getBlock().isPassable())return;
-            Endermite mob=at.getWorld().spawn(at,Endermite.class,e->{tag(e);e.setCanPickupItems(false);e.setRemoveWhenFarAway(false);e.customName(Colors.color("&#B58AFFOdłamek Strażnika"));e.getAttribute(Attribute.MAX_HEALTH).setBaseValue(20);e.setHealth(20);e.getAttribute(Attribute.ATTACK_DAMAGE).setBaseValue(3);e.setTarget(targets.getFirst());});minions.put(mob.getUniqueId(),mob);
+            Endermite mob=at.getWorld().spawn(at,Endermite.class,e->{tag(e);e.setCanPickupItems(false);e.setRemoveWhenFarAway(false);e.customName(Colors.color("&#B58AFFOdłamek Strażnika"));e.getAttribute(Attribute.MAX_HEALTH).setBaseValue(20);e.setHealth(20);pl.lokos.core.events.MobHits.set(e,3);e.setTarget(targets.getFirst());});minions.put(mob.getUniqueId(),mob);
         }
     }
     private void objects(long now){

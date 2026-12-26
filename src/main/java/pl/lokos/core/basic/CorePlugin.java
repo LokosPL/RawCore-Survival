@@ -1528,6 +1528,7 @@ public final class CorePlugin extends JavaPlugin {
             events=services.register(EventManager.class,
                     new EventManager(this,getDataFolder().toPath(),specialItems,bossBars,regionManager,database));
             seasonEvents=new EventManager(this,getDataFolder().toPath(),specialItems,bossBars,regionManager,database,"Season");
+            getServer().getPluginManager().registerEvents(new pl.lokos.core.events.MobHits(),this);
             events.setSeasonEvents(seasonEvents);
             rotation=services.register(EventRotation.class,new EventRotation(
                     this,getDataFolder().toPath(),database,events));

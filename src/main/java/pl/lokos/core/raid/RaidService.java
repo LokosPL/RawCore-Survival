@@ -636,7 +636,7 @@ public final class RaidService implements Listener {
                     plugin.getLogger().log(Level.WARNING, "Napad: nie zapisano porażki " + s.id, failure);
                     return null;
                 });
-        economy.change(s.owner, s.ownerName, EconomyManager.Currency.MONEY, RaidRules.BAIL_CENTS, false,
+        if (s.catcher == null) economy.change(s.owner, s.ownerName, EconomyManager.Currency.MONEY, RaidRules.BAIL_CENTS, false,
                 "raid:" + s.id + ":pay", "RAID").exceptionally(error -> {
             plugin.getLogger().log(Level.SEVERE, "Napad: nie wypłacono kaucji właścicielowi " + s.id, error);
             return null;
@@ -675,8 +675,8 @@ public final class RaidService implements Listener {
                 Player online = Bukkit.getPlayer(member);
                 if (online != null) CoreSounds.play(online, CoreSounds.RAID_DEFENDED, 1.0f, 1.0f);
             }
-        tellMembers(s, "&#89E5B0🛡 Magazyn obroniony! " + s.thiefName + " nie dał rady otworzyć zamku. Właściciel dostał kaucję "
-                + EconomyManager.format(RaidRules.BAIL_CENTS) + ".");
+        tellMembers(s, "&#89E5B0🛡 Magazyn obroniony! " + s.thiefName + " nie dał rady otworzyć zamku. "
+                + (caught ? s.catcherName : "Właściciel") + " dostaje jego kaucję: " + EconomyManager.format(RaidRules.BAIL_CENTS) + ".");
     }
 
     private void alarm(Session s) {

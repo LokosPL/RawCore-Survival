@@ -130,7 +130,7 @@ public final class RaidMenu implements Listener {
             }
         }
         lines.add("");
-        lines.add("&7Złap złodzieja na swojej działce: &f" + EconomyManager.format(RaidRules.DEFENSE_REWARD_CENTS) + " &7nagrody.");
+        lines.add("&7Złap złodzieja na swojej działce: &f" + EconomyManager.format(RaidRules.DEFENSE_REWARD_CENTS) + " &7z jego kaucji.");
         return lines.toArray(String[]::new);
     }
 

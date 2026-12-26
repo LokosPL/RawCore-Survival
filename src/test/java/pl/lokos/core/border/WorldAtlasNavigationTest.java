@@ -42,7 +42,7 @@ class WorldAtlasNavigationTest {
             bukkit.when(Bukkit::getScheduler).thenReturn(scheduler);
             bukkit.when(()->Bukkit.getWorld(worldId)).thenReturn(survival);
             bukkit.when(()->Bukkit.getPlayer(playerId)).thenReturn(player);
-            try(var atlas=new WorldAtlasService(plugin,border,mock(ExplorationService.class),database,id->true)){
+            try(var atlas=new WorldAtlasService(plugin,border,exploration(),database,id->true)){
                 atlas.setBossBars(hub);atlas.setDestination(player,4,0);
                 assertEquals(new WorldAtlasService.Target(worldId,4,0),atlas.target(player));
                 var bars=ArgumentCaptor.forClass(BossBar.class);verify(hub).waypoint(eq(playerId),bars.capture());
@@ -73,4 +73,8 @@ class WorldAtlasNavigationTest {
         }
     }
     private static String plain(BossBar bar){return PlainTextComponentSerializer.plainText().serialize(bar.name());}
+    /** A mock answers 0 for the share of a sector that has to be seen; the real service starts at 30. */
+    private static ExplorationService exploration(){
+        var service=mock(ExplorationService.class);when(service.targetPercent(any())).thenReturn(30);return service;
+    }
 }

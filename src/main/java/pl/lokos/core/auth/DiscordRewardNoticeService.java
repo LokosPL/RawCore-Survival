@@ -31,14 +31,14 @@ public final class DiscordRewardNoticeService {
     }
     public static String subtitle(DiscordStatusRewards.Choice choice){
         return switch(choice){
-            case SPECIAL_KEY -> "&#C8D5E8Odebrałeś nagrodę! &#FFE47ASprawdź /odbierz";
+            case SPECIAL_KEY, PREMIUM_KEY -> "&#C8D5E8Odebrałeś nagrodę! &#FFE47ASprawdź /odbierz";
             case PREMIUM_3D -> "&#C8D5E8Premium na 3 dni aktywne! &#FFE47ASprawdź /premium";
             case CRATE_PREMIUM_3D -> "&#C8D5E8Voucher Premium na 3 dni! &#FFE47AOdbierz w /odbierz";
         };
     }
     public static String chat(DiscordStatusRewards.Choice choice){
         return switch(choice){
-            case SPECIAL_KEY -> "&#FFE47A&lNagroda Discord &r&#FFBB58» &#89E5B0Odebrałeś Klucz Specjalny! &#FFE47ASprawdź /odbierz.";
+            case SPECIAL_KEY, PREMIUM_KEY -> "&#FFE47A&lNagroda Discord &r&#FFBB58» &#89E5B0Odebrałeś "+choice.title()+"! &#FFE47ASprawdź /odbierz.";
             case CRATE_PREMIUM_3D -> "&#FFE47A&lSkrzynia Lobby &r&#FFBB58» &#89E5B0Wypadł Ci voucher Premium na 3 dni! &#FFE47AOdbierz go w /odbierz.";
             case PREMIUM_3D -> "&#FFE47A&lNagroda Discord &r&#FFBB58» &#89E5B0Odebrałeś Premium na 3 dni! &#FFE47ASprawdź /premium.";
         };

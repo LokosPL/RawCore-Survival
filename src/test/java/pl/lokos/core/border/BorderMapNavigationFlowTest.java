@@ -78,7 +78,7 @@ class BorderMapNavigationFlowTest {
                 theme.when(()->GuiTheme.border(any(Material.class))).thenReturn(icon);
                 theme.when(()->GuiTheme.button(any(Material.class),anyString(),any(String[].class))).thenReturn(icon);
                 theme.when(()->GuiTheme.action(any(Material.class),anyString(),any(String[].class))).thenReturn(icon);
-                try(WorldAtlasService atlas=new WorldAtlasService(plugin,border,mock(ExplorationService.class),database,id->true)){
+                try(WorldAtlasService atlas=new WorldAtlasService(plugin,border,exploration(),database,id->true)){
                     atlas.setBossBars(hub);BorderMapMenu menu=new BorderMapMenu(plugin,border);menu.setAtlas(atlas);menu.open(player);
                     // The event sees a separate Inventory wrapper with the same holder, like a server view may provide.
                     InventoryClickEvent event=new InventoryClickEvent(view,InventoryType.SlotType.CONTAINER,33,click,InventoryAction.NOTHING);
@@ -128,4 +128,8 @@ class BorderMapNavigationFlowTest {
         return bars.getAllValues().stream().filter(Objects::nonNull).reduce((a,b)->b).orElseThrow();
     }
     private static String plain(BossBar bar){return PlainTextComponentSerializer.plainText().serialize(bar.name());}
+    /** A mock answers 0 for the share of a sector that has to be seen; the real service starts at 30. */
+    private static ExplorationService exploration(){
+        var service=mock(ExplorationService.class);when(service.targetPercent(any())).thenReturn(30);return service;
+    }
 }
