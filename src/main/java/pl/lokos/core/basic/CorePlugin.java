@@ -2081,7 +2081,6 @@ public final class CorePlugin extends JavaPlugin {
                     people.remove(player.getUniqueId());
                     return people;
                 })
-                .iconLift(id->cosmeticService==null?0:cosmeticService.nameplateClearance(id))
                 .gift("1 Klucz Premium i 1 Klucz Kosmetyczny",player->{
                     if(inbox==null)return;
                     for(var key:java.util.List.of(pl.lokos.core.crates.CrateType.PREMIUM,pl.lokos.core.crates.CrateType.KOSMETYCZNA))

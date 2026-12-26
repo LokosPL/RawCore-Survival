@@ -162,8 +162,11 @@ class DeathHeadInTheAbyssTest {
         assertFalse(here.contains("Wróć na spawn"), here);
         // Every sentence fits in one line: no single words below each other.
         for (var reason : DeathHeadReason.values()) assertEquals(3, rows(plain.serialize(DeathPickupService.card(reason, 30, false).build())), reason.name());
-        assertEquals(4, rows(plain.serialize(DeathRemainsService.card(true, -1200, 64, -1300, "02:40", true, false).build())));
-        assertEquals(2, rows(plain.serialize(DeathRemainsService.card(false, 120, 64, -300, "02:40", false, true).build())));
+        assertEquals(4, rows(plain.serialize(DeathRemainsService.card(org.bukkit.World.Environment.THE_END, -1200, 64, -1300, "02:40", true, false).build())));
+        assertEquals(2, rows(plain.serialize(DeathRemainsService.card(org.bukkit.World.Environment.NETHER, 120, 64, -300, "02:40", false, true).build())));
+        String home = plain.serialize(DeathRemainsService.card(org.bukkit.World.Environment.NORMAL, 512, 71, -88, "02:58", false, false).build());
+        assertTrue(home.contains("zwykły świat") && home.contains("X 512") && home.contains("Y 71") && home.contains("Z -88"), home);
+        assertFalse(home.contains("Nether"), home);
     }
     private static long rows(String card) { return card.lines().filter(line -> line.contains("▏")).count(); }
 }

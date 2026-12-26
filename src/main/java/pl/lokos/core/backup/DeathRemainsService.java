@@ -766,21 +766,21 @@ public final class DeathRemainsService implements Listener, AutoCloseable {
         }
         hideClaimedBatch(Set.of(id));
     }
-    /** The Abyss has no map, so the owner hears once where the head stands. */
+    /** The owner hears once where the head stands, in every world. */
     private void tellPlace(Remains item,World world,long now){
         Player owner=Bukkit.getPlayer(item.owner());
         if(owner==null||owner.isDead()||!authenticated.test(item.owner())||!full(item)||!toldPlace.add(item.death()))return;
-        owner.sendMessage(card(world.getEnvironment()==World.Environment.THE_END,(int)Math.floor(item.x()),(int)Math.floor(item.y()),(int)Math.floor(item.z()),
-                countdown(item.expires()-now),moved.contains(item.death()),owner.getWorld()==world).icon(owner,"[otchlan]").build());
+        owner.sendMessage(card(world.getEnvironment(),(int)Math.floor(item.x()),(int)Math.floor(item.y()),(int)Math.floor(item.z()),
+                countdown(item.expires()-now),moved.contains(item.death()),owner.getWorld()==world).icon(owner,world.getEnvironment()==World.Environment.NORMAL?"[kompas]":"[otchlan]").build());
     }
     /** {@code moved}: not where the player died {@code inside}: he is already back in that world. */
-    static ChatCard card(boolean end,int x,int y,int z,String left,boolean moved,boolean inside){
+    static ChatCard card(World.Environment where,int x,int y,int z,String left,boolean moved,boolean inside){
         String value=ChatCard.VALUE,text=ChatCard.TEXT;
-        var card=ChatCard.titled("Twoja główka czeka").accent(ChatCard.EVENT).subject(end?"End":"Nether")
+        var card=ChatCard.titled("Twoja główka czeka").accent(ChatCard.EVENT).subject(switch(where){case NETHER->"Nether";case THE_END->"End";default->"zwykły świat";})
                 .line(value+"X "+x+" &#687A8C• "+value+"Y "+y+" &#687A8C• "+value+"Z "+z);
         if(moved)card.line("Stoi tam, gdzie ostatnio byłeś na ziemi.");
         card.line("Zniknie za "+value+left+text+". Otworzyć ją może każdy.");
-        if(!inside)card.line(end?"Wrócisz przez wrota przy ołtarzu w Netherze.":"Wrócisz przez portal do Netheru.");
+        if(!inside&&where!=World.Environment.NORMAL)card.line(where==World.Environment.THE_END?"Wrócisz przez wrota przy ołtarzu w Netherze.":"Wrócisz przez portal do Netheru.");
         return card;
     }
 
@@ -817,7 +817,7 @@ public final class DeathRemainsService implements Listener, AutoCloseable {
             if(!headWorld(world)){handOver(item,world,now);continue;}
             valid.add(item.death().toString());
             ensure(item,now);
-            if(world.getEnvironment()!=World.Environment.NORMAL)tellPlace(item,world,now);
+            tellPlace(item,world,now);
         }
         if(now%60_000L<1000L){
             moved.removeIf(id->!valid.contains(id.toString()));
