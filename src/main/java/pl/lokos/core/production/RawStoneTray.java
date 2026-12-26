@@ -24,6 +24,15 @@ record RawStoneTray(int minutes,Map<String,Integer> goods) {
         return out;
     }
     RawStoneTray wait(Map<String,Integer> fresh){return new RawStoneTray(minutes+1,with(fresh));}
+    /** What still waits after a part of the goods went to the warehouse. Fewer goods mean fewer waiting minutes, so the generator digs again. */
+    static RawStoneTray rest(Map<String,Integer> goods,Map<String,Integer> stored,int minutes){
+        var out=new HashMap<String,Integer>();int all=0,left=0;
+        for(var entry:goods.entrySet()){
+            int stays=entry.getValue()-stored.getOrDefault(entry.getKey(),0);all+=entry.getValue();
+            if(stays>0){out.put(entry.getKey(),stays);left+=stays;}
+        }
+        return left==0?EMPTY:new RawStoneTray(Math.clamp(Math.ceilDiv(minutes*left,all),1,MINUTES),out);
+    }
     String stored(){
         if(minutes==0)return "";
         var out=new StringBuilder().append(minutes).append(';');

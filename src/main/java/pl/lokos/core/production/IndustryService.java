@@ -724,11 +724,11 @@ public final class IndustryService implements Listener,AutoCloseable {
                 devices==0&&!seller.placed()?"Nie ma jeszcze portu.":broken?step.title()+".":jam!=null?"Towar stoi, bo AutoSprzedawca nie ma miejsca.":"Podaje towar.",
                 List.of("&#E8EEF6Postawione porty: &#FFE47A"+devices+"/"+Kind.PORT.limit()),(p,c)->{if(broken)guide(p,id);else devices(p,id);}));
         long used=PlotWarehouseCapacity.used(plot,plots.state().meta(id));int limit=PlotWarehouseCapacity.limit(plot,plots.state().meta(id));
-        out.add(new Stage(21,Material.CHEST,"Magazyn działki",used>=limit?2:used*10>=limit*9L?1:0,used>=limit?"Pełny. "+RawStoneService.crowded(plot):used*10>=limit*9L?"Prawie pełny. "+RawStoneService.crowded(plot):"Ma wolne miejsce.",
+        out.add(new Stage(21,Material.CHEST,"Magazyn działki",used>=limit?2:used*10>=limit*9L?1:0,used>=limit?"Pełny. "+RawStoneService.crowded(plot,plots.state().meta(id)):used*10>=limit*9L?"Prawie pełny. "+RawStoneService.crowded(plot,plots.state().meta(id)):"Ma wolne miejsce.",
                 List.of("&#E8EEF6Zajęte miejsca: &#FFE47A"+used+"/"+limit),(p,c)->plots.show(p,id,"warehouse:0")));
         var g=rawStone.summary(id);
         out.add(new Stage(19,Material.BARREL,"Generatory",g.all()==0?3:g.working()==0?2:g.working()<g.all()||g.jammed()>0?1:0,
-                g.all()==0?"Nie masz jeszcze generatora.":!g.problems().isEmpty()?g.problems().getFirst():g.jammed()>0?"Korek: urobek z "+g.jammed()+" generatorów czeka na miejsce w magazynie.":"Kopią.",
+                g.all()==0?"Nie masz jeszcze generatora.":!g.problems().isEmpty()?g.problems().getFirst():g.jammed()>0?"Magazyn działki jest pełny. Generatory, które czekają na miejsce: "+g.jammed()+".":"Kopią.",
                 List.of("&#E8EEF6Pracuje: &#FFE47A"+g.working()+" z "+g.all(),coalLeft(g,now)),(p,c)->rawstone(p,plot)));
         FarmerActivity farmer=plots.farmerActivity(plot);
         out.add(new Stage(10,Material.ALLAY_SPAWN_EGG,"Duszek Farmer",plot.farmer()==0?3:farmer==FarmerActivity.FULL||farmer==FarmerActivity.ERROR?2:farmer==FarmerActivity.NO_SEEDS||farmer==FarmerActivity.NO_FIELD||farmer==FarmerActivity.SKIPPED?1:0,
@@ -752,7 +752,7 @@ public final class IndustryService implements Listener,AutoCloseable {
             var treasury=plots.state().meta(id).treasury();
             view.put(34,Material.GOLD_BLOCK,"&#FFE47ASkarbiec działki",List.of("&#BBC8D7Tu trafiają pieniądze ze sprzedaży.","&#E8EEF6W skarbcu: &#FFE47A"+money(treasury.cents()),"&#70D6E8Kliknij, aby otworzyć"),(p,c)->this.treasury.open(p,id));
             view.put(39,Material.BOOK,"&#9CF2FFSkąd się biorą korki?",List.of(
-                    "&#E8EEF6Pełny bufor: &#BBC8D7nikt nie kupuje w Twojej cenie.","&#E8EEF6Pełny magazyn: &#BBC8D7urobek czeka "+RawStoneTray.MINUTES+" minut na tacy,","&#BBC8D7a potem generator się zapycha.",
+                    "&#E8EEF6Pełny bufor: &#BBC8D7nikt nie kupuje w Twojej cenie.","&#E8EEF6Pełny magazyn: &#BBC8D7generator kopie jeszcze "+RawStoneTray.MINUTES+" minut","&#BBC8D7i staje, aż zrobisz miejsce.",
                     "&#E8EEF6Brak węgla: &#BBC8D7generator sam wykopie tylko część."),null);
             view.back(40,"Wróć do przemysłu",p->centre(p,id));
         });
