@@ -2989,6 +2989,7 @@ public final class CorePlugin extends JavaPlugin {
             if(staffManager!=null)statusBar.addOverlay("vanish",staffManager::vanishHud);
             if(spawnZone!=null){statusBar.addOverlay("zone",spawnZone::hud);statusBar.setSpawnPlace(spawnZone::place);}
             if(worldAtlas!=null)statusBar.addOverlay("atlas-explore",worldAtlas::exploreHud);
+            statusBar.addOverlay("voice-radio",player->voice==null?null:voice.radioHud(player),player->voice!=null&&voice.radioTalks(player));
             new RegionCommandRegistry(this,commandModules).register(regionManager,selection,menus,
                     rankManager,config.regions(),wandKey,configurations.commands(),regionTeleports,warps,spawnTrails);
             RegionProtectionListener regionProtection=new RegionProtectionListener(
